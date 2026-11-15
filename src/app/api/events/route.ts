@@ -1,0 +1,28 @@
+import { NextRequest } from "next/server";
+import { EventService } from "@/lib/events/event-service";
+import { apiSuccess } from "@/lib/api/api-response";
+import { withErrorHandler } from "@/lib/api/error-handler";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/events
+ * Public event discovery endpoint.
+ * Strictly exposes published events only.
+ */
+export const GET = withErrorHandler(async (req: NextRequest) => {
+  const { searchParams } = req.nextUrl;
+  const search = searchParams.get("search") || undefined;
+  const category = searchParams.get("category") || undefined;
+  const page = parseInt(searchParams.get("page") || "1", 10);
+  const pageSize = parseInt(searchParams.get("pageSize") || "12", 10);
+
+  const result = await EventService.getPublicEvents({
+    search,
+    category,
+    page,
+    pageSize,
+  });
+
+  return apiSuccess(result.events, result.meta);
+});

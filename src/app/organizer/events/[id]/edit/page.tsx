@@ -1,0 +1,404 @@
+"use client";
+
+import { useEffect, useState, use } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Navbar } from "@/components/navigation/navbar";
+
+export default function EditEventPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const router = useRouter();
+  const resolvedParams = use(params);
+  const eventId = resolvedParams.id;
+
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Form states
+  const [title, setTitle] = useState("");
+  const [slug, setSlug] = useState("");
+  const [category, setCategory] = useState("General");
+  const [description, setDescription] = useState("");
+  const [bannerUrl, setBannerUrl] = useState("");
+  const [currency, setCurrency] = useState("USD");
+  const [status, setStatus] = useState<
+    "DRAFT" | "PUBLISHED" | "SUSPENDED" | "CANCELLED" | "COMPLETED"
+  >("DRAFT");
+
+  // Dates
+  const [startsAt, setStartsAt] = useState("");
+  const [endsAt, setEndsAt] = useState("");
+
+  // Location
+  const [isOnline, setIsOnline] = useState(false);
+  const [venue, setVenue] = useState("");
+  const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
+  const [country, setCountry] = useState("");
+  const [onlineStreamUrl, setOnlineStreamUrl] = useState("");
+
+  useEffect(() => {
+    fetch(`/api/organizer/events/${eventId}`)
+      .then((res) => {
+        if (res.status === 401) {
+          window.location.href = `/login?redirect=/organizer/events/${eventId}/edit`;
+          return null;
+        }
+        return res.json();
+      })
+      .then((json) => {
+        if (!json) return;
+        if (json.success) {
+          const ev = json.data;
+          setTitle(ev.title || "");
+          setSlug(ev.slug || "");
+          setCategory(ev.category || "General");
+          setDescription(ev.description || "");
+          setBannerUrl(ev.bannerUrl || "");
+          setCurrency(ev.currency || "USD");
+          setStatus(ev.status || "DRAFT");
+
+          if (ev.startsAt) {
+            setStartsAt(new Date(ev.startsAt).toISOString().slice(0, 16));
+          }
+          if (ev.endsAt) {
+            setEndsAt(new Date(ev.endsAt).toISOString().slice(0, 16));
+          }
+
+          setIsOnline(ev.isOnline || false);
+          setVenue(ev.venue || "");
+          setAddress(ev.address || "");
+          setCity(ev.city || "");
+          setCountry(ev.country || "");
+          setOnlineStreamUrl(ev.onlineStreamUrl || "");
+        } else {
+          setError(json.error?.message || "Failed to load event.");
+        }
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Network error");
+      })
+      .finally(() => setLoading(false));
+  }, [eventId]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      if (new Date(endsAt) <= new Date(startsAt)) {
+        throw new Error("Event end time must be after the start time.");
+      }
+
+      if (!isOnline && !venue.trim()) {
+        throw new Error("Venue name is required for in-person events.");
+      }
+
+      const payload = {
+        title,
+        slug: slug.trim() || undefined,
+        category,
+        description: description.trim() || undefined,
+        bannerUrl: bannerUrl.trim() || undefined,
+        currency,
+        status,
+        startsAt: new Date(startsAt).toISOString(),
+        endsAt: new Date(endsAt).toISOString(),
+        isOnline,
+        venue: isOnline ? undefined : venue.trim() || undefined,
+        address: isOnline ? undefined : address.trim() || undefined,
+        city: isOnline ? undefined : city.trim() || undefined,
+        country: isOnline ? undefined : country.trim() || undefined,
+        onlineStreamUrl: isOnline ? onlineStreamUrl.trim() || undefined : undefined,
+      };
+
+      const res = await fetch(`/api/organizer/events/${eventId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const json = await res.json();
+      if (!json.success) {
+        throw new Error(json.error?.message || "Failed to update event.");
+      }
+
+      router.push(`/organizer/events/${eventId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+        <Navbar />
+        <div className="flex-1 flex items-center justify-center p-8">
+          <div className="w-8 h-8 border-2 border-amber border-t-transparent rounded-full animate-spin" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+      <Navbar />
+
+      <main className="flex-1 v2-container py-8 sm:py-12 max-w-4xl mx-auto space-y-8">
+        <div className="pb-6 border-b border-line">
+          <div className="flex items-center gap-2 text-xs text-ink-muted mb-2">
+            <Link
+              href={`/organizer/events/${eventId}`}
+              className="hover:text-ink font-semibold"
+            >
+              ← Back to Event Details
+            </Link>
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
+            Edit Event
+          </h1>
+          <p className="text-sm text-ink-muted mt-1">
+            Update event information, schedule, venue, and custom URL slug.
+          </p>
+        </div>
+
+        {error && (
+          <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-8">
+          {/* Section 1: Overview */}
+          <div className="card-v2 bg-paper p-6 sm:p-8 space-y-5">
+            <h2 className="font-display text-base font-bold text-ink flex items-center gap-2.5">
+              <span className="w-6 h-6 rounded-full bg-amber text-ink font-bold inline-flex items-center justify-center text-xs">
+                1
+              </span>
+              Overview & Identification
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="label-v2">
+                  Event Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="field-v2 bg-paper"
+                />
+              </div>
+
+              <div>
+                <label className="label-v2">
+                  Category *
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="field-v2 bg-paper"
+                >
+                  <option value="Concert">Concert / Live Music</option>
+                  <option value="Conference">Conference / Summit</option>
+                  <option value="Festival">Festival / Cultural</option>
+                  <option value="Workshop">Workshop / Masterclass</option>
+                  <option value="Sports">Sports / Fitness</option>
+                  <option value="Networking">Networking / Meetup</option>
+                  <option value="General">General Admission</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="label-v2">
+                  Custom URL Slug
+                </label>
+                <input
+                  type="text"
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  className="field-v2 bg-paper font-mono text-xs"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="label-v2">
+                  Event Description
+                </label>
+                <textarea
+                  rows={4}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="field-v2 bg-paper"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="label-v2">
+                  Banner Image URL
+                </label>
+                <input
+                  type="url"
+                  value={bannerUrl}
+                  onChange={(e) => setBannerUrl(e.target.value)}
+                  className="field-v2 bg-paper"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Date & Schedule */}
+          <div className="card-v2 bg-paper p-6 sm:p-8 space-y-5">
+            <h2 className="font-display text-base font-bold text-ink flex items-center gap-2.5">
+              <span className="w-6 h-6 rounded-full bg-amber text-ink font-bold inline-flex items-center justify-center text-xs">
+                2
+              </span>
+              Date & Schedule
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="label-v2">
+                  Starts At *
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={startsAt}
+                  onChange={(e) => setStartsAt(e.target.value)}
+                  className="field-v2 bg-paper"
+                />
+              </div>
+
+              <div>
+                <label className="label-v2">
+                  Ends At *
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={endsAt}
+                  onChange={(e) => setEndsAt(e.target.value)}
+                  className="field-v2 bg-paper"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: Location / Stream */}
+          <div className="card-v2 bg-paper p-6 sm:p-8 space-y-5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-base font-bold text-ink flex items-center gap-2.5">
+                <span className="w-6 h-6 rounded-full bg-amber text-ink font-bold inline-flex items-center justify-center text-xs">
+                  3
+                </span>
+                Event Location
+              </h2>
+
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  checked={isOnline}
+                  onChange={(e) => setIsOnline(e.target.checked)}
+                  className="rounded-xs text-amber focus:ring-0"
+                />
+                Virtual / online stream
+              </label>
+            </div>
+
+            {isOnline ? (
+              <div>
+                <label className="label-v2">
+                  Online Stream URL
+                </label>
+                <input
+                  type="url"
+                  value={onlineStreamUrl}
+                  onChange={(e) => setOnlineStreamUrl(e.target.value)}
+                  className="field-v2 bg-paper"
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="label-v2">
+                    Venue Name
+                  </label>
+                  <input
+                    type="text"
+                    value={venue}
+                    onChange={(e) => setVenue(e.target.value)}
+                    className="field-v2 bg-paper"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="label-v2">
+                    Street Address
+                  </label>
+                  <input
+                    type="text"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className="field-v2 bg-paper"
+                  />
+                </div>
+
+                <div>
+                  <label className="label-v2">
+                    City
+                  </label>
+                  <input
+                    type="text"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="field-v2 bg-paper"
+                  />
+                </div>
+
+                <div>
+                  <label className="label-v2">
+                    Country
+                  </label>
+                  <input
+                    type="text"
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value)}
+                    className="field-v2 bg-paper"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Action Bar */}
+          <div className="flex items-center justify-between pt-4 border-t border-line">
+            <Link
+              href={`/organizer/events/${eventId}`}
+              className="btn-v2 btn-v2--ghost"
+            >
+              Cancel
+            </Link>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="btn-v2 btn-v2--primary"
+            >
+              {submitting ? "Saving..." : "Save Changes"}
+            </button>
+          </div>
+        </form>
+      </main>
+    </div>
+  );
+}

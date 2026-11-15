@@ -1,0 +1,358 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import { Navbar } from "@/components/navigation/navbar";
+
+interface OrganizerEvent {
+  id: string;
+  title: string;
+  slug: string;
+  category: string;
+  startsAt: string;
+  endsAt: string;
+  venue?: string | null;
+  city?: string | null;
+  isOnline: boolean;
+  bannerUrl?: string | null;
+  status: "DRAFT" | "PUBLISHED" | "SUSPENDED" | "CANCELLED" | "COMPLETED";
+  currency: string;
+  ticketTypes: Array<{
+    id: string;
+    name: string;
+    price: string;
+    totalCapacity: number;
+    availableCapacity: number;
+    isActive: boolean;
+  }>;
+  _count: {
+    bookings: number;
+    tickets: number;
+  };
+}
+
+export default function OrganizerEventsListPage() {
+  const [events, setEvents] = useState<OrganizerEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const fetchEvents = useCallback(() => {
+    setLoading(true);
+    const params = new URLSearchParams();
+    if (search.trim()) params.set("search", search.trim());
+    if (statusFilter !== "ALL") params.set("status", statusFilter);
+
+    fetch(`/api/organizer/events?${params.toString()}`)
+      .then((res) => {
+        if (res.status === 401) {
+          window.location.href = "/login?redirect=/organizer/events";
+          return null;
+        }
+        return res.json();
+      })
+      .then((json) => {
+        if (!json) return;
+        if (json.success) {
+          setEvents(json.data || []);
+        } else {
+          setFeedback({
+            type: "error",
+            message: json.error?.message || "Failed to load events",
+          });
+        }
+      })
+      .catch((err) => {
+        setFeedback({
+          type: "error",
+          message: err instanceof Error ? err.message : "Network error",
+        });
+      })
+      .finally(() => setLoading(false));
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    fetchEvents();
+  }, [fetchEvents]);
+
+  const handleStatusToggle = async (eventId: string, currentStatus: string) => {
+    const nextStatus = currentStatus === "PUBLISHED" ? "DRAFT" : "PUBLISHED";
+    setActionLoading(eventId);
+    setFeedback(null);
+
+    try {
+      const res = await fetch(`/api/organizer/events/${eventId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+
+      const json = await res.json();
+      if (json.success) {
+        setFeedback({
+          type: "success",
+          message: `Event status changed to ${nextStatus}.`,
+        });
+        fetchEvents();
+      } else {
+        setFeedback({
+          type: "error",
+          message: json.error?.message || "Failed to update event status.",
+        });
+      }
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Network error occurred while toggling status.",
+      });
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case "PUBLISHED":
+        return "badge-v2 badge-v2--positive";
+      case "DRAFT":
+        return "badge-v2 badge-v2--notice";
+      case "CANCELLED":
+        return "badge-v2 badge-v2--critical";
+      default:
+        return "badge-v2 badge-v2--neutral";
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+      <Navbar />
+
+      <main className="flex-1 v2-container py-8 sm:py-12 space-y-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-line">
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
+              Events Management
+            </h1>
+            <p className="text-sm text-ink-muted mt-1">
+              Create, update, and manage ticket allocations across all your events.
+            </p>
+          </div>
+
+          <Link
+            href="/organizer/events/new"
+            className="btn-v2 btn-v2--primary"
+          >
+            + Create New Event
+          </Link>
+        </div>
+
+        {feedback && (
+          <div
+            className={`p-4 rounded-sm text-sm ${
+              feedback.type === "success"
+                ? "bg-positive/10 border border-positive/30 text-positive"
+                : "bg-critical/10 border border-critical/30 text-critical"
+            }`}
+          >
+            {feedback.message}
+          </div>
+        )}
+
+        {/* Filter & Search Bar */}
+        <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1">
+            {["ALL", "DRAFT", "PUBLISHED", "CANCELLED"].map((filter) => (
+              <button
+                key={filter}
+                onClick={() => setStatusFilter(filter)}
+                className={`py-1.5 px-3.5 rounded-xs text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                  statusFilter === filter
+                    ? "bg-ink text-white"
+                    : "bg-paper-alt text-ink-soft hover:text-ink hover:bg-paper-deep border border-line"
+                }`}
+              >
+                {filter}
+              </button>
+            ))}
+          </div>
+
+          <div className="w-full md:w-72">
+            <input
+              type="text"
+              placeholder="Filter by title..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="field-v2 bg-paper text-xs py-2"
+            />
+          </div>
+        </div>
+
+        {/* Events List */}
+        {loading ? (
+          <div className="space-y-4 animate-pulse">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-32 bg-paper-deep rounded-sm border border-line"
+              />
+            ))}
+          </div>
+        ) : events.length > 0 ? (
+          <div className="space-y-4">
+            {events.map((event) => {
+              const totalCap = event.ticketTypes.reduce(
+                (acc, t) => acc + t.totalCapacity,
+                0
+              );
+              const availCap = event.ticketTypes.reduce(
+                (acc, t) => acc + t.availableCapacity,
+                0
+              );
+
+              return (
+                <div
+                  key={event.id}
+                  className="card-v2 bg-paper p-5 sm:p-6 transition-all flex flex-col md:flex-row md:items-center justify-between gap-5"
+                >
+                  <div className="flex items-start gap-4 flex-1">
+                    {/* Thumbnail */}
+                    <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-sm bg-paper-deep border border-line flex-shrink-0 overflow-hidden relative">
+                      {event.bannerUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={event.bannerUrl}
+                          alt={event.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-2xl text-ink-faint">
+                          🎟️
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Metadata */}
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <Link
+                          href={`/organizer/events/${event.id}`}
+                          className="font-display font-bold text-ink hover:text-accent text-lg transition-colors truncate"
+                        >
+                          {event.title}
+                        </Link>
+                        <span className={getStatusBadge(event.status)}>
+                          {event.status}
+                        </span>
+                        <span className="badge-v2 badge-v2--neutral">
+                          {event.category}
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-ink-muted flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span>
+                          📅 {new Date(event.startsAt).toLocaleDateString()} at{" "}
+                          {new Date(event.startsAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                        <span>
+                          {event.isOnline
+                            ? "🌐 Virtual Broadcast"
+                            : `📍 ${[event.venue, event.city].filter(Boolean).join(", ") || "Venue TBA"}`}
+                        </span>
+                        <span>
+                          🎟️ {availCap} / {totalCap} tickets available
+                        </span>
+                      </div>
+
+                      <div className="pt-1 flex items-center gap-2 text-xs text-ink-muted">
+                        <span className="font-semibold text-ink">
+                          {event.ticketTypes.length} Ticket Tiers
+                        </span>
+                        <span>•</span>
+                        <span>
+                          Public URL: /events/{event.slug}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="flex items-center gap-2 self-end md:self-center flex-shrink-0">
+                    <button
+                      onClick={() =>
+                        handleStatusToggle(event.id, event.status)
+                      }
+                      disabled={actionLoading === event.id}
+                      className={`btn-v2 btn-v2--sm ${
+                        event.status === "PUBLISHED"
+                          ? "btn-v2--outline"
+                          : "btn-v2--primary"
+                      }`}
+                    >
+                      {actionLoading === event.id
+                        ? "Saving..."
+                        : event.status === "PUBLISHED"
+                        ? "Unpublish (Draft)"
+                        : "Publish Event"}
+                    </button>
+
+                    <Link
+                      href={`/organizer/events/${event.id}`}
+                      className="btn-v2 btn-v2--outline btn-v2--sm"
+                    >
+                      Manage
+                    </Link>
+
+                    <Link
+                      href={`/organizer/events/${event.id}/edit`}
+                      className="btn-v2 btn-v2--ghost btn-v2--sm"
+                    >
+                      Edit
+                    </Link>
+
+                    {event.status === "PUBLISHED" && (
+                      <Link
+                        href={`/events/${event.slug}`}
+                        target="_blank"
+                        className="btn-v2 btn-v2--ghost btn-v2--sm"
+                        title="View Live Public Event"
+                      >
+                        ↗
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-center py-16 px-4 card-v2 bg-paper-alt border-dashed">
+            <div className="text-4xl mb-3">🎪</div>
+            <h3 className="font-display text-base font-bold text-ink">
+              No Events Found
+            </h3>
+            <p className="text-xs text-ink-muted mt-1 max-w-sm mx-auto">
+              No events match your current status filter or search query.
+            </p>
+            <div className="mt-4">
+              <Link
+                href="/organizer/events/new"
+                className="btn-v2 btn-v2--primary btn-v2--sm"
+              >
+                Create New Event
+              </Link>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

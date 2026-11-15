@@ -1,0 +1,60 @@
+import { NextRequest } from "next/server";
+import { requireAuth } from "@/lib/auth/authorization";
+import { getOrCreateOrganizerProfile, slugify } from "@/lib/events/event-service";
+import { requireValidOrigin } from "@/lib/auth/csrf";
+import { apiSuccess } from "@/lib/api/api-response";
+import { withErrorHandler } from "@/lib/api/error-handler";
+import { prisma } from "@/lib/prisma";
+import { z } from "zod";
+
+export const dynamic = "force-dynamic";
+
+const organizerProfileSchema = z.object({
+  organizationName: z.string().trim().min(2).max(100),
+  description: z.string().trim().max(1000).optional().nullable(),
+  contactEmail: z.string().trim().email(),
+  contactPhone: z.string().trim().optional().nullable(),
+  website: z.string().trim().url().optional().nullable().or(z.literal("")),
+  logoUrl: z.string().trim().url().optional().nullable().or(z.literal("")),
+});
+
+export const GET = withErrorHandler(async (req: NextRequest) => {
+  const authHeader = req.headers.get("authorization");
+  const bearerToken = authHeader?.startsWith("Bearer ")
+    ? authHeader.slice(7)
+    : undefined;
+
+  const user = await requireAuth(bearerToken);
+  const profile = await getOrCreateOrganizerProfile(user.id);
+
+  return apiSuccess(profile);
+});
+
+export const POST = withErrorHandler(async (req: NextRequest) => {
+  requireValidOrigin(req);
+
+  const authHeader = req.headers.get("authorization");
+  const bearerToken = authHeader?.startsWith("Bearer ")
+    ? authHeader.slice(7)
+    : undefined;
+
+  const user = await requireAuth(bearerToken);
+  const currentProfile = await getOrCreateOrganizerProfile(user.id);
+
+  const body = await req.json();
+  const validated = organizerProfileSchema.parse(body);
+
+  const updated = await prisma.organizerProfile.update({
+    where: { id: currentProfile.id },
+    data: {
+      organizationName: validated.organizationName,
+      description: validated.description || null,
+      contactEmail: validated.contactEmail,
+      contactPhone: validated.contactPhone || null,
+      website: validated.website || null,
+      logoUrl: validated.logoUrl || null,
+    },
+  });
+
+  return apiSuccess(updated);
+});

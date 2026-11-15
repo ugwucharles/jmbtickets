@@ -1,0 +1,127 @@
+import { UserRole } from "@prisma/client";
+import { getCurrentUser } from "./session";
+import { hasPermission, type Permission } from "./roles";
+import { UnauthorizedError, ForbiddenError } from "@/lib/api/api-error";
+import { prisma } from "@/lib/prisma";
+
+export async function requireAuth(tokenOverride?: string) {
+  const user = await getCurrentUser(tokenOverride);
+  if (!user) {
+    throw new UnauthorizedError("Authentication required. Please sign in.");
+  }
+  return user;
+}
+
+export async function requireRole(
+  allowedRoles: UserRole[],
+  tokenOverride?: string
+) {
+  const user = await requireAuth(tokenOverride);
+
+  // SUPER_ADMIN has platform-wide authority
+  if (user.role === UserRole.SUPER_ADMIN) {
+    return user;
+  }
+
+  if (!allowedRoles.includes(user.role)) {
+    throw new ForbiddenError(
+      "Access denied: You do not possess the required role for this action."
+    );
+  }
+
+  return user;
+}
+
+export async function requirePermission(
+  permission: Permission,
+  tokenOverride?: string
+) {
+  const user = await requireAuth(tokenOverride);
+
+  if (user.role === UserRole.SUPER_ADMIN) {
+    return user;
+  }
+
+  if (!hasPermission(user.role, permission)) {
+    throw new ForbiddenError(
+      `Access denied: Missing required permission [${permission}].`
+    );
+  }
+
+  return user;
+}
+
+/**
+ * Enforces cross-organizer isolation.
+ * Prevents an organizer from viewing or modifying another organizer's events or finances.
+ */
+export async function requireOrganizerAccess(
+  organizerId: string,
+  tokenOverride?: string
+) {
+  const user = await requireAuth(tokenOverride);
+
+  // Super Admin can inspect any organizer
+  if (user.role === UserRole.SUPER_ADMIN) {
+    return user;
+  }
+
+  if (user.role !== UserRole.ORGANIZER) {
+    throw new ForbiddenError("Only registered event organizers can perform this action.");
+  }
+
+  if (!user.organizerProfile || user.organizerProfile.id !== organizerId) {
+    throw new ForbiddenError(
+      "Access violation: You do not have permission to access another organizer's resources."
+    );
+  }
+
+  return user;
+}
+
+/**
+ * Enforces staff scanner authorization.
+ * Verifies that the staff scanner is actively assigned to the designated organizer / event.
+ */
+export async function requireStaffAccess(
+  organizerId: string,
+  eventId?: string,
+  tokenOverride?: string
+) {
+  const user = await requireAuth(tokenOverride);
+
+  // Super Admin and Admin have overarching access
+  if (user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN) {
+    return user;
+  }
+
+  // If the user is the organizer themselves, they have full staff access to their own event
+  if (user.role === UserRole.ORGANIZER && user.organizerProfile?.id === organizerId) {
+    return user;
+  }
+
+  if (user.role !== UserRole.STAFF_SCANNER) {
+    throw new ForbiddenError("Staff scanner credentials required.");
+  }
+
+  // Query database for explicit assignment
+  const assignment = await prisma.staffAssignment.findFirst({
+    where: {
+      userId: user.id,
+      organizerId,
+      isActive: true,
+      OR: [
+        { eventId: null }, // Global organizer assignment
+        ...(eventId ? [{ eventId }] : []),
+      ],
+    },
+  });
+
+  if (!assignment) {
+    throw new ForbiddenError(
+      "Access denied: You are not assigned as active staff for this organizer's event."
+    );
+  }
+
+  return user;
+}

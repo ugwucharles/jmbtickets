@@ -1,0 +1,660 @@
+"use client";
+
+import { useEffect, useState, use, useCallback } from "react";
+import Link from "next/link";
+import { Navbar } from "@/components/navigation/navbar";
+
+interface TicketType {
+  id: string;
+  name: string;
+  description?: string | null;
+  price: string;
+  currency: string;
+  totalCapacity: number;
+  availableCapacity: number;
+  reservedCapacity: number;
+  minPerBooking: number;
+  maxPerBooking: number;
+  isActive: boolean;
+}
+
+interface EventDetail {
+  id: string;
+  organizerId: string;
+  title: string;
+  slug: string;
+  description?: string | null;
+  category: string;
+  venue?: string | null;
+  address?: string | null;
+  city?: string | null;
+  country?: string | null;
+  isOnline: boolean;
+  onlineStreamUrl?: string | null;
+  startsAt: string;
+  endsAt: string;
+  bannerUrl?: string | null;
+  status: "DRAFT" | "PUBLISHED" | "SUSPENDED" | "CANCELLED" | "COMPLETED";
+  currency: string;
+  ticketTypes: TicketType[];
+  organizer: {
+    id: string;
+    organizationName: string;
+    slug: string;
+  };
+  _count: {
+    bookings: number;
+    tickets: number;
+  };
+}
+
+export default function OrganizerEventDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const resolvedParams = use(params);
+  const eventId = resolvedParams.id;
+
+  const [event, setEvent] = useState<EventDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  // Ticket modal state
+  const [ticketModalOpen, setTicketModalOpen] = useState(false);
+  const [editingTicket, setEditingTicket] = useState<TicketType | null>(null);
+  const [ticketName, setTicketName] = useState("");
+  const [ticketDesc, setTicketDesc] = useState("");
+  const [ticketPrice, setTicketPrice] = useState("0");
+  const [ticketCapacity, setTicketCapacity] = useState("100");
+  const [ticketMaxBooking, setTicketMaxBooking] = useState("10");
+
+  const fetchEvent = useCallback(() => {
+    setLoading(true);
+    fetch(`/api/organizer/events/${eventId}`)
+      .then((res) => {
+        if (res.status === 401) {
+          window.location.href = `/login?redirect=/organizer/events/${eventId}`;
+          return null;
+        }
+        return res.json();
+      })
+      .then((json) => {
+        if (!json) return;
+        if (json.success) {
+          setEvent(json.data);
+        } else {
+          setError(json.error?.message || "Failed to load event.");
+        }
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Network error");
+      })
+      .finally(() => setLoading(false));
+  }, [eventId]);
+
+  useEffect(() => {
+    fetchEvent();
+  }, [fetchEvent]);
+
+  const handleStatusChange = async (
+    newStatus: "DRAFT" | "PUBLISHED" | "CANCELLED"
+  ) => {
+    setActionLoading(true);
+    setFeedback(null);
+
+    try {
+      const res = await fetch(`/api/organizer/events/${eventId}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+
+      const json = await res.json();
+      if (json.success) {
+        setFeedback({
+          type: "success",
+          message: `Event status successfully changed to ${newStatus}.`,
+        });
+        fetchEvent();
+      } else {
+        setFeedback({
+          type: "error",
+          message: json.error?.message || "Failed to update event status.",
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "Network error",
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const openTicketModal = (ticket?: TicketType) => {
+    if (ticket) {
+      setEditingTicket(ticket);
+      setTicketName(ticket.name);
+      setTicketDesc(ticket.description || "");
+      setTicketPrice(ticket.price.toString());
+      setTicketCapacity(ticket.totalCapacity.toString());
+      setTicketMaxBooking(ticket.maxPerBooking.toString());
+    } else {
+      setEditingTicket(null);
+      setTicketName("");
+      setTicketDesc("");
+      setTicketPrice("0");
+      setTicketCapacity("100");
+      setTicketMaxBooking("10");
+    }
+    setTicketModalOpen(true);
+  };
+
+  const handleTicketSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+
+    try {
+      const payload = {
+        id: editingTicket?.id,
+        name: ticketName.trim(),
+        description: ticketDesc.trim() || undefined,
+        price: parseFloat(ticketPrice) || 0,
+        currency: event?.currency || "USD",
+        totalCapacity: parseInt(ticketCapacity, 10) || 1,
+        minPerBooking: 1,
+        maxPerBooking: parseInt(ticketMaxBooking, 10) || 10,
+        isActive: true,
+      };
+
+      const res = await fetch(`/api/organizer/events/${eventId}/tickets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || "Failed to save ticket type.");
+      }
+
+      setFeedback({
+        type: "success",
+        message: `Ticket tier "${payload.name}" successfully ${
+          editingTicket ? "updated" : "created"
+        }.`,
+      });
+      setTicketModalOpen(false);
+      fetchEvent();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Failed to save ticket tier",
+      });
+    }
+  };
+
+  const handleTicketDelete = async (ticketId: string) => {
+    if (
+      !confirm(
+        "Are you sure you want to remove or deactivate this ticket tier?"
+      )
+    )
+      return;
+    setFeedback(null);
+
+    try {
+      const res = await fetch(
+        `/api/organizer/events/${eventId}/tickets/${ticketId}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      const json = await res.json();
+      if (json.success) {
+        setFeedback({
+          type: "success",
+          message: "Ticket tier successfully updated.",
+        });
+        fetchEvent();
+      } else {
+        setFeedback({
+          type: "error",
+          message: json.error?.message || "Failed to remove ticket tier.",
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Failed to remove ticket tier",
+      });
+    }
+  };
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case "PUBLISHED":
+        return "badge-v2 badge-v2--positive";
+      case "DRAFT":
+        return "badge-v2 badge-v2--notice";
+      case "CANCELLED":
+        return "badge-v2 badge-v2--critical";
+      default:
+        return "badge-v2 badge-v2--neutral";
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+        <Navbar />
+        <div className="flex-1 flex items-center justify-center p-8">
+          <div className="w-8 h-8 border-2 border-amber border-t-transparent rounded-full animate-spin" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !event) {
+    return (
+      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+        <Navbar />
+        <div className="flex-1 max-w-xl mx-auto p-8 text-center space-y-4">
+          <h1 className="font-display text-xl font-bold text-critical">
+            Event Not Accessible
+          </h1>
+          <p className="text-sm text-ink-muted">
+            {error || "Could not load event data."}
+          </p>
+          <Link
+            href="/organizer/events"
+            className="btn-v2 btn-v2--outline btn-v2--sm"
+          >
+            ← Back to My Events
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const totalCap = event.ticketTypes.reduce(
+    (acc, t) => acc + t.totalCapacity,
+    0
+  );
+  const availCap = event.ticketTypes.reduce(
+    (acc, t) => acc + t.availableCapacity,
+    0
+  );
+
+  return (
+    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+      <Navbar />
+
+      <main className="flex-1 v2-container py-8 sm:py-12 space-y-8">
+        {/* Navigation Breadcrumb */}
+        <div className="flex items-center gap-2 text-xs text-ink-muted">
+          <Link href="/organizer/events" className="hover:text-ink font-semibold">
+            ← Events Management
+          </Link>
+          <span>/</span>
+          <span className="text-ink font-semibold truncate">{event.title}</span>
+        </div>
+
+        {feedback && (
+          <div
+            className={`p-3.5 rounded-sm text-xs flex items-center justify-between ${
+              feedback.type === "success"
+                ? "bg-positive/10 border border-positive/30 text-positive"
+                : "bg-critical/10 border border-critical/30 text-critical"
+            }`}
+          >
+            <span>{feedback.message}</span>
+            <button
+              onClick={() => setFeedback(null)}
+              className="text-ink-muted hover:text-ink font-bold"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* Hero Card */}
+        <div className="card-v2 bg-paper overflow-hidden shadow-sm">
+          {event.bannerUrl && (
+            <div className="h-48 sm:h-64 w-full overflow-hidden bg-paper-deep relative border-b border-line">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={event.bannerUrl}
+                alt={event.title}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
+
+          <div className="p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={getStatusBadge(event.status)}>
+                    {event.status}
+                  </span>
+                  <span className="badge-v2 badge-v2--neutral">
+                    {event.category}
+                  </span>
+                  {event.isOnline && (
+                    <span className="badge-v2 badge-v2--amber">
+                      🌐 Virtual Event
+                    </span>
+                  )}
+                </div>
+
+                <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-ink tracking-tight">
+                  {event.title}
+                </h1>
+              </div>
+
+              {/* Actions Bar */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {event.status === "PUBLISHED" && (
+                  <Link
+                    href={`/events/${event.slug}`}
+                    target="_blank"
+                    className="btn-v2 btn-v2--outline btn-v2--sm"
+                  >
+                    Public Page ↗
+                  </Link>
+                )}
+
+                <Link
+                  href={`/organizer/events/${event.id}/edit`}
+                  className="btn-v2 btn-v2--outline btn-v2--sm"
+                >
+                  Edit Details
+                </Link>
+
+                {event.status !== "PUBLISHED" && (
+                  <button
+                    onClick={() => handleStatusChange("PUBLISHED")}
+                    disabled={actionLoading}
+                    className="btn-v2 btn-v2--primary btn-v2--sm"
+                  >
+                    {actionLoading ? "Processing..." : "Publish Event"}
+                  </button>
+                )}
+
+                {event.status === "PUBLISHED" && (
+                  <button
+                    onClick={() => handleStatusChange("DRAFT")}
+                    disabled={actionLoading}
+                    className="btn-v2 btn-v2--outline btn-v2--sm"
+                  >
+                    {actionLoading ? "Processing..." : "Unpublish to Draft"}
+                  </button>
+                )}
+
+                {event.status !== "CANCELLED" && (
+                  <button
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "Are you sure you want to mark this event as CANCELLED?"
+                        )
+                      ) {
+                        handleStatusChange("CANCELLED");
+                      }
+                    }}
+                    disabled={actionLoading}
+                    className="btn-v2 btn-v2--ghost btn-v2--sm text-critical hover:text-critical"
+                  >
+                    Cancel Event
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Quick Metrics Bar */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-line text-xs">
+              <div>
+                <span className="text-ink-muted block">Scheduled Date</span>
+                <span className="font-bold text-ink mt-0.5 block">
+                  {new Date(event.startsAt).toLocaleDateString()}
+                </span>
+              </div>
+              <div>
+                <span className="text-ink-muted block">Venue / Stream</span>
+                <span className="font-bold text-ink mt-0.5 block truncate">
+                  {event.isOnline
+                    ? "Online Webinar"
+                    : event.venue || event.city || "Venue TBA"}
+                </span>
+              </div>
+              <div>
+                <span className="text-ink-muted block">Total Capacity</span>
+                <span className="font-bold text-ink mt-0.5 block">
+                  {totalCap} tickets
+                </span>
+              </div>
+              <div>
+                <span className="text-ink-muted block">Available Inventory</span>
+                <span className="font-bold text-positive mt-0.5 block">
+                  {availCap} tickets ({totalCap - availCap} allocated)
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Section: Ticket Tiers Management */}
+        <div className="card-v2 bg-paper p-6 sm:p-8 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
+            <div>
+              <h2 className="font-display text-xl font-bold text-ink">
+                Ticket Categories & Inventory
+              </h2>
+              <p className="text-xs text-ink-muted mt-0.5">
+                Manage ticket pricing, total capacities, and maximum purchase limits per booking.
+              </p>
+            </div>
+
+            <button
+              onClick={() => openTicketModal()}
+              className="btn-v2 btn-v2--primary btn-v2--sm"
+            >
+              + Add New Ticket Tier
+            </button>
+          </div>
+
+          {event.ticketTypes.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-line text-ink-muted font-bold uppercase tracking-wider">
+                    <th className="pb-3">Tier Name</th>
+                    <th className="pb-3">Price</th>
+                    <th className="pb-3">Capacity</th>
+                    <th className="pb-3">Available</th>
+                    <th className="pb-3">Limits</th>
+                    <th className="pb-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {event.ticketTypes.map((tier) => (
+                    <tr key={tier.id} className="hover:bg-paper-alt transition-colors">
+                      <td className="py-4 font-bold text-ink">
+                        <div>{tier.name}</div>
+                        {tier.description && (
+                          <div className="text-[11px] text-ink-muted font-normal mt-0.5">
+                            {tier.description}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-4 font-bold text-ink">
+                        {parseFloat(tier.price) === 0
+                          ? "Free"
+                          : `${tier.currency} ${parseFloat(tier.price).toFixed(2)}`}
+                      </td>
+                      <td className="py-4 text-ink font-semibold">
+                        {tier.totalCapacity}
+                      </td>
+                      <td className="py-4 font-bold text-positive">
+                        {tier.availableCapacity}
+                      </td>
+                      <td className="py-4 text-ink-muted">
+                        Max {tier.maxPerBooking} / order
+                      </td>
+                      <td className="py-4 text-right space-x-2">
+                        <button
+                          onClick={() => openTicketModal(tier)}
+                          className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-2.5 text-xs"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => handleTicketDelete(tier.id)}
+                          className="btn-v2 btn-v2--ghost btn-v2--sm py-1 px-2.5 text-xs text-critical hover:text-critical"
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="text-center py-12 card-v2 bg-paper-alt border-dashed">
+              <p className="text-xs text-ink-muted mb-3">
+                No ticket tiers configured for this event. Events cannot be published without at least one ticket tier.
+              </p>
+              <button
+                onClick={() => openTicketModal()}
+                className="btn-v2 btn-v2--primary btn-v2--sm"
+              >
+                Create First Ticket Tier
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Modal: Upsert Ticket Tier */}
+        {ticketModalOpen && (
+          <div className="fixed inset-0 z-50 bg-plate/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="card-v2 bg-paper w-full max-w-lg p-6 sm:p-8 space-y-5 shadow-2xl border-line">
+              <div className="flex items-center justify-between pb-3 border-b border-line">
+                <h3 className="font-display text-lg font-bold text-ink">
+                  {editingTicket ? "Edit Ticket Tier" : "Add New Ticket Tier"}
+                </h3>
+                <button
+                  onClick={() => setTicketModalOpen(false)}
+                  className="text-ink-muted hover:text-ink text-sm font-bold"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <form onSubmit={handleTicketSubmit} className="space-y-4 text-xs">
+                <div>
+                  <label className="label-v2">
+                    Tier Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. VIP Pass, Early Bird"
+                    value={ticketName}
+                    onChange={(e) => setTicketName(e.target.value)}
+                    className="field-v2 bg-paper text-xs py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="label-v2">
+                    Perks & Description
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="e.g. Includes backstage pass and free drink"
+                    value={ticketDesc}
+                    onChange={(e) => setTicketDesc(e.target.value)}
+                    className="field-v2 bg-paper text-xs py-2"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="label-v2">
+                      Price ({event.currency}) *
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      required
+                      value={ticketPrice}
+                      onChange={(e) => setTicketPrice(e.target.value)}
+                      className="field-v2 bg-paper text-xs py-2"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label-v2">
+                      Total Capacity *
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={ticketCapacity}
+                      onChange={(e) => setTicketCapacity(e.target.value)}
+                      className="field-v2 bg-paper text-xs py-2"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="label-v2">
+                    Max Tickets Per Booking
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={ticketMaxBooking}
+                    onChange={(e) => setTicketMaxBooking(e.target.value)}
+                    className="field-v2 bg-paper text-xs py-2"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-4 border-t border-line">
+                  <button
+                    type="button"
+                    onClick={() => setTicketModalOpen(false)}
+                    className="btn-v2 btn-v2--ghost btn-v2--sm"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-v2 btn-v2--primary btn-v2--sm"
+                  >
+                    {editingTicket ? "Save Changes" : "Create Tier"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
