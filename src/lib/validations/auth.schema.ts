@@ -18,30 +18,46 @@ export const registerSchema = z
       .regex(/[0-9]/, "Password must contain at least one number"),
     passwordConfirmation: z.string().min(1, "Password confirmation is required"),
     phone: z.string().trim().optional(),
-    // Client requests cannot assign elevated roles; forced to CUSTOMER by backend
-    role: z.nativeEnum(UserRole).default(UserRole.CUSTOMER).optional(),
+    accountType: z.enum(["CUSTOMER", "ORGANIZER"]).optional(),
+    organizationName: z.string().trim().max(100).optional(),
+    // Client-supplied role is never trusted; accepted only to safely ignore legacy/tampered payloads
+    role: z.nativeEnum(UserRole).optional(),
   })
+  .strict()
   .refine((data) => data.password === data.passwordConfirmation, {
     message: "Passwords do not match",
     path: ["passwordConfirmation"],
-  });
+  })
+  .refine(
+    (data) =>
+      data.accountType !== "ORGANIZER" ||
+      Boolean(data.organizationName && data.organizationName.trim().length >= 2),
+    {
+      message: "Organization name (at least 2 characters) is required for organizer accounts",
+      path: ["organizationName"],
+    }
+  );
 
-export const loginSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .email("Please provide a valid email address"),
-  password: z.string().min(1, "Password is required"),
-});
+export const loginSchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email("Please provide a valid email address"),
+    password: z.string().min(1, "Password is required"),
+  })
+  .strict();
 
-export const forgotPasswordSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .email("Please provide a valid email address"),
-});
+export const forgotPasswordSchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email("Please provide a valid email address"),
+  })
+  .strict();
 
 export const resetPasswordSchema = z
   .object({
@@ -54,14 +70,17 @@ export const resetPasswordSchema = z
       .regex(/[0-9]/, "Password must contain at least one number"),
     passwordConfirmation: z.string().min(1, "Password confirmation is required"),
   })
+  .strict()
   .refine((data) => data.password === data.passwordConfirmation, {
     message: "Passwords do not match",
     path: ["passwordConfirmation"],
   });
 
-export const verifyEmailSchema = z.object({
-  token: z.string().min(1, "Verification token is required"),
-});
+export const verifyEmailSchema = z
+  .object({
+    token: z.string().min(1, "Verification token is required"),
+  })
+  .strict();
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;

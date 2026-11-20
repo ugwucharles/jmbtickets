@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
-import { requireAuth } from "@/lib/auth/authorization";
-import { getOrCreateOrganizerProfile, slugify } from "@/lib/events/event-service";
+import { requireOrganizerRole } from "@/lib/auth/authorization";
+import { getOrCreateOrganizerProfile } from "@/lib/events/event-service";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
@@ -9,14 +9,16 @@ import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
-const organizerProfileSchema = z.object({
-  organizationName: z.string().trim().min(2).max(100),
-  description: z.string().trim().max(1000).optional().nullable(),
-  contactEmail: z.string().trim().email(),
-  contactPhone: z.string().trim().optional().nullable(),
-  website: z.string().trim().url().optional().nullable().or(z.literal("")),
-  logoUrl: z.string().trim().url().optional().nullable().or(z.literal("")),
-});
+const organizerProfileSchema = z
+  .object({
+    organizationName: z.string().trim().min(2).max(100),
+    description: z.string().trim().max(1000).optional().nullable(),
+    contactEmail: z.string().trim().email(),
+    contactPhone: z.string().trim().optional().nullable(),
+    website: z.string().trim().url().optional().nullable().or(z.literal("")),
+    logoUrl: z.string().trim().url().optional().nullable().or(z.literal("")),
+  })
+  .strict();
 
 export const GET = withErrorHandler(async (req: NextRequest) => {
   const authHeader = req.headers.get("authorization");
@@ -24,7 +26,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     ? authHeader.slice(7)
     : undefined;
 
-  const user = await requireAuth(bearerToken);
+  const user = await requireOrganizerRole(bearerToken);
   const profile = await getOrCreateOrganizerProfile(user.id);
 
   return apiSuccess(profile);
@@ -38,7 +40,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     ? authHeader.slice(7)
     : undefined;
 
-  const user = await requireAuth(bearerToken);
+  const user = await requireOrganizerRole(bearerToken);
   const currentProfile = await getOrCreateOrganizerProfile(user.id);
 
   const body = await req.json();

@@ -52,6 +52,42 @@ export async function requirePermission(
 }
 
 /**
+ * Requires strictly SUPER_ADMIN role.
+ * Blocks ADMIN, ORGANIZER, STAFF_SCANNER, and CUSTOMER with HTTP 403 Forbidden.
+ */
+export async function requireSuperAdminRole(tokenOverride?: string) {
+  return requireRole([UserRole.SUPER_ADMIN], tokenOverride);
+}
+
+/**
+ * Requires an authenticated user with organizer or administrative privileges.
+ * Blocks CUSTOMER and STAFF_SCANNER roles from accessing organizer endpoints.
+ * Blocks suspended organizer accounts from performing organizer operations.
+ */
+export async function requireOrganizerRole(
+  tokenOverride?: string,
+  options?: { allowSuspended?: boolean }
+) {
+  const user = await requireRole(
+    [UserRole.ORGANIZER, UserRole.ADMIN, UserRole.SUPER_ADMIN],
+    tokenOverride
+  );
+
+  if (
+    !options?.allowSuspended &&
+    user.role === UserRole.ORGANIZER &&
+    user.organizerProfile?.isSuspended
+  ) {
+    throw new ForbiddenError(
+      "Your organizer account has been suspended. Organizer operations are disabled.",
+      "ORGANIZER_SUSPENDED"
+    );
+  }
+
+  return user;
+}
+
+/**
  * Enforces cross-organizer isolation.
  * Prevents an organizer from viewing or modifying another organizer's events or finances.
  */
@@ -61,13 +97,20 @@ export async function requireOrganizerAccess(
 ) {
   const user = await requireAuth(tokenOverride);
 
-  // Super Admin can inspect any organizer
-  if (user.role === UserRole.SUPER_ADMIN) {
+  // Super Admin and Admin can inspect any organizer
+  if (user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN) {
     return user;
   }
 
   if (user.role !== UserRole.ORGANIZER) {
     throw new ForbiddenError("Only registered event organizers can perform this action.");
+  }
+
+  if (user.organizerProfile?.isSuspended) {
+    throw new ForbiddenError(
+      "Your organizer account has been suspended. Organizer operations are disabled.",
+      "ORGANIZER_SUSPENDED"
+    );
   }
 
   if (!user.organizerProfile || user.organizerProfile.id !== organizerId) {
@@ -95,8 +138,14 @@ export async function requireStaffAccess(
     return user;
   }
 
-  // If the user is the organizer themselves, they have full staff access to their own event
+  // If the user is the organizer themselves, they have full staff access to their own event unless suspended
   if (user.role === UserRole.ORGANIZER && user.organizerProfile?.id === organizerId) {
+    if (user.organizerProfile.isSuspended) {
+      throw new ForbiddenError(
+        "Your organizer account has been suspended.",
+        "ORGANIZER_SUSPENDED"
+      );
+    }
     return user;
   }
 

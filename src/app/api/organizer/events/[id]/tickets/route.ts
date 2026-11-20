@@ -1,10 +1,11 @@
 import { NextRequest } from "next/server";
-import { requireAuth } from "@/lib/auth/authorization";
+import { requireOrganizerRole } from "@/lib/auth/authorization";
 import { getOrCreateOrganizerProfile, EventService } from "@/lib/events/event-service";
 import { ticketTypeInputSchema } from "@/lib/validations/event.schema";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
+import { BadRequestError } from "@/lib/api/api-error";
 import { UserRole } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -21,16 +22,19 @@ export const POST = withErrorHandler(
     requireValidOrigin(req);
 
     const { id: eventId } = await context.params;
-    if (!eventId) throw new Error("Event ID is required.");
+    if (!eventId || !eventId.trim()) {
+      throw new BadRequestError("Event ID is required.");
+    }
 
     const authHeader = req.headers.get("authorization");
     const bearerToken = authHeader?.startsWith("Bearer ")
       ? authHeader.slice(7)
       : undefined;
 
-    const user = await requireAuth(bearerToken);
+    const user = await requireOrganizerRole(bearerToken);
     const organizerProfile = await getOrCreateOrganizerProfile(user.id);
-    const isSuperAdmin = user.role === UserRole.SUPER_ADMIN;
+    const canManageAny =
+      user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN;
 
     const body = await req.json();
     const validated = ticketTypeInputSchema.parse(body);
@@ -39,7 +43,7 @@ export const POST = withErrorHandler(
       organizerProfile.id,
       eventId,
       validated,
-      isSuperAdmin
+      canManageAny
     );
 
     return apiSuccess(ticketType, undefined, validated.id ? 200 : 201);

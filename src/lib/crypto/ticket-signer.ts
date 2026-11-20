@@ -82,6 +82,168 @@ export function generateEd25519KeyPair(): {
   return { publicKeyPem: publicKey, privateKeyPem: privateKey };
 }
 
+// ASN.1 DER prefix for an Ed25519 32-byte private seed in PKCS#8 format (RFC 8410)
+const ED25519_PKCS8_PREFIX = Buffer.from(
+  "302e020100300506032b657004220420",
+  "hex"
+);
+
+/**
+ * Resolves the server-side Ed25519 signing key pair and active keyId.
+ * - Uses TICKET_SIGNING_PRIVATE_KEY / TICKET_SIGNING_PUBLIC_KEY when configured in environment.
+ * - Otherwise deterministically derives a valid Ed25519 key pair from TICKET_SIGNING_SECRET + keyId
+ *   so signatures remain verifiable across serverless invocations.
+ * - NEVER expose privateKeyPem outside server-side execution.
+ */
+export function getServerSigningKeyPair(requestedKeyId?: string): {
+  keyId: string;
+  privateKeyPem: string;
+  publicKeyPem: string;
+} {
+  const keyId = requestedKeyId || process.env.TICKET_KEY_ID || "v1";
+  const envPriv = process.env.TICKET_SIGNING_PRIVATE_KEY?.trim();
+  const envPub = process.env.TICKET_SIGNING_PUBLIC_KEY?.trim();
+
+  if (envPriv && envPub && envPriv.includes("BEGIN PRIVATE KEY")) {
+    return {
+      keyId,
+      privateKeyPem: envPriv.replace(/\\n/g, "\n"),
+      publicKeyPem: envPub.replace(/\\n/g, "\n"),
+    };
+  }
+
+  const secret =
+    process.env.TICKET_SIGNING_SECRET ||
+    "dev-only-jmbticket-ticket-signing-secret-32chars";
+  const seed = crypto
+    .createHash("sha256")
+    .update(`jmbticket-ed25519:${keyId}:${secret}`)
+    .digest();
+
+  const pkcs8Der = Buffer.concat([ED25519_PKCS8_PREFIX, seed]);
+  const privateKeyObj = crypto.createPrivateKey({
+    key: pkcs8Der,
+    format: "der",
+    type: "pkcs8",
+  });
+  const publicKeyObj = crypto.createPublicKey(privateKeyObj);
+
+  return {
+    keyId,
+    privateKeyPem: privateKeyObj
+      .export({ format: "pem", type: "pkcs8" })
+      .toString(),
+    publicKeyPem: publicKeyObj
+      .export({ format: "pem", type: "spki" })
+      .toString(),
+  };
+}
+
+export interface TrustedKeyRegistryOptions {
+  revokedKeyIds?: string[];
+  trustedPublicKeysOverride?: Record<string, string>;
+}
+
+/**
+ * Returns the server-side map of trusted public keys indexed by `keyId`,
+ * excluding any revoked key identifiers.
+ * Unknown or revoked key IDs are never dynamically derived during verification.
+ */
+export function getTrustedPublicKeyRegistry(
+  options?: TrustedKeyRegistryOptions
+): {
+  trustedKeys: Record<string, string>;
+  revokedKeyIds: Set<string>;
+} {
+  const revoked = new Set<string>(
+    (process.env.TICKET_REVOKED_KEY_IDS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  if (options?.revokedKeyIds) {
+    for (const r of options.revokedKeyIds) {
+      if (r.trim()) revoked.add(r.trim());
+    }
+  }
+
+  const trustedKeys: Record<string, string> = {};
+
+  // 1. Optional JSON key-rotation registry (e.g. {"v1":"-----BEGIN PUBLIC KEY-----...","v2":"..."})
+  const rawRegistry = process.env.TICKET_TRUSTED_PUBLIC_KEYS?.trim();
+  if (rawRegistry) {
+    try {
+      const parsed = JSON.parse(rawRegistry) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === "string" && v.includes("BEGIN PUBLIC KEY")) {
+          trustedKeys[k] = v.replace(/\\n/g, "\n");
+        }
+      }
+    } catch {
+      // Ignore malformed JSON registry
+    }
+  }
+
+  // 2. Active server signing key's public key
+  const activePair = getServerSigningKeyPair();
+  trustedKeys[activePair.keyId] = activePair.publicKeyPem;
+
+  // 3. Explicit overrides (used for key-rotation tests)
+  if (options?.trustedPublicKeysOverride) {
+    for (const [k, v] of Object.entries(options.trustedPublicKeysOverride)) {
+      trustedKeys[k] = v;
+    }
+  }
+
+  return { trustedKeys, revokedKeyIds: revoked };
+}
+
+export interface VerifiedTicketQRResult {
+  valid: boolean;
+  reason?:
+    | "MALFORMED_QR"
+    | "KEY_REVOKED"
+    | "UNKNOWN_KEY_ID"
+    | "INVALID_SIGNATURE";
+  data?: CanonicalTicketData;
+}
+
+/**
+ * Verifies a raw ticket QR payload strictly against the trusted public key registry.
+ * Rejects malformed payloads, revoked key IDs, unknown key IDs, and tampered signatures.
+ */
+export function verifyTicketQRPayloadServerSide(
+  rawQrString: string,
+  options?: TrustedKeyRegistryOptions
+): VerifiedTicketQRResult {
+  const decoded = decodeTicketQRPayload(rawQrString);
+  if (!decoded) {
+    return { valid: false, reason: "MALFORMED_QR" };
+  }
+
+  const { trustedKeys, revokedKeyIds } = getTrustedPublicKeyRegistry(options);
+
+  if (revokedKeyIds.has(decoded.data.keyId)) {
+    return { valid: false, reason: "KEY_REVOKED" };
+  }
+
+  const publicKeyPem = trustedKeys[decoded.data.keyId];
+  if (!publicKeyPem) {
+    return { valid: false, reason: "UNKNOWN_KEY_ID" };
+  }
+
+  const sigValid = verifyTicketSignature(
+    decoded.data,
+    decoded.signature,
+    publicKeyPem
+  );
+  if (!sigValid) {
+    return { valid: false, reason: "INVALID_SIGNATURE" };
+  }
+
+  return { valid: true, data: decoded.data };
+}
+
 /**
  * Signs canonical ticket data using an Ed25519 private key.
  * Returns a URL-safe Base64 signature string.

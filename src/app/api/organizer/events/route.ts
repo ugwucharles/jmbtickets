@@ -1,13 +1,16 @@
 import { NextRequest } from "next/server";
-import { requireAuth } from "@/lib/auth/authorization";
+import { requireOrganizerRole } from "@/lib/auth/authorization";
 import { getOrCreateOrganizerProfile, EventService } from "@/lib/events/event-service";
 import { createEventSchema } from "@/lib/validations/event.schema";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
-import { EventStatus } from "@prisma/client";
+import { BadRequestError } from "@/lib/api/api-error";
+import { EventStatus, UserRole } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
+
+const VALID_EVENT_STATUSES = new Set<string>(Object.values(EventStatus));
 
 /**
  * GET /api/organizer/events
@@ -19,23 +22,29 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     ? authHeader.slice(7)
     : undefined;
 
-  const user = await requireAuth(bearerToken);
+  const user = await requireOrganizerRole(bearerToken);
   const organizerProfile = await getOrCreateOrganizerProfile(user.id);
 
   const { searchParams } = req.nextUrl;
-  const statusParam = searchParams.get("status") as EventStatus | null;
+  const statusParam = searchParams.get("status");
+  if (statusParam && !VALID_EVENT_STATUSES.has(statusParam)) {
+    throw new BadRequestError(`Invalid event status filter: ${statusParam}`);
+  }
+
   const search = searchParams.get("search") || undefined;
   const page = parseInt(searchParams.get("page") || "1", 10);
   const pageSize = parseInt(searchParams.get("pageSize") || "10", 10);
 
   const result = await EventService.getOrganizerEvents(organizerProfile.id, {
-    status: statusParam || undefined,
+    status: (statusParam as EventStatus) || undefined,
     search,
-    page,
-    pageSize,
+    page: Number.isFinite(page) ? page : 1,
+    pageSize: Number.isFinite(pageSize) ? pageSize : 10,
   });
 
-  return apiSuccess(result.events, result.meta);
+  const res = apiSuccess(result.events, result.meta);
+  res.headers.set("Cache-Control", "no-store, max-age=0");
+  return res;
 });
 
 /**
@@ -50,13 +59,19 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     ? authHeader.slice(7)
     : undefined;
 
-  const user = await requireAuth(bearerToken);
+  const user = await requireOrganizerRole(bearerToken);
   const organizerProfile = await getOrCreateOrganizerProfile(user.id);
 
   const body = await req.json();
   const validated = createEventSchema.parse(body);
 
-  const created = await EventService.createEvent(organizerProfile.id, validated);
+  const isAdmin =
+    user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN;
+  const created = await EventService.createEvent(
+    organizerProfile.id,
+    validated,
+    isAdmin
+  );
 
   return apiSuccess(created, undefined, 201);
 });

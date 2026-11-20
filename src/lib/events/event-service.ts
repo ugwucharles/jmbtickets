@@ -1,11 +1,30 @@
 import { prisma } from "@/lib/prisma";
-import { EventStatus, Prisma } from "@prisma/client";
+import {
+  EventStatus,
+  FeePayer,
+  PaymentProvider,
+  Prisma,
+  UserRole,
+} from "@prisma/client";
 import {
   CreateEventInput,
   UpdateEventInput,
   TicketTypeInput,
 } from "@/lib/validations/event.schema";
-import { NotFoundError, ForbiddenError, BadRequestError } from "@/lib/api/api-error";
+import {
+  NotFoundError,
+  ForbiddenError,
+  BadRequestError,
+  ConflictError,
+} from "@/lib/api/api-error";
+import { DEFAULT_CURRENCY, SUPPORTED_CURRENCIES } from "@/constants";
+import { normalizePriceDecimalString } from "@/lib/utils";
+import { validateUploadedBannerDataUrl } from "@/lib/events/banner-image";
+import {
+  calculateSingleTicketBreakdown,
+  majorToKoboBigInt,
+} from "@/lib/finance/fee-calculator";
+import { PlatformSettingsService } from "@/lib/finance/platform-settings-service";
 
 export function slugify(text: string): string {
   return text
@@ -16,18 +35,33 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+const ORGANIZER_ALLOWED_ROLES: readonly UserRole[] = [
+  UserRole.ORGANIZER,
+  UserRole.ADMIN,
+  UserRole.SUPER_ADMIN,
+];
+
 /**
- * Ensures an organizer profile exists for an organizer user, or returns it.
+ * Ensures an organizer profile exists for an authorized organizer/admin user, or returns it.
+ * Strictly blocks CUSTOMER and STAFF_SCANNER accounts from accessing or provisioning organizer profiles.
  */
 export async function getOrCreateOrganizerProfile(userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !user.isActive) {
+    throw new NotFoundError("Active user account not found.");
+  }
+
+  if (!ORGANIZER_ALLOWED_ROLES.includes(user.role)) {
+    throw new ForbiddenError(
+      "Access denied: Only registered event organizers or administrators can access organizer functionality."
+    );
+  }
+
   let profile = await prisma.organizerProfile.findUnique({
     where: { userId },
   });
 
   if (!profile) {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundError("User not found.");
-
     const baseSlug = slugify(`${user.firstName}-${user.lastName}`);
     let slug = baseSlug || `org-${userId.slice(-6)}`;
     const existingSlug = await prisma.organizerProfile.findUnique({ where: { slug } });
@@ -43,14 +77,13 @@ export async function getOrCreateOrganizerProfile(userId: string) {
         contactEmail: user.email,
       },
     });
+  }
 
-    // Ensure role is ORGANIZER
-    if (user.role === "CUSTOMER") {
-      await prisma.user.update({
-        where: { id: userId },
-        data: { role: "ORGANIZER" },
-      });
-    }
+  if (user.role === UserRole.ORGANIZER && profile.isSuspended === true) {
+    throw new ForbiddenError(
+      "Your organizer account has been suspended. Organizer operations are disabled.",
+      "ORGANIZER_SUSPENDED"
+    );
   }
 
   return profile;
@@ -308,6 +341,8 @@ export class EventService {
             id: true,
             organizationName: true,
             slug: true,
+            isSuspended: true,
+            suspendedReason: true,
           },
         },
         ticketTypes: {
@@ -334,9 +369,230 @@ export class EventService {
   }
 
   /**
+   * Validates a ticket type configuration against event end time and booking limits.
+   */
+  private static validateTicketConfiguration(
+    tt: {
+      name: string;
+      price: number | Prisma.Decimal;
+      totalCapacity: number;
+      minPerBooking?: number;
+      maxPerBooking?: number;
+      salesStartAt?: string | Date | null;
+      salesEndAt?: string | Date | null;
+    },
+    eventEndsAt?: Date
+  ) {
+    const priceNum = Number(tt.price);
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      throw new BadRequestError(`Ticket type "${tt.name}" has an invalid negative price.`);
+    }
+    if (!Number.isInteger(tt.totalCapacity) || tt.totalCapacity < 1) {
+      throw new BadRequestError(`Ticket type "${tt.name}" must have a total capacity of at least 1.`);
+    }
+    const minPerBooking = tt.minPerBooking ?? 1;
+    const maxPerBooking = tt.maxPerBooking ?? 10;
+    if (!Number.isInteger(minPerBooking) || minPerBooking < 1) {
+      throw new BadRequestError(`Ticket type "${tt.name}" must have a minimum per booking of at least 1.`);
+    }
+    if (!Number.isInteger(maxPerBooking) || maxPerBooking < 1) {
+      throw new BadRequestError(`Ticket type "${tt.name}" must have a maximum per booking of at least 1.`);
+    }
+    if (minPerBooking > maxPerBooking) {
+      throw new BadRequestError(
+        `Ticket type "${tt.name}": minimum per booking (${minPerBooking}) cannot exceed maximum per booking (${maxPerBooking}).`
+      );
+    }
+    if (minPerBooking > tt.totalCapacity) {
+      throw new BadRequestError(
+        `Ticket type "${tt.name}": minimum per booking (${minPerBooking}) cannot exceed total capacity (${tt.totalCapacity}).`
+      );
+    }
+
+    const salesStart = tt.salesStartAt ? new Date(tt.salesStartAt) : null;
+    const salesEnd = tt.salesEndAt ? new Date(tt.salesEndAt) : null;
+
+    if (salesStart && isNaN(salesStart.getTime())) {
+      throw new BadRequestError(`Ticket type "${tt.name}" has an invalid sales start date.`);
+    }
+    if (salesEnd && isNaN(salesEnd.getTime())) {
+      throw new BadRequestError(`Ticket type "${tt.name}" has an invalid sales end date.`);
+    }
+    if (salesStart && salesEnd && salesEnd <= salesStart) {
+      throw new BadRequestError(
+        `Ticket type "${tt.name}": sales end date must be strictly after sales start date.`
+      );
+    }
+    if (eventEndsAt) {
+      if (salesStart && salesStart >= eventEndsAt) {
+        throw new BadRequestError(
+          `Ticket type "${tt.name}": sales start date cannot be on or after the event end date.`
+        );
+      }
+      if (salesEnd && salesEnd > eventEndsAt) {
+        throw new BadRequestError(
+          `Ticket type "${tt.name}": sales end date cannot be after the event end date.`
+        );
+      }
+    }
+  }
+
+  private static async assertOrganizerNotSuspended(
+    organizerId: string,
+    isSuperAdmin = false
+  ) {
+    if (isSuperAdmin) return;
+    const organizer = await prisma.organizerProfile.findUnique({
+      where: { id: organizerId },
+      select: { isSuspended: true, suspendedReason: true },
+    });
+    if (organizer?.isSuspended) {
+      throw new ForbiddenError(
+        organizer.suspendedReason
+          ? `Organizer account is suspended: ${organizer.suspendedReason}`
+          : "Your organizer account is suspended and cannot perform organizer operations.",
+        "ORGANIZER_SUSPENDED"
+      );
+    }
+  }
+
+  private static assertEventNotAdminSuspended(
+    currentStatus: EventStatus,
+    isAdmin: boolean,
+    requestedStatus?: EventStatus
+  ) {
+    if (isAdmin) return;
+    if (currentStatus === EventStatus.SUSPENDED) {
+      throw new ForbiddenError(
+        "This event has been administratively suspended and cannot be modified or reinstated by the organizer.",
+        "EVENT_ADMIN_SUSPENDED"
+      );
+    }
+    if (requestedStatus === EventStatus.SUSPENDED) {
+      throw new ForbiddenError(
+        "Only administrators may suspend events.",
+        "ADMIN_ONLY_EVENT_STATUS"
+      );
+    }
+  }
+
+  private static async assertPaidTicketPricingValid(
+    price: number | Prisma.Decimal | string,
+    feePayer: FeePayer
+  ) {
+    const unitPriceKobo = majorToKoboBigInt(
+      typeof price === "number" ? price : price.toString()
+    );
+    if (unitPriceKobo === 0n) {
+      return;
+    }
+    const rule = await PlatformSettingsService.getCommissionRule();
+    calculateSingleTicketBreakdown(unitPriceKobo, feePayer, rule);
+  }
+
+  private static async assertVerifiedPaystackSubaccountForPaidEvent(
+    organizerId: string,
+    ticketTypes: Array<{ price: number | Prisma.Decimal | string; isActive?: boolean }>
+  ) {
+    const hasPaidActiveTier = ticketTypes.some(
+      (t) =>
+        t.isActive !== false &&
+        majorToKoboBigInt(typeof t.price === "number" ? t.price : t.price.toString()) > 0n
+    );
+    if (!hasPaidActiveTier) {
+      return;
+    }
+
+    const verifiedPaystack = await prisma.paymentAccount.findFirst({
+      where: {
+        organizerId,
+        provider: PaymentProvider.PAYSTACK,
+        isVerified: true,
+        isPayoutEligible: true,
+      },
+      select: { id: true },
+    });
+
+    if (!verifiedPaystack) {
+      throw new BadRequestError(
+        "A verified Paystack payout subaccount is required before publishing an event with paid tickets.",
+        "VERIFIED_PAYSTACK_SUBACCOUNT_REQUIRED"
+      );
+    }
+  }
+
+  /**
    * Creates a new event with initial ticket tiers in a single transaction.
    */
-  static async createEvent(organizerId: string, input: CreateEventInput) {
+  static async createEvent(
+    organizerId: string,
+    input: Omit<CreateEventInput, "feePayer"> & { feePayer?: FeePayer },
+    isAdmin = false
+  ) {
+    await this.assertOrganizerNotSuspended(organizerId, isAdmin);
+    const startsAtDate = new Date(input.startsAt);
+    const endsAtDate = new Date(input.endsAt);
+
+    if (endsAtDate <= startsAtDate) {
+      throw new BadRequestError("Event end date and time must be after the start date and time.");
+    }
+
+    const targetStatus = input.status || EventStatus.DRAFT;
+    if (!isAdmin && targetStatus === EventStatus.SUSPENDED) {
+      throw new ForbiddenError(
+        "Only administrators may create or mark an event as suspended.",
+        "ADMIN_ONLY_EVENT_STATUS"
+      );
+    }
+    const eventCurrency = (input.currency || DEFAULT_CURRENCY).trim().toUpperCase();
+    if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(eventCurrency)) {
+      throw new BadRequestError(
+        `Unsupported currency "${eventCurrency}". Only ${SUPPORTED_CURRENCIES.join(", ")} is supported.`,
+        "UNSUPPORTED_CURRENCY"
+      );
+    }
+
+    let validatedBannerUrl: string | null = null;
+    if (input.bannerUrl !== undefined && input.bannerUrl !== null && input.bannerUrl !== "") {
+      const check = validateUploadedBannerDataUrl(input.bannerUrl);
+      if (!check.valid) {
+        throw new BadRequestError(check.message, "INVALID_BANNER_UPLOAD");
+      }
+      validatedBannerUrl = check.normalizedDataUrl;
+    }
+
+    const eventFeePayer: FeePayer = input.feePayer || FeePayer.CUSTOMER_PAYS;
+
+    if (input.ticketTypes && input.ticketTypes.length > 0) {
+      for (const tt of input.ticketTypes) {
+        const tierCurrency = (tt.currency || eventCurrency).trim().toUpperCase();
+        if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(tierCurrency)) {
+          throw new BadRequestError(
+            `Unsupported ticket currency "${tierCurrency}". Only ${SUPPORTED_CURRENCIES.join(", ")} is supported.`,
+            "UNSUPPORTED_CURRENCY"
+          );
+        }
+        this.validateTicketConfiguration(tt, endsAtDate);
+        await this.assertPaidTicketPricingValid(tt.price, eventFeePayer);
+      }
+    }
+
+    if (targetStatus === EventStatus.PUBLISHED) {
+      const activeTickets = (input.ticketTypes || []).filter((t) => t.isActive !== false);
+      if (activeTickets.length === 0) {
+        throw new BadRequestError(
+          "An event must have at least one active ticket type before it can be published."
+        );
+      }
+      if (endsAtDate <= new Date()) {
+        throw new BadRequestError("Cannot publish an event whose end date has already passed.");
+      }
+      await this.assertVerifiedPaystackSubaccountForPaidEvent(
+        organizerId,
+        activeTickets
+      );
+    }
+
     let slug = input.slug || slugify(input.title);
     if (!slug) slug = `event-${Date.now().toString(36)}`;
 
@@ -358,13 +614,14 @@ export class EventService {
           address: input.address || null,
           city: input.city || null,
           country: input.country || null,
-          isOnline: input.isOnline,
+          isOnline: input.isOnline ?? false,
           onlineStreamUrl: input.onlineStreamUrl || null,
-          startsAt: new Date(input.startsAt),
-          endsAt: new Date(input.endsAt),
-          bannerUrl: input.bannerUrl || null,
-          currency: input.currency || "USD",
-          status: input.status || EventStatus.DRAFT,
+          startsAt: startsAtDate,
+          endsAt: endsAtDate,
+          bannerUrl: validatedBannerUrl,
+          feePayer: eventFeePayer,
+          currency: eventCurrency,
+          status: targetStatus,
         },
       });
 
@@ -376,8 +633,8 @@ export class EventService {
               eventId: createdEvent.id,
               name: tt.name,
               description: tt.description || null,
-              price: new Prisma.Decimal(tt.price),
-              currency: tt.currency || input.currency || "USD",
+              price: new Prisma.Decimal(normalizePriceDecimalString(tt.price)),
+              currency: tt.currency || eventCurrency,
               totalCapacity: tt.totalCapacity,
               availableCapacity: tt.totalCapacity,
               reservedCapacity: 0,
@@ -398,18 +655,81 @@ export class EventService {
   }
 
   /**
-   * Updates an existing event, enforcing organizer ownership.
+   * Updates an existing event, enforcing organizer ownership and preserving untouched fields.
    */
   static async updateEvent(
     organizerId: string,
     eventId: string,
     input: UpdateEventInput,
-    isSuperAdmin = false
+    isSuperAdmin = false,
+    actorUserId?: string
   ) {
     const existing = await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
+    if (!isSuperAdmin && (existing as { organizer?: { isSuspended?: boolean; suspendedReason?: string | null } }).organizer?.isSuspended) {
+      const reason = (existing as { organizer?: { suspendedReason?: string | null } }).organizer?.suspendedReason;
+      throw new ForbiddenError(
+        reason
+          ? `Organizer account is suspended: ${reason}`
+          : "Your organizer account is suspended and cannot perform organizer operations.",
+        "ORGANIZER_SUSPENDED"
+      );
+    }
+    this.assertEventNotAdminSuspended(existing.status, isSuperAdmin, input.status);
+
+    if (
+      input.feePayer !== undefined &&
+      input.feePayer !== existing.feePayer &&
+      existing.status !== EventStatus.DRAFT
+    ) {
+      throw new ConflictError(
+        "Fee-payer selection is locked once an event has been published.",
+        "FEE_PAYER_LOCKED"
+      );
+    }
+
+    const effectiveFeePayer = input.feePayer ?? existing.feePayer;
+
+    const effectiveStartsAt = input.startsAt
+      ? new Date(input.startsAt)
+      : new Date(existing.startsAt);
+    const effectiveEndsAt = input.endsAt
+      ? new Date(input.endsAt)
+      : new Date(existing.endsAt);
+
+    if (effectiveEndsAt <= effectiveStartsAt) {
+      throw new BadRequestError("Event end date and time must be after the start date and time.");
+    }
+
+    // Validate existing ticket sales windows and pricing against the effective feePayer
+    for (const tt of existing.ticketTypes) {
+      this.validateTicketConfiguration(tt, effectiveEndsAt);
+      if (tt.isActive) {
+        await this.assertPaidTicketPricingValid(tt.price, effectiveFeePayer);
+      }
+    }
+
+    const effectiveStatus = input.status ?? existing.status;
+    if (effectiveStatus === EventStatus.PUBLISHED) {
+      const activeTickets = existing.ticketTypes.filter((t) => t.isActive);
+      if (activeTickets.length === 0) {
+        throw new BadRequestError(
+          "An event must have at least one active ticket type before it can be published."
+        );
+      }
+      if (
+        (input.status === EventStatus.PUBLISHED || input.endsAt !== undefined) &&
+        effectiveEndsAt <= new Date()
+      ) {
+        throw new BadRequestError("Cannot publish an event whose end date has already passed.");
+      }
+      await this.assertVerifiedPaystackSubaccountForPaidEvent(
+        existing.organizerId,
+        activeTickets
+      );
+    }
 
     // If slug is changing, verify uniqueness
-    let newSlug = input.slug ? slugify(input.slug) : undefined;
+    const newSlug = input.slug ? slugify(input.slug) : undefined;
     if (newSlug && newSlug !== existing.slug) {
       const slugCollision = await prisma.event.findUnique({ where: { slug: newSlug } });
       if (slugCollision && slugCollision.id !== eventId) {
@@ -417,26 +737,76 @@ export class EventService {
       }
     }
 
+    let nextCurrency: string | undefined = undefined;
+    if (input.currency !== undefined) {
+      const normalized = input.currency.trim().toUpperCase();
+      if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(normalized)) {
+        throw new BadRequestError(
+          `Unsupported currency "${normalized}". Only ${SUPPORTED_CURRENCIES.join(", ")} is supported.`,
+          "UNSUPPORTED_CURRENCY"
+        );
+      }
+      nextCurrency = normalized;
+    }
+
+    let nextBannerUrl: string | null | undefined = undefined;
+    if (input.bannerUrl !== undefined) {
+      if (input.bannerUrl === null || input.bannerUrl === "") {
+        nextBannerUrl = null;
+      } else {
+        const check = validateUploadedBannerDataUrl(input.bannerUrl);
+        if (!check.valid) {
+          throw new BadRequestError(check.message, "INVALID_BANNER_UPLOAD");
+        }
+        nextBannerUrl = check.normalizedDataUrl;
+      }
+    }
+
     const updated = await prisma.event.update({
       where: { id: eventId },
       data: {
-        ...(input.title ? { title: input.title } : {}),
+        ...(input.title !== undefined ? { title: input.title } : {}),
         ...(newSlug ? { slug: newSlug } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
-        ...(input.category ? { category: input.category } : {}),
+        ...(input.category !== undefined ? { category: input.category } : {}),
         ...(input.venue !== undefined ? { venue: input.venue } : {}),
         ...(input.address !== undefined ? { address: input.address } : {}),
         ...(input.city !== undefined ? { city: input.city } : {}),
         ...(input.country !== undefined ? { country: input.country } : {}),
         ...(input.isOnline !== undefined ? { isOnline: input.isOnline } : {}),
         ...(input.onlineStreamUrl !== undefined ? { onlineStreamUrl: input.onlineStreamUrl } : {}),
-        ...(input.startsAt ? { startsAt: new Date(input.startsAt) } : {}),
-        ...(input.endsAt ? { endsAt: new Date(input.endsAt) } : {}),
-        ...(input.bannerUrl !== undefined ? { bannerUrl: input.bannerUrl } : {}),
-        ...(input.currency ? { currency: input.currency } : {}),
-        ...(input.status ? { status: input.status } : {}),
+        ...(input.startsAt !== undefined ? { startsAt: effectiveStartsAt } : {}),
+        ...(input.endsAt !== undefined ? { endsAt: effectiveEndsAt } : {}),
+        ...(nextBannerUrl !== undefined ? { bannerUrl: nextBannerUrl } : {}),
+        ...(input.feePayer !== undefined ? { feePayer: input.feePayer } : {}),
+        ...(nextCurrency !== undefined ? { currency: nextCurrency } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
       },
     });
+
+    if (
+      isSuperAdmin &&
+      input.status !== undefined &&
+      (input.status === EventStatus.SUSPENDED || existing.status === EventStatus.SUSPENDED) &&
+      input.status !== existing.status
+    ) {
+      await prisma.auditLog.create({
+        data: {
+          userId: actorUserId ?? null,
+          action:
+            input.status === EventStatus.SUSPENDED
+              ? "EVENT_ADMIN_SUSPENDED"
+              : "EVENT_ADMIN_REINSTATED",
+          entityType: "Event",
+          entityId: eventId,
+          metadata: {
+            previousStatus: existing.status,
+            newStatus: input.status,
+            organizerId: existing.organizerId,
+          } as Prisma.InputJsonValue,
+        },
+      });
+    }
 
     return this.getOrganizerEventById(organizerId, updated.id, isSuperAdmin);
   }
@@ -448,11 +818,22 @@ export class EventService {
     organizerId: string,
     eventId: string,
     status: EventStatus,
-    isSuperAdmin = false
+    isSuperAdmin = false,
+    actorUserId?: string
   ) {
     const event = await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
+    if (!isSuperAdmin && (event as { organizer?: { isSuspended?: boolean; suspendedReason?: string | null } }).organizer?.isSuspended) {
+      const reason = (event as { organizer?: { suspendedReason?: string | null } }).organizer?.suspendedReason;
+      throw new ForbiddenError(
+        reason
+          ? `Organizer account is suspended: ${reason}`
+          : "Your organizer account is suspended and cannot perform organizer operations.",
+        "ORGANIZER_SUSPENDED"
+      );
+    }
+    this.assertEventNotAdminSuspended(event.status, isSuperAdmin, status);
 
-    // If publishing, ensure at least one active ticket type exists
+    // If publishing, ensure at least one active ticket type exists and all active tiers are valid
     if (status === EventStatus.PUBLISHED) {
       const activeTickets = event.ticketTypes.filter((t) => t.isActive);
       if (activeTickets.length === 0) {
@@ -460,9 +841,29 @@ export class EventService {
           "An event must have at least one active ticket type before it can be published."
         );
       }
-      if (new Date(event.endsAt) <= new Date()) {
+      const eventEndsAt = new Date(event.endsAt);
+      if (eventEndsAt <= new Date()) {
         throw new BadRequestError("Cannot publish an event whose end date has already passed.");
       }
+      for (const tt of activeTickets) {
+        this.validateTicketConfiguration(
+          {
+            name: tt.name,
+            price: tt.price ?? 0,
+            totalCapacity: tt.totalCapacity ?? 1,
+            minPerBooking: tt.minPerBooking ?? 1,
+            maxPerBooking: tt.maxPerBooking ?? 10,
+            salesStartAt: tt.salesStartAt,
+            salesEndAt: tt.salesEndAt,
+          },
+          eventEndsAt
+        );
+        await this.assertPaidTicketPricingValid(tt.price ?? 0, event.feePayer);
+      }
+      await this.assertVerifiedPaystackSubaccountForPaidEvent(
+        event.organizerId,
+        activeTickets
+      );
     }
 
     const updated = await prisma.event.update({
@@ -470,11 +871,44 @@ export class EventService {
       data: { status },
     });
 
+    if (
+      isSuperAdmin &&
+      (status === EventStatus.SUSPENDED || event.status === EventStatus.SUSPENDED) &&
+      status !== event.status
+    ) {
+      await prisma.auditLog.create({
+        data: {
+          userId: actorUserId ?? null,
+          action:
+            status === EventStatus.SUSPENDED
+              ? "EVENT_ADMIN_SUSPENDED"
+              : "EVENT_ADMIN_REINSTATED",
+          entityType: "Event",
+          entityId: eventId,
+          metadata: {
+            previousStatus: event.status,
+            newStatus: status,
+            organizerId: event.organizerId,
+          } as Prisma.InputJsonValue,
+        },
+      });
+    }
+
     return updated;
   }
 
   /**
    * Ticket Type Management: Create or update a ticket tier for an event.
+   *
+   * CAPACITY & CONCURRENCY PROTECTION:
+   * - Committed & reserved capacity is calculated as:
+   *     allocatedCapacity = max(totalCapacity - availableCapacity, reservedCapacity)
+   * - Reducing `totalCapacity` below `allocatedCapacity` is strictly rejected with BadRequestError.
+   * - `newAvailable = existing.availableCapacity + (input.totalCapacity - existing.totalCapacity)`
+   *   is verified to satisfy `newAvailable >= 0` and `newAvailable + reservedCapacity <= input.totalCapacity`.
+   * - The database update enforces an optimistic concurrency check on the previous
+   *   `totalCapacity`, `availableCapacity`, and `reservedCapacity` values so concurrent organizer
+   *   edits or concurrent customer ticket reservations cannot overwrite each other.
    */
   static async upsertTicketType(
     organizerId: string,
@@ -483,7 +917,32 @@ export class EventService {
     isSuperAdmin = false
   ) {
     // Enforce event ownership
-    await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
+    const event = await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
+    if (!isSuperAdmin && (event as { organizer?: { isSuspended?: boolean; suspendedReason?: string | null } }).organizer?.isSuspended) {
+      const reason = (event as { organizer?: { suspendedReason?: string | null } }).organizer?.suspendedReason;
+      throw new ForbiddenError(
+        reason
+          ? `Organizer account is suspended: ${reason}`
+          : "Your organizer account is suspended and cannot perform organizer operations.",
+        "ORGANIZER_SUSPENDED"
+      );
+    }
+    this.assertEventNotAdminSuspended(event.status, isSuperAdmin);
+    const eventEndsAt = event.endsAt ? new Date(event.endsAt) : undefined;
+
+    this.validateTicketConfiguration(input, eventEndsAt);
+    await this.assertPaidTicketPricingValid(input.price, event.feePayer);
+
+    const normalizedPrice = new Prisma.Decimal(normalizePriceDecimalString(input.price));
+    const resolvedCurrency = (input.currency || event.currency || DEFAULT_CURRENCY)
+      .trim()
+      .toUpperCase();
+    if (!(SUPPORTED_CURRENCIES as readonly string[]).includes(resolvedCurrency)) {
+      throw new BadRequestError(
+        `Unsupported ticket currency "${resolvedCurrency}". Only ${SUPPORTED_CURRENCIES.join(", ")} is supported.`,
+        "UNSUPPORTED_CURRENCY"
+      );
+    }
 
     if (input.id) {
       // Update existing ticket type
@@ -495,26 +954,88 @@ export class EventService {
         throw new NotFoundError("Ticket type not found on this event.");
       }
 
-      // Calculate available capacity adjustment if totalCapacity changed
-      const capacityDiff = input.totalCapacity - existing.totalCapacity;
-      const newAvailable = Math.max(0, existing.availableCapacity + capacityDiff);
+      // Guard against deactivating the last active ticket type on a PUBLISHED event
+      if (
+        event.status === EventStatus.PUBLISHED &&
+        existing.isActive &&
+        input.isActive === false
+      ) {
+        const otherActiveTiers = (event.ticketTypes || []).filter(
+          (t) => t.isActive && t.id !== existing.id
+        );
+        if (otherActiveTiers.length === 0) {
+          throw new BadRequestError(
+            "Cannot deactivate the only active ticket type on a published event."
+          );
+        }
+      }
 
-      return prisma.ticketType.update({
-        where: { id: input.id },
-        data: {
-          name: input.name,
-          description: input.description || null,
-          price: new Prisma.Decimal(input.price),
-          currency: input.currency,
-          totalCapacity: input.totalCapacity,
-          availableCapacity: newAvailable,
-          minPerBooking: input.minPerBooking,
-          maxPerBooking: input.maxPerBooking,
-          salesStartAt: input.salesStartAt ? new Date(input.salesStartAt) : null,
-          salesEndAt: input.salesEndAt ? new Date(input.salesEndAt) : null,
-          isActive: input.isActive,
-        },
-      });
+      const reserved = existing.reservedCapacity ?? 0;
+      const allocatedFromCapacity = Math.max(
+        0,
+        existing.totalCapacity - existing.availableCapacity
+      );
+      const committedAndReserved = Math.max(allocatedFromCapacity, reserved);
+
+      if (input.totalCapacity < committedAndReserved) {
+        throw new BadRequestError(
+          `Cannot reduce total capacity to ${input.totalCapacity} below already sold and reserved tickets (${committedAndReserved}).`,
+          "CAPACITY_BELOW_COMMITTED",
+          {
+            requestedCapacity: input.totalCapacity,
+            committedAndReserved,
+            reservedCapacity: reserved,
+          }
+        );
+      }
+
+      const capacityDiff = input.totalCapacity - existing.totalCapacity;
+      const newAvailable = existing.availableCapacity + capacityDiff;
+
+      if (newAvailable < 0 || newAvailable + reserved > input.totalCapacity) {
+        throw new BadRequestError(
+          "Updating ticket quantity would create negative or inconsistent inventory.",
+          "INCONSISTENT_INVENTORY"
+        );
+      }
+
+      try {
+        return await prisma.ticketType.update({
+          where: {
+            id: input.id,
+            eventId,
+            totalCapacity: existing.totalCapacity,
+            availableCapacity: existing.availableCapacity,
+            ...(typeof existing.reservedCapacity === "number"
+              ? { reservedCapacity: existing.reservedCapacity }
+              : {}),
+          },
+          data: {
+            name: input.name,
+            description: input.description || null,
+            price: normalizedPrice,
+            currency: resolvedCurrency,
+            totalCapacity: input.totalCapacity,
+            availableCapacity: newAvailable,
+            minPerBooking: input.minPerBooking,
+            maxPerBooking: input.maxPerBooking,
+            salesStartAt: input.salesStartAt ? new Date(input.salesStartAt) : null,
+            salesEndAt: input.salesEndAt ? new Date(input.salesEndAt) : null,
+            isActive: input.isActive,
+          },
+        });
+      } catch (err) {
+        if (
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === "P2025"
+        ) {
+          throw new ConflictError(
+            "Ticket inventory changed concurrently while updating. Please refresh and try again.",
+            "CONCURRENT_INVENTORY_MODIFICATION"
+          );
+        }
+        throw err;
+      }
     }
 
     // Create new ticket type
@@ -523,8 +1044,8 @@ export class EventService {
         eventId,
         name: input.name,
         description: input.description || null,
-        price: new Prisma.Decimal(input.price),
-        currency: input.currency,
+        price: normalizedPrice,
+        currency: resolvedCurrency,
         totalCapacity: input.totalCapacity,
         availableCapacity: input.totalCapacity,
         reservedCapacity: 0,
@@ -546,7 +1067,17 @@ export class EventService {
     ticketTypeId: string,
     isSuperAdmin = false
   ) {
-    await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
+    const event = await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
+    if (!isSuperAdmin && (event as { organizer?: { isSuspended?: boolean; suspendedReason?: string | null } }).organizer?.isSuspended) {
+      const reason = (event as { organizer?: { suspendedReason?: string | null } }).organizer?.suspendedReason;
+      throw new ForbiddenError(
+        reason
+          ? `Organizer account is suspended: ${reason}`
+          : "Your organizer account is suspended and cannot perform organizer operations.",
+        "ORGANIZER_SUSPENDED"
+      );
+    }
+    this.assertEventNotAdminSuspended(event.status, isSuperAdmin);
 
     const ticketType = await prisma.ticketType.findFirst({
       where: { id: ticketTypeId, eventId },
@@ -561,15 +1092,32 @@ export class EventService {
       throw new NotFoundError("Ticket type not found.");
     }
 
-    // If tickets already exist, soft-delete by deactivating
-    if (ticketType._count.tickets > 0) {
+    // Guard against removing or deactivating the last active ticket type on a PUBLISHED event
+    if (event.status === EventStatus.PUBLISHED && ticketType.isActive) {
+      const otherActiveTiers = (event.ticketTypes || []).filter(
+        (t) => t.isActive && t.id !== ticketTypeId
+      );
+      if (otherActiveTiers.length === 0) {
+        throw new BadRequestError(
+          "Cannot remove or deactivate the only active ticket type on a published event."
+        );
+      }
+    }
+
+    const hasSoldOrReserved =
+      (ticketType._count?.tickets ?? 0) > 0 ||
+      (ticketType.reservedCapacity ?? 0) > 0 ||
+      ticketType.availableCapacity < ticketType.totalCapacity;
+
+    // If tickets or reservations already exist, soft-delete by deactivating
+    if (hasSoldOrReserved) {
       return prisma.ticketType.update({
         where: { id: ticketTypeId },
         data: { isActive: false },
       });
     }
 
-    // Hard delete if no tickets exist yet
+    // Hard delete if no tickets or reservations exist yet
     return prisma.ticketType.delete({
       where: { id: ticketTypeId },
     });

@@ -4,15 +4,16 @@ JMBTicket is an enterprise-ready event ticketing platform engineered with Next.j
 
 ---
 
-## Architectural Status: Phase 1, Phase 1.1, Phase 2, and Phase 2.1
+## Architectural Status: Phase 1, Phase 2, Phase 3, and Phase 3.1
 
 * **Phase 1 & 1.1 (Foundation Architecture)**: Completed & Approved. Core schema (16 models, 8 enums), atomic inventory reservation manager, asymmetric Ed25519 ticket QR signer, multi-provider payment accounts, and error handling.
 * **Phase 2 & 2.1 (Authentication & Access Control Security Remediation)**: Completed. Enterprise-grade user registration, login, session management (HTTP-only cookies & Bearer tokens), RBAC permissions matrix, and remediated security controls.
+* **Phase 3 & 3.1 (Event Management, Inventory Integrity & Security Audit)**: Completed. Organizer event lifecycle, ticket tier management, NGN default currency enforcement, minor-unit exact price arithmetic, capacity reduction & concurrency guards, and hardened origin/IP boundary validation.
 
 ### Strict Boundaries & Live Website Isolation
 * **Zero Disruption to Existing Website**: The legacy JMBTicket website operates completely independently.
-* **No Database Migrations Run Yet**: The application is configured for a separate, dedicated development database. No database migrations have been executed against any database.
-* **No Premature Phase 3 Features**: Event management, ticket checkout, payment gateway processing, scanning hardware interfaces, dashboards, and payouts remain strictly deferred to subsequent phases.
+* **Dedicated Supabase PostgreSQL Development Database**: The application is connected to a dedicated Supabase PostgreSQL 17.12 development database using Supavisor Transaction Mode (`:6543?pgbouncer=true`) for `DATABASE_URL` and Supavisor Session Mode (`:5432`) for `DIRECT_URL`. The initial migration (`20261118204353_init_jmbticket_schema`) has been applied exclusively to this development database.
+* **No Premature Phase 4 Features**: Ticket checkout, payment gateway processing, scanning hardware interfaces, and payout processing remain strictly deferred to subsequent phases.
 
 ---
 
@@ -30,9 +31,9 @@ JMBTicket is an enterprise-ready event ticketing platform engineered with Next.j
 * **Zero Sensitive Exposure**: Rate-limit keys only store sanitized IPs and normalized emails; raw tokens or passwords are never embedded in keys or logs.
 
 ### 2. Anti-Spoofing Client IP Extraction (`src/lib/auth/client-ip.ts`)
-* Extracts the leftmost IP from `x-forwarded-for` to obtain the genuine client IP before downstream proxies.
-* Falls back to `x-real-ip`.
-* Validates every IP candidate using Node's `net.isIP`. Malformed or injection payloads (e.g., `<script>`) are rejected and sanitized to `"127.0.0.1"`.
+* In production, trusts only unforgeable edge/runtime sources (`x-vercel-forwarded-for` injected at the Vercel Edge layer, or runtime `req.ip`).
+* Untrusted client-spoofable headers (`x-forwarded-for`, `x-real-ip`, `cf-connecting-ip`, `forwarded`) are strictly ignored in production so attackers cannot rotate forwarded headers to bypass rate limits.
+* Validates every IP candidate using Node's `net.isIP`. Malformed or missing edge headers are quarantined into isolated cryptographic hash buckets (`malformed-ip:<hash>` or `untrusted-ip:<hash>`) to prevent collapsing traffic into a single shared `127.0.0.1` rate-limit bucket.
 
 ### 3. Safe Email Verification Flow (`/api/auth/verify-email` & `/verify-email`)
 * **SafeLinks / Link-Scanner Immunity**:
@@ -50,9 +51,37 @@ JMBTicket is an enterprise-ready event ticketing platform engineered with Next.j
 
 ### 4. Centralized CSRF Defense-in-Depth (`src/lib/auth/csrf.ts`)
 * Enforces strict `Origin` header validation on all state-changing HTTP requests (`POST`, `PUT`, `PATCH`, `DELETE`).
-* Compares request origin against configured `NEXT_PUBLIC_APP_URL`, `ALLOWED_ORIGINS`, and local dev hosts (`localhost:3000`).
+* Compares request origin against configured `NEXT_PUBLIC_APP_URL`, explicit `ALLOWED_ORIGINS`, exact server-side Vercel runtime deployment hosts (`VERCEL_URL`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`), and local dev hosts (`localhost:3000` when `NODE_ENV !== "production"`).
+* Wildcard origins (such as `*.vercel.app`) are strictly prohibited and rejected. Request headers (`Host`, `X-Forwarded-Host`) are never used to derive trusted origins.
 * Safe read methods (`GET`, `HEAD`, `OPTIONS`) bypass origin verification.
 * Non-browser API clients using `Authorization: Bearer <token>` without browser cookies are scoped out. Requests with browser session cookies and missing or untrusted origins are strictly rejected with HTTP 403 Forbidden.
+
+---
+
+## Event Inventory, Capacity & Currency Architecture (Phase 3 & 3.1)
+
+### 1. Inventory Calculation & Capacity Protection (`src/lib/events/event-service.ts` & `src/lib/inventory/inventory-manager.ts`)
+* **Core Inventory Invariant**:
+  For every `TicketType` tier:
+  $$\text{totalCapacity} = \text{availableCapacity} + \text{reservedCapacity} + \text{soldCapacity}$$
+  where $\text{allocatedCapacity} = \text{soldCapacity} + \text{reservedCapacity} = \text{totalCapacity} - \text{availableCapacity}$.
+* **Capacity Reduction Guard**:
+  When an organizer updates `totalCapacity` on an existing ticket tier, the service computes:
+  $$\text{committedAndReserved} = \max(\text{existing.totalCapacity} - \text{existing.availableCapacity},\ \text{existing.reservedCapacity})$$
+  If $\text{input.totalCapacity} < \text{committedAndReserved}$, the update is rejected with `BadRequestError` (`CAPACITY_BELOW_COMMITTED`), ensuring capacity can never be reduced below sold and reserved tickets.
+* **Available Capacity Adjustment**:
+  $$\text{capacityDiff} = \text{input.totalCapacity} - \text{existing.totalCapacity}$$
+  $$\text{newAvailable} = \text{existing.availableCapacity} + \text{capacityDiff}$$
+  The service verifies $\text{newAvailable} \ge 0$ and $\text{newAvailable} + \text{reservedCapacity} \le \text{input.totalCapacity}$ before persisting.
+* **Optimistic & Atomic Concurrency Protection**:
+  * Organizer capacity updates include `totalCapacity: existing.totalCapacity`, `availableCapacity: existing.availableCapacity`, and `reservedCapacity: existing.reservedCapacity` in the Prisma `update` `where` predicate. If a concurrent organizer update or concurrent customer reservation modifies inventory mid-flight, the conditional update fails and throws `ConflictError` (HTTP 409) instead of overwriting inventory changes.
+  * Customer reservations (`reserveInventoryAtomically`) execute atomic PostgreSQL row-locked `UPDATE "TicketType" ... WHERE "isActive" = true AND "availableCapacity" >= $qty AND "minPerBooking" <= $qty AND "maxPerBooking" >= $qty AND ("salesStartAt" IS NULL OR "salesStartAt" <= NOW()) AND ("salesEndAt" IS NULL OR "salesEndAt" >= NOW())`.
+
+### 2. Currency Support & Exact Price Arithmetic (`src/constants/index.ts`, `src/lib/utils.ts`, `src/lib/validations/event.schema.ts`)
+* **NGN Default**: `NGN` is the default currency across `prisma/schema.prisma`, Zod schemas (`createEventSchema`, `ticketTypeInputSchema`, `createPaymentAccountSchema`), and frontend event/ticket forms.
+* **Strict Currency Validation**: Validated against `SUPPORTED_CURRENCIES` (`NGN`, `USD`, `GBP`, `EUR`, `GHS`, `KES`). Unsupported currency codes are rejected with HTTP 422.
+* **Non-Destructive Partial Updates**: `updateEventSchema` omits default values on optional fields so partial `PATCH` updates never silently overwrite an existing event's currency, status, or category.
+* **Zero Floating-Point Drift**: Prices are validated to at most 2 decimal places, converted via integer minor units (kobo/cents) using `toMinorUnits` / `fromMinorUnits` / `normalizePriceDecimalString`, and stored as exact `Prisma.Decimal` strings (`DECIMAL(10, 2)`).
 
 ### 5. Secure Super-Admin Provisioning (`scripts/provision-super-admin.ts`)
 * **Elimination of CLI Argument Leakage**: Removed all `process.argv` secret passing. Passwords and setup keys are accepted strictly via environment variables (`SUPER_ADMIN_SETUP_KEY`, `INITIAL_SUPER_ADMIN_PASSWORD`) or masked interactive TTY prompts. No secrets leak into `ps aux` or shell history (`.bash_history`).
@@ -84,11 +113,18 @@ The schema in `prisma/schema.prisma` models 16 entities and 8 enums:
 
 ---
 
+* **Booking Expiration & Scheduled Cleanup Requirement**:
+  * Pending bookings reserve inventory for `APP_CONFIG.bookingHoldMinutes` (15 minutes).
+  * `BookingService.expireStalePendingBookings()` atomically transitions expired `PENDING` bookings to `EXPIRED` and releases reserved inventory once.
+  * **Operational Requirement (Production)**: Configure a scheduled cron job (e.g., Vercel Cron every 1–5 minutes) to invoke `BookingService.expireStalePendingBookings()` so abandoned checkouts release held capacity promptly even if customers never return to the checkout page.
+
 ## Verification & Quality Assurance Scripts
 
 * **Prisma Schema Validation**: `npx prisma validate`
 * **Prisma Client Generation**: `npm run prisma:generate`
 * **Type Check**: `npm run typecheck`
 * **Linting**: `npm run lint`
-* **Auth & Security Test Suite**: `npm run test:auth`
+* **Auth & Security Test Suite (Mocked/Unit)**: `npm run test:auth`
+* **Event Management Test Suite (Mocked/Unit)**: `npm run test:events`
+* **Live Supabase PostgreSQL Integration Test Suite**: `npm run test:db`
 * **Production Build**: `npm run build`

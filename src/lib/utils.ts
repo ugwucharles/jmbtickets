@@ -56,14 +56,63 @@ export function verifySecureTicketHash(
 }
 
 /**
- * Formats monetary amounts
+ * Converts a major currency amount (e.g. Naira / Dollars) to integer minor units (e.g. kobo / cents)
+ * without IEEE-754 floating-point drift.
+ */
+export function toMinorUnits(amount: number | string): number {
+  const str = typeof amount === "number" ? amount.toFixed(2) : amount.trim();
+  const parsed = Number(str);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`Invalid monetary amount: ${amount}`);
+  }
+  return Math.round(parsed * 100);
+}
+
+/**
+ * Converts integer minor units (kobo / cents) back to an exact 2-decimal string ("1500.00").
+ */
+export function fromMinorUnits(minorUnits: number): string {
+  if (!Number.isFinite(minorUnits) || !Number.isInteger(minorUnits)) {
+    throw new Error(`Minor units must be an integer, received: ${minorUnits}`);
+  }
+  const sign = minorUnits < 0 ? "-" : "";
+  const abs = Math.abs(minorUnits);
+  const major = Math.floor(abs / 100);
+  const minor = String(abs % 100).padStart(2, "0");
+  return `${sign}${major}.${minor}`;
+}
+
+/**
+ * Normalizes a numeric or string price into an exact 2-decimal string for Prisma.Decimal storage.
+ */
+export function normalizePriceDecimalString(amount: number | string): string {
+  return fromMinorUnits(toMinorUnits(amount));
+}
+
+/**
+ * Multiplies a unit price by an integer ticket quantity using exact integer minor-unit math.
+ */
+export function calculateLineTotalDecimalString(
+  unitPrice: number | string,
+  quantity: number
+): string {
+  if (!Number.isInteger(quantity) || quantity < 0) {
+    throw new Error(`Invalid ticket quantity: ${quantity}`);
+  }
+  const unitMinor = toMinorUnits(unitPrice);
+  return fromMinorUnits(unitMinor * quantity);
+}
+
+/**
+ * Formats monetary amounts with NGN as the platform default.
  */
 export function formatCurrency(
   amount: number | string,
-  currency = "USD",
-  locale = "en-US"
+  currency = "NGN",
+  locale = "en-NG"
 ): string {
-  const num = typeof amount === "string" ? parseFloat(amount) : amount;
+  const minor = toMinorUnits(amount);
+  const num = minor / 100;
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,

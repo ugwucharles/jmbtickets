@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Refund" ADD COLUMN "refundPolicy" TEXT NOT NULL DEFAULT 'STANDARD';

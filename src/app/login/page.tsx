@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { notifyAuthChanged } from "@/lib/auth/use-auth-session";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -32,7 +33,37 @@ export default function LoginPage() {
         );
       }
 
-      router.push("/profile");
+      notifyAuthChanged();
+
+      const role = data.data?.user?.role;
+      let targetRedirect =
+        role === "SUPER_ADMIN"
+          ? "/admin"
+          : role === "STAFF_SCANNER"
+          ? "/scanner"
+          : "/profile";
+
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const requested = params.get("redirect");
+        if (requested && requested.startsWith("/") && !requested.startsWith("//")) {
+          const isAdminRoute = requested === "/admin" || requested.startsWith("/admin/");
+          const isOrganizerRoute =
+            requested === "/organizer" || requested.startsWith("/organizer/");
+          const canAccessAdmin = role === "SUPER_ADMIN";
+          const canAccessOrganizer =
+            role === "ORGANIZER" || role === "ADMIN" || role === "SUPER_ADMIN";
+
+          if (
+            (!isAdminRoute || canAccessAdmin) &&
+            (!isOrganizerRoute || canAccessOrganizer)
+          ) {
+            targetRedirect = requested;
+          }
+        }
+      }
+
+      router.push(targetRedirect);
       router.refresh();
     } catch (err) {
       setError(

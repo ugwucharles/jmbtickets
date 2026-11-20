@@ -1,8 +1,23 @@
+"use client";
+
 import Link from "next/link";
 import Image from "next/image";
+import {
+  canUserAccessScanner,
+  canUserAccessSuperAdmin,
+  canUserManageEvents,
+  signOutClient,
+  useAuthSession,
+} from "@/lib/auth/use-auth-session";
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
+  const { user, loading } = useAuthSession();
+
+  const canManageEvents = canUserManageEvents(user?.role);
+  const canScanTickets = canUserAccessScanner(user?.role);
+  const isSuperAdmin = canUserAccessSuperAdmin(user?.role);
+  const isStaffScanner = user?.role === "STAFF_SCANNER";
 
   return (
     <footer className="plate mt-auto border-t border-white/10">
@@ -33,30 +48,76 @@ export function Footer() {
               Platform
             </h3>
             <ul className="space-y-2 text-sm">
-              <li>
-                <Link
-                  href="/events"
-                  className="text-plate-soft hover:text-white transition-colors"
-                >
-                  Explore Events
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/organizer/dashboard"
-                  className="text-plate-soft hover:text-white transition-colors"
-                >
-                  Organizer Dashboard
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/organizer/events/new"
-                  className="text-plate-soft hover:text-white transition-colors"
-                >
-                  Create An Event
-                </Link>
-              </li>
+              {!isStaffScanner && (
+                <li>
+                  <Link
+                    href="/events"
+                    className="text-plate-soft hover:text-white transition-colors"
+                  >
+                    Explore Events
+                  </Link>
+                </li>
+              )}
+              {(!user || canManageEvents) && (
+                <>
+                  <li>
+                    <Link
+                      href="/organizer/dashboard"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      Organizer Dashboard
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/organizer/events/new"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      Create An Event
+                    </Link>
+                  </li>
+                </>
+              )}
+              {canManageEvents && (
+                <>
+                  <li>
+                    <Link
+                      href="/organizer/staff"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      Organizer Staff
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/organizer/payment-accounts"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      Payment Accounts
+                    </Link>
+                  </li>
+                </>
+              )}
+              {isSuperAdmin && (
+                <li>
+                  <Link
+                    href="/admin"
+                    className="text-amber hover:text-white transition-colors font-semibold"
+                  >
+                    Super Admin Console
+                  </Link>
+                </li>
+              )}
+              {canScanTickets && (
+                <li>
+                  <Link
+                    href="/scanner"
+                    className="text-plate-soft hover:text-amber transition-colors"
+                  >
+                    QR Ticket Scanner
+                  </Link>
+                </li>
+              )}
             </ul>
           </div>
 
@@ -66,22 +127,59 @@ export function Footer() {
               Account & Support
             </h3>
             <ul className="space-y-2 text-sm">
-              <li>
-                <Link
-                  href="/login"
-                  className="text-plate-soft hover:text-white transition-colors"
-                >
-                  Sign In
-                </Link>
-              </li>
-              <li>
-                <Link
-                  href="/register"
-                  className="text-plate-soft hover:text-white transition-colors"
-                >
-                  Register Account
-                </Link>
-              </li>
+              {!loading && !user && (
+                <>
+                  <li>
+                    <Link
+                      href="/login"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      Sign In
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/register"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      Register Account
+                    </Link>
+                  </li>
+                </>
+              )}
+
+              {!loading && user && (
+                <>
+                  <li>
+                    <Link
+                      href="/profile"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      My Account ({user.email})
+                    </Link>
+                  </li>
+                  {!isStaffScanner && (
+                    <li>
+                      <Link
+                        href="/bookings"
+                        className="text-plate-soft hover:text-white transition-colors"
+                      >
+                        My Tickets
+                      </Link>
+                    </li>
+                  )}
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => void signOutClient()}
+                      className="text-plate-soft hover:text-amber transition-colors text-left font-medium"
+                    >
+                      Sign Out
+                    </button>
+                  </li>
+                </>
+              )}
+
               <li>
                 <a
                   href="mailto:support@jmbtickets.com"

@@ -4,9 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { notifyAuthChanged } from "@/lib/auth/use-auth-session";
 
 export default function RegisterPage() {
   const router = useRouter();
+  const [accountType, setAccountType] = useState<"CUSTOMER" | "ORGANIZER">("CUSTOMER");
+  const [organizationName, setOrganizationName] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -20,6 +23,11 @@ export default function RegisterPage() {
     e.preventDefault();
     setError(null);
 
+    if (accountType === "ORGANIZER" && organizationName.trim().length < 2) {
+      setError("Please enter your organization or brand name (at least 2 characters).");
+      return;
+    }
+
     if (password !== passwordConfirmation) {
       setError("Passwords do not match.");
       return;
@@ -30,8 +38,12 @@ export default function RegisterPage() {
     try {
       const res = await fetch("/api/auth/register", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          accountType,
+          organizationName:
+            accountType === "ORGANIZER" ? organizationName.trim() : undefined,
           firstName,
           lastName,
           email,
@@ -47,7 +59,10 @@ export default function RegisterPage() {
         throw new Error(data.error?.message || "Registration failed.");
       }
 
-      router.push("/profile");
+      notifyAuthChanged();
+      router.push(
+        accountType === "ORGANIZER" ? "/organizer/dashboard" : "/profile"
+      );
       router.refresh();
     } catch (err) {
       setError(
@@ -90,6 +105,55 @@ export default function RegisterPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <span className="label-v2">Account Type *</span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setAccountType("CUSTOMER")}
+                className={`p-3 rounded-sm border text-left transition-colors ${
+                  accountType === "CUSTOMER"
+                    ? "border-amber bg-amber/10 text-ink"
+                    : "border-line bg-paper text-ink-muted hover:text-ink"
+                }`}
+              >
+                <div className="text-xs font-bold">Attendee</div>
+                <div className="text-[11px] opacity-80">Buy & view tickets</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccountType("ORGANIZER")}
+                className={`p-3 rounded-sm border text-left transition-colors ${
+                  accountType === "ORGANIZER"
+                    ? "border-amber bg-amber/10 text-ink"
+                    : "border-line bg-paper text-ink-muted hover:text-ink"
+                }`}
+              >
+                <div className="text-xs font-bold">Event Organizer</div>
+                <div className="text-[11px] opacity-80">Create & sell tickets</div>
+              </button>
+            </div>
+          </div>
+
+          {accountType === "ORGANIZER" && (
+            <div>
+              <label htmlFor="organizationName" className="label-v2">
+                Organization / Brand Name *
+              </label>
+              <input
+                id="organizationName"
+                type="text"
+                required
+                minLength={2}
+                maxLength={100}
+                value={organizationName}
+                onChange={(e) => setOrganizationName(e.target.value)}
+                placeholder="e.g. Lagos Live Events"
+                className="field-v2 bg-paper"
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="firstName" className="label-v2">

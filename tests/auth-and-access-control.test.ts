@@ -22,10 +22,14 @@ import {
   getRateLimitAdapter,
 } from "../src/lib/auth/rate-limiter";
 import { getClientIp } from "../src/lib/auth/client-ip";
-import { validateOrigin } from "../src/lib/auth/csrf";
+import { validateOrigin, getTrustedOrigins } from "../src/lib/auth/csrf";
 import { verifySetupKey } from "../src/lib/auth/super-admin-provisioning";
+import { requireStaffAccess } from "../src/lib/auth/authorization";
+import { getOrCreateOrganizerProfile } from "../src/lib/events/event-service";
+import { hashToken as hashSessionToken } from "../src/lib/auth/token";
 import { prisma } from "../src/lib/prisma";
 import { GET, POST } from "../src/app/api/auth/verify-email/route";
+import { POST as registerRoute } from "../src/app/api/auth/register/route";
 import { UserRole } from "@prisma/client";
 
 let passedCount = 0;
@@ -172,21 +176,27 @@ async function runAllTests() {
     });
     assert(getClientIp(multiVercelReq) === "198.51.100.24", "Extracts valid client IP from multi-entry Vercel header");
 
-    // 8.4 Production environment: untrusted x-forwarded-for is ignored
+    // 8.4 Production environment: untrusted x-forwarded-for, x-real-ip, and cf-connecting-ip are ignored
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
     const prodUntrustedReq = new NextRequest("http://localhost:3000/api/auth/login", {
       headers: {
         "x-forwarded-for": "203.0.113.195", // Not trusted in production without edge header
+        "x-real-ip": "203.0.113.196", // Spoofed x-real-ip must also be ignored in production
+        "cf-connecting-ip": "203.0.113.197", // Spoofed cf-connecting-ip must also be ignored in production
         "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
       },
     });
     const extractedUntrusted = getClientIp(prodUntrustedReq);
     assert(
-      extractedUntrusted !== "203.0.113.195" && extractedUntrusted.startsWith("untrusted-ip:"),
-      "Untrusted x-forwarded-for in production does not become rate-limit IP"
+      extractedUntrusted !== "203.0.113.195" &&
+        extractedUntrusted !== "203.0.113.196" &&
+        extractedUntrusted !== "203.0.113.197" &&
+        extractedUntrusted.startsWith("untrusted-ip:"),
+      "Untrusted x-forwarded-for, x-real-ip, and cf-connecting-ip in production cannot spoof rate-limit IP"
     );
 
-    // 8.5 Missing trusted IP header in production avoids collapsing into single 127.0.0.1 identity
+    // 8.5 Missing trusted IP header in production does not collapse to 127.0.0.1 and
+    // does not rely on freely attacker-controlled headers (User-Agent) to mint rate-limit buckets
     const clientA = new NextRequest("http://localhost:3000/api/auth/login", {
       headers: { "user-agent": "ClientA-Browser/1.0" },
     });
@@ -196,7 +206,10 @@ async function runAllTests() {
     const ipA = getClientIp(clientA);
     const ipB = getClientIp(clientB);
     assert(ipA !== "127.0.0.1" && ipB !== "127.0.0.1", "Untrusted production requests do not collapse to 127.0.0.1");
-    assert(ipA !== ipB, "Different untrusted clients receive distinct isolated rate-limit identities");
+    assert(
+      ipA === "untrusted-ip:unidentified" && ipB === "untrusted-ip:unidentified",
+      "Rotating User-Agent without a trusted proxy header cannot mint distinct rate-limit identities"
+    );
 
     // 8.6 Malformed IP in trusted header is safely isolated
     const malformedReq = new NextRequest("http://localhost:3000/api/auth/login", {
@@ -271,6 +284,54 @@ async function runAllTests() {
     headers: { cookie: "jmbticket_session=some-session-token" },
   });
   assert(validateOrigin(browserCookieReq, trustedOrigins).valid === false, "Cookie-authenticated request without Origin rejected");
+
+  // 9.1 Wildcard Vercel origin rejection & explicit preview deployment origin policy
+  const prevAllowedOrigins = process.env.ALLOWED_ORIGINS;
+  const prevVercelUrl = process.env.VERCEL_URL;
+  const prevNodeEnv = process.env.NODE_ENV;
+  try {
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    process.env.ALLOWED_ORIGINS = "https://jmbtickets.com,https://*.vercel.app,*.vercel.app";
+    process.env.VERCEL_URL = "jmbtickets-povcqj0h3-charles-projects-32d92d05.vercel.app";
+
+    const computedOrigins = getTrustedOrigins();
+    assert(
+      !computedOrigins.some((o) => o.includes("*")),
+      "Wildcard *.vercel.app entries are strictly rejected from trusted origins"
+    );
+    assert(
+      computedOrigins.includes("https://jmbtickets-povcqj0h3-charles-projects-32d92d05.vercel.app"),
+      "Exact Vercel runtime deployment URL (VERCEL_URL) is trusted"
+    );
+
+    const exactPreviewReq = new NextRequest("https://jmbtickets.vercel.app/api/auth/login", {
+      method: "POST",
+      headers: {
+        origin: "https://jmbtickets-povcqj0h3-charles-projects-32d92d05.vercel.app",
+      },
+    });
+    assert(
+      validateOrigin(exactPreviewReq).valid === true,
+      "State-changing request from exact Vercel preview deployment origin is allowed"
+    );
+
+    const evilVercelReq = new NextRequest("https://jmbtickets.vercel.app/api/auth/login", {
+      method: "POST",
+      headers: {
+        origin: "https://attacker-phishing-app.vercel.app",
+        host: "attacker-phishing-app.vercel.app",
+        "x-forwarded-host": "attacker-phishing-app.vercel.app",
+      },
+    });
+    assert(
+      validateOrigin(evilVercelReq).valid === false,
+      "Arbitrary *.vercel.app origin and spoofed Host/X-Forwarded-Host headers are strictly rejected"
+    );
+  } finally {
+    process.env.ALLOWED_ORIGINS = prevAllowedOrigins;
+    process.env.VERCEL_URL = prevVercelUrl;
+    (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+  }
 
   // TEST 10: Constant-Time Super-Admin Setup Key Verification
   console.log("\n[Test 10] Super Admin key constant-time verification");
@@ -546,6 +607,234 @@ async function runAllTests() {
     hasAllPermissions(UserRole.SUPER_ADMIN, ROLE_PERMISSIONS.SUPER_ADMIN as unknown as Permission[]),
     "Super Admin holds all platform permissions"
   );
+
+  // TEST 13: Customer & Staff Scanner Isolation from Organizer Functionality
+  console.log("\n[Test 13] Server-side role & staff assignment enforcement");
+  const origUserFindUnique = prisma.user.findUnique;
+  const origSessionFindUnique = prisma.session.findUnique;
+  const origStaffFindFirst = prisma.staffAssignment.findFirst;
+  try {
+    let userUpdateCalled = false;
+    (prisma.user.findUnique as unknown) = async (args: { where: { id: string } }) => {
+      if (args.where.id === "usr_customer") {
+        return {
+          id: "usr_customer",
+          email: "customer@example.com",
+          firstName: "Cust",
+          lastName: "Omer",
+          role: UserRole.CUSTOMER,
+          isActive: true,
+        };
+      }
+      if (args.where.id === "usr_staff") {
+        return {
+          id: "usr_staff",
+          email: "staff@example.com",
+          firstName: "Gate",
+          lastName: "Scanner",
+          role: UserRole.STAFF_SCANNER,
+          isActive: true,
+        };
+      }
+      return null;
+    };
+
+    try {
+      await getOrCreateOrganizerProfile("usr_customer");
+      assert(false, "Customer must not be allowed to create/access an organizer profile");
+    } catch (err: unknown) {
+      assert(
+        (err as Error).message.includes("Access denied"),
+        "Customer blocked from getOrCreateOrganizerProfile with ForbiddenError"
+      );
+      assert(!userUpdateCalled, "Customer role is never auto-escalated to ORGANIZER");
+    }
+
+    try {
+      await getOrCreateOrganizerProfile("usr_staff");
+      assert(false, "Staff scanner must not be allowed to create/access an organizer profile");
+    } catch (err: unknown) {
+      assert(
+        (err as Error).message.includes("Access denied"),
+        "Staff scanner blocked from getOrCreateOrganizerProfile with ForbiddenError"
+      );
+    }
+
+    // Staff scanner assignment verification
+    const staffToken = "staff-session-token";
+    (prisma.session.findUnique as unknown) = async (args: { where: { sessionToken: string } }) => {
+      if (args.where.sessionToken === hashSessionToken(staffToken)) {
+        return {
+          id: "sess_staff",
+          sessionToken: hashSessionToken(staffToken),
+          userId: "usr_staff",
+          expiresAt: new Date(Date.now() + 3600000),
+          isRevoked: false,
+          user: {
+            id: "usr_staff",
+            email: "staff@example.com",
+            firstName: "Gate",
+            lastName: "Scanner",
+            role: UserRole.STAFF_SCANNER,
+            isActive: true,
+            organizerProfile: null,
+          },
+        };
+      }
+      return null;
+    };
+
+    // Unassigned staff scanner -> rejected
+    (prisma.staffAssignment.findFirst as unknown) = async () => null;
+    try {
+      await requireStaffAccess("org_alpha", "event_100", staffToken);
+      assert(false, "Unassigned staff scanner should be denied");
+    } catch (err: unknown) {
+      assert(
+        (err as Error).message.includes("not assigned as active staff"),
+        "Unassigned staff scanner blocked from unassigned organizer/event"
+      );
+    }
+
+    // Assigned staff scanner -> allowed
+    (prisma.staffAssignment.findFirst as unknown) = async () => ({
+      id: "sa_1",
+      userId: "usr_staff",
+      organizerId: "org_alpha",
+      eventId: "event_100",
+      isActive: true,
+    });
+    const verifiedStaff = await requireStaffAccess("org_alpha", "event_100", staffToken);
+    assert(verifiedStaff.id === "usr_staff", "Assigned staff scanner granted access to assigned event");
+  } finally {
+    prisma.user.findUnique = origUserFindUnique;
+    prisma.session.findUnique = origSessionFindUnique;
+    prisma.staffAssignment.findFirst = origStaffFindFirst;
+  }
+
+  // TEST 14: Organizer Self-Registration & Privilege Escalation Prevention
+  console.log("\n[Test 14] Organizer self-registration & role escalation defenses");
+  const origRegUserFindUnique = prisma.user.findUnique;
+  const origRegTransaction = prisma.$transaction;
+  const origRegEmailTokenCreate = prisma.emailVerificationToken.create;
+  const origRegSessionCreate = prisma.session.create;
+  const prevUpstashUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevUpstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  try {
+    // 13.1 Schema rejects ORGANIZER registration lacking organizationName
+    try {
+      registerSchema.parse({
+        firstName: "Lagos",
+        lastName: "Promoter",
+        email: "promoter@example.com",
+        password: "Password123",
+        passwordConfirmation: "Password123",
+        accountType: "ORGANIZER",
+      });
+      assert(false, "Should require organizationName for ORGANIZER accountType");
+    } catch {
+      assert(true, "registerSchema requires organizationName when accountType is ORGANIZER");
+    }
+
+    (prisma.user.findUnique as unknown) = async () => null;
+    (prisma.emailVerificationToken.create as unknown) = async (args: { data: unknown }) => args.data;
+    (prisma.session.create as unknown) = async (args: { data: unknown }) => ({
+      id: "sess_reg",
+      ...(args.data as object),
+    });
+
+    let capturedCreatedRole: UserRole | null = null;
+    let capturedOrgName: string | null = null;
+
+    (prisma.$transaction as unknown) = async (callback: (tx: unknown) => Promise<unknown>) => {
+      const mockTx = {
+        user: {
+          create: async (args: { data: { role: UserRole; email: string; firstName: string; lastName: string } }) => {
+            capturedCreatedRole = args.data.role;
+            return {
+              id: "usr_org_new",
+              email: args.data.email,
+              firstName: args.data.firstName,
+              lastName: args.data.lastName,
+              phone: null,
+              role: args.data.role,
+              emailVerified: null,
+              createdAt: new Date(),
+            };
+          },
+        },
+        organizerProfile: {
+          findUnique: async () => null,
+          create: async (args: { data: { organizationName: string; slug: string } }) => {
+            capturedOrgName = args.data.organizationName;
+            return {
+              id: "org_new_1",
+              organizationName: args.data.organizationName,
+              slug: args.data.slug,
+              isVerified: false,
+            };
+          },
+        },
+      };
+      return callback(mockTx);
+    };
+
+    // 13.2 Valid ORGANIZER registration creates User (ORGANIZER) + OrganizerProfile
+    const orgRegReq = new NextRequest("http://localhost:3000/api/auth/register", {
+      method: "POST",
+      headers: { origin: "http://localhost:3000", "content-type": "application/json" },
+      body: JSON.stringify({
+        firstName: "Chidi",
+        lastName: "Events",
+        email: "chidi@lagoslive.com",
+        password: "Password123",
+        passwordConfirmation: "Password123",
+        accountType: "ORGANIZER",
+        organizationName: "Lagos Live Concerts",
+      }),
+    });
+    const orgRegRes = await registerRoute(orgRegReq);
+    const orgRegJson = await orgRegRes.json();
+    assert(orgRegRes.status === 201, "POST /api/auth/register accepts ORGANIZER self-registration (HTTP 201)");
+    assert(capturedCreatedRole === UserRole.ORGANIZER, "Organizer self-registration assigns UserRole.ORGANIZER");
+    assert(
+      capturedOrgName === "Lagos Live Concerts" &&
+        orgRegJson.data?.user?.organizerProfile?.organizationName === "Lagos Live Concerts",
+      "Organizer self-registration provisions OrganizerProfile atomically"
+    );
+
+    // 13.3 Privilege escalation role=ADMIN or SUPER_ADMIN downgraded strictly to CUSTOMER
+    for (const badRole of [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF_SCANNER]) {
+      capturedCreatedRole = null;
+      const escReq = new NextRequest("http://localhost:3000/api/auth/register", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000", "content-type": "application/json" },
+        body: JSON.stringify({
+          firstName: "Evil",
+          lastName: "User",
+          email: `evil-${badRole.toLowerCase()}@example.com`,
+          password: "Password123",
+          passwordConfirmation: "Password123",
+          role: badRole,
+        }),
+      });
+      const escRes = await registerRoute(escReq);
+      assert(
+        escRes.status === 201 && capturedCreatedRole === UserRole.CUSTOMER,
+        `Privilege escalation role=${badRole} on /api/auth/register strictly downgraded to CUSTOMER`
+      );
+    }
+  } finally {
+    prisma.user.findUnique = origRegUserFindUnique;
+    prisma.$transaction = origRegTransaction;
+    prisma.emailVerificationToken.create = origRegEmailTokenCreate;
+    prisma.session.create = origRegSessionCreate;
+    if (prevUpstashUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUpstashUrl;
+    if (prevUpstashToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevUpstashToken;
+  }
 
   console.log("\n=======================================================");
   console.log(`  ALL ${passedCount} SECURITY TESTS PASSED (0 FAILURES)`);

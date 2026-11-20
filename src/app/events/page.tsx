@@ -62,7 +62,7 @@ function PublicEventsContent() {
     if (search.trim()) params.set("search", search.trim());
     if (selectedCategory !== "All") params.set("category", selectedCategory);
 
-    fetch(`/api/events?${params.toString()}`)
+    fetch(`/api/events?${params.toString()}`, { cache: "no-store" })
       .then((res) => res.json())
       .then((json) => {
         if (json.success) {
@@ -164,68 +164,67 @@ function PublicEventsContent() {
                 <Link
                   key={event.id}
                   href={`/events/${event.slug}`}
-                  className="card-v2 card-v2--interactive overflow-hidden flex flex-col group"
+                  className="event-card-black overflow-hidden flex flex-col group"
                 >
-                  {/* Banner Image */}
-                  <div className="h-44 w-full bg-paper-deep relative overflow-hidden flex-shrink-0 border-b border-line">
+                  {/* Banner Image with Subtle Glassmorphic Overlays */}
+                  <div className="h-48 w-full bg-plate-alt relative overflow-hidden flex-shrink-0 border-b border-white/10">
                     {event.bannerUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
+                        key={event.bannerUrl}
                         src={event.bannerUrl}
                         alt={event.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-4xl text-ink-faint">
+                      <div className="w-full h-full flex items-center justify-center text-4xl text-white/30">
                         🎟️
                       </div>
                     )}
-                    <span className="badge-v2 badge-v2--solid absolute top-3 right-3 shadow-sm">
+                    <div className="absolute inset-0 bg-gradient-to-t from-plate/90 via-plate/20 to-transparent pointer-events-none" />
+                    <span className="event-card-glass text-white text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full absolute top-3 right-3">
                       {event.category}
                     </span>
+                    <div className="event-card-glass text-amber-on-dark text-[11px] font-bold tracking-wider uppercase px-3 py-1 rounded-full absolute bottom-3 left-3 flex items-center gap-1.5">
+                      <span>
+                        {new Date(event.startsAt).toLocaleDateString("en-US", {
+                          weekday: "short",
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </span>
+                      <span>•</span>
+                      <span>
+                        {new Date(event.startsAt).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
                   </div>
 
-                  {/* Body Content */}
+                  {/* Body Content: White Typography + Gold Highlights on Black */}
                   <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                    <div className="space-y-2">
-                      <div className="text-xs text-accent font-bold tracking-wider uppercase flex items-center gap-1.5">
-                        <span>
-                          {new Date(event.startsAt).toLocaleDateString(
-                            "en-US",
-                            {
-                              weekday: "short",
-                              month: "short",
-                              day: "numeric",
-                            }
-                          )}
-                        </span>
-                        <span>•</span>
-                        <span>
-                          {new Date(event.startsAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </div>
-
-                      <h3 className="font-display font-bold text-ink text-lg group-hover:text-accent transition-colors line-clamp-1">
+                    <div className="space-y-1.5">
+                      <h3 className="font-display font-bold text-white text-lg group-hover:text-amber-on-dark transition-colors line-clamp-1">
                         {event.title}
                       </h3>
 
-                      <p className="text-xs text-ink-muted flex items-center gap-1 truncate">
+                      <p className="text-xs text-white/65 flex items-center gap-1.5 truncate">
                         {event.isOnline
-                          ? "🌐 Virtual Broadcast"
-                          : `📍 ${[event.venue, event.city].filter(Boolean).join(", ") || "Venue TBA"}`}
+                          ? "Virtual Broadcast"
+                          : [event.venue, event.city].filter(Boolean).join(", ") ||
+                            "Venue TBA"}
                       </p>
                     </div>
 
-                    {/* Footer / Pricing */}
-                    <div className="pt-3 border-t border-line flex items-center justify-between text-xs">
+                    {/* Footer / Gold Pricing */}
+                    <div className="pt-3.5 border-t border-white/10 flex items-center justify-between text-xs">
                       <div>
-                        <span className="text-ink-muted block text-[11px]">
+                        <span className="text-white/55 block text-[11px]">
                           From
                         </span>
-                        <strong className="text-sm font-extrabold text-ink">
+                        <strong className="text-sm font-extrabold text-amber-on-dark">
                           {lowestPrice !== null
                             ? lowestPrice === 0
                               ? "Free Admission"
@@ -234,8 +233,8 @@ function PublicEventsContent() {
                         </strong>
                       </div>
 
-                      <span className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-3 text-xs">
-                        View Details →
+                      <span className="px-3 py-1.5 rounded-lg bg-amber text-ink font-bold text-xs group-hover:bg-amber-deep transition-colors">
+                        Get Tickets →
                       </span>
                     </div>
                   </div>

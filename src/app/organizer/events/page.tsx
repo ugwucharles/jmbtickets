@@ -48,7 +48,10 @@ export default function OrganizerEventsListPage() {
     if (search.trim()) params.set("search", search.trim());
     if (statusFilter !== "ALL") params.set("status", statusFilter);
 
-    fetch(`/api/organizer/events?${params.toString()}`)
+    fetch(`/api/organizer/events?${params.toString()}`, {
+      credentials: "include",
+      cache: "no-store",
+    })
       .then((res) => {
         if (res.status === 401) {
           window.location.href = "/login?redirect=/organizer/events";
@@ -226,6 +229,7 @@ export default function OrganizerEventsListPage() {
                       {event.bannerUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
+                          key={event.bannerUrl}
                           src={event.bannerUrl}
                           alt={event.title}
                           className="w-full h-full object-cover"

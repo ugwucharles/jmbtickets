@@ -1,0 +1,212 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { AdminShell } from "@/components/admin/admin-shell";
+
+interface AdminPaymentAccountItem {
+  id: string;
+  organizerId: string;
+  provider: string;
+  providerAccountId: string;
+  accountName: string | null;
+  accountNumberLast4: string | null;
+  bankName: string | null;
+  currency: string;
+  isVerified: boolean;
+  isPayoutEligible: boolean;
+  isDefault: boolean;
+  organizer?: {
+    id: string;
+    organizationName: string;
+    slug: string;
+    isVerified: boolean;
+    isSuspended: boolean;
+  };
+}
+
+export default function AdminPaymentAccountsPage() {
+  const [accounts, setAccounts] = useState<AdminPaymentAccountItem[]>([]);
+  const [search, setSearch] = useState("");
+  const [providerFilter, setProviderFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadAccounts = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (search.trim()) params.set("search", search.trim());
+      if (providerFilter) params.set("provider", providerFilter);
+
+      const res = await fetch(`/api/admin/payment-accounts?${params.toString()}`, {
+        credentials: "include",
+      });
+      const json = await res.json();
+      if (json.success) {
+        setAccounts(json.data);
+      } else {
+        setError(json.error?.message || "Failed to load payment accounts.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setLoading(false);
+    }
+  }, [search, providerFilter]);
+
+  useEffect(() => {
+    void loadAccounts();
+  }, [loadAccounts]);
+
+  const updateAccount = async (
+    accountId: string,
+    payload: Record<string, unknown>
+  ) => {
+    setBusyId(accountId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/payment-accounts/${accountId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!json.success) {
+        setError(json.error?.message || "Failed to update payment account.");
+        return;
+      }
+      await loadAccounts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <AdminShell
+      title="Payment Accounts Inspection"
+      description="Inspect organizer Paystack subaccount status without exposing gateway secret credentials."
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void loadAccounts();
+        }}
+        className="card-v2 p-4 bg-paper grid grid-cols-1 sm:grid-cols-3 gap-3"
+      >
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search organizer, bank, or subaccount code..."
+          className="input-v2 sm:col-span-2"
+        />
+        <select
+          value={providerFilter}
+          onChange={(e) => setProviderFilter(e.target.value)}
+          className="input-v2"
+          aria-label="Filter by payment provider"
+        >
+          <option value="">All Providers</option>
+          <option value="PAYSTACK">Paystack</option>
+        </select>
+      </form>
+
+      {error && (
+        <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="space-y-3 animate-pulse">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-24 bg-paper-deep rounded-sm border border-line" />
+          ))}
+        </div>
+      ) : accounts.length === 0 ? (
+        <div className="card-v2 p-10 text-center text-sm text-ink-muted">
+          No organizer payment accounts found.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {accounts.map((acc) => (
+            <div
+              key={acc.id}
+              className="card-v2 p-5 bg-paper flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-ink">{acc.provider}</span>
+                  <span className="font-mono text-xs px-2 py-0.5 bg-paper-alt border border-line rounded-sm">
+                    {acc.providerAccountId}
+                  </span>
+                  {acc.isDefault && (
+                    <span className="badge-v2 badge-v2--notice">Default</span>
+                  )}
+                  {acc.isVerified ? (
+                    <span className="badge-v2 badge-v2--positive">Verified</span>
+                  ) : (
+                    <span className="badge-v2 badge-v2--neutral">Unverified</span>
+                  )}
+                  {acc.isPayoutEligible && (
+                    <span className="badge-v2 badge-v2--positive">
+                      Payout Eligible
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-ink-muted">
+                  Organizer:{" "}
+                  {acc.organizer ? (
+                    <Link
+                      href={`/admin/organizers/${acc.organizer.id}`}
+                      className="font-semibold text-ink hover:underline"
+                    >
+                      {acc.organizer.organizationName}
+                    </Link>
+                  ) : (
+                    acc.organizerId
+                  )}{" "}
+                  · {acc.accountName || "Unnamed"} · {acc.bankName || "Bank N/A"}{" "}
+                  {acc.accountNumberLast4 ? `•••• ${acc.accountNumberLast4}` : ""} ·{" "}
+                  {acc.currency}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={busyId === acc.id}
+                  onClick={() =>
+                    void updateAccount(acc.id, { verifyWithProvider: true })
+                  }
+                  className="btn-v2 btn-v2--outline btn-v2--sm"
+                >
+                  Verify via Provider
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === acc.id}
+                  onClick={() =>
+                    void updateAccount(acc.id, {
+                      isVerified: !acc.isVerified,
+                      isPayoutEligible: !acc.isVerified,
+                    })
+                  }
+                  className="btn-v2 btn-v2--primary btn-v2--sm"
+                >
+                  {acc.isVerified ? "Mark Unverified" : "Approve Account"}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </AdminShell>
+  );
+}

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
+import { BannerUploadField } from "@/components/events/banner-upload-field";
 
 interface TicketTypeRow {
   name: string;
@@ -16,15 +17,45 @@ interface TicketTypeRow {
 
 export default function CreateEventPage() {
   const router = useRouter();
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authBlockedMessage, setAuthBlockedMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [bannerUploading, setBannerUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/organizer/profile", { credentials: "include" })
+      .then((res) => {
+        if (res.status === 401) {
+          window.location.href = "/login?redirect=/organizer/events/new";
+          return null;
+        }
+        return res.json();
+      })
+      .then((json) => {
+        if (!json) return;
+        if (!json.success) {
+          setAuthBlockedMessage(
+            json.error?.message ||
+              "Only Organizer, Admin, or Super Admin accounts can create events."
+          );
+        }
+      })
+      .catch(() => {
+        setAuthBlockedMessage("Unable to verify your organizer session.");
+      })
+      .finally(() => setAuthChecking(false));
+  }, []);
 
   // Form states
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Concert");
   const [description, setDescription] = useState("");
   const [bannerUrl, setBannerUrl] = useState("");
-  const [currency, setCurrency] = useState("USD");
+  const currency = "NGN";
+  const [feePayer, setFeePayer] = useState<"CUSTOMER_PAYS" | "ORGANIZER_PAYS">(
+    "CUSTOMER_PAYS"
+  );
   const [status, setStatus] = useState<"DRAFT" | "PUBLISHED">("DRAFT");
 
   // Dates
@@ -44,7 +75,7 @@ export default function CreateEventPage() {
     {
       name: "General Admission",
       description: "Standard entry ticket",
-      price: 25,
+      price: 5000,
       totalCapacity: 100,
       minPerBooking: 1,
       maxPerBooking: 10,
@@ -57,7 +88,7 @@ export default function CreateEventPage() {
       {
         name: "VIP",
         description: "Priority access and seating",
-        price: 75,
+        price: 15000,
         totalCapacity: 50,
         minPerBooking: 1,
         maxPerBooking: 5,
@@ -105,6 +136,7 @@ export default function CreateEventPage() {
         category,
         description: description.trim() || undefined,
         bannerUrl: bannerUrl.trim() || undefined,
+        feePayer,
         currency,
         status,
         startsAt: new Date(startsAt).toISOString(),
@@ -128,6 +160,7 @@ export default function CreateEventPage() {
 
       const res = await fetch("/api/organizer/events", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
@@ -145,6 +178,41 @@ export default function CreateEventPage() {
       setSubmitting(false);
     }
   };
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+        <Navbar />
+        <div className="flex-1 flex items-center justify-center p-8">
+          <div className="w-8 h-8 border-2 border-amber border-t-transparent rounded-full animate-spin" />
+        </div>
+      </div>
+    );
+  }
+
+  if (authBlockedMessage) {
+    return (
+      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+        <Navbar />
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-md w-full card-v2 bg-paper p-6 sm:p-8 text-center space-y-4">
+            <h1 className="font-display text-xl font-bold text-ink">
+              Organizer Access Required
+            </h1>
+            <p className="text-sm text-critical">{authBlockedMessage}</p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <Link href="/login?redirect=/organizer/events/new" className="btn-v2 btn-v2--primary btn-v2--sm">
+                Sign In
+              </Link>
+              <Link href="/events" className="btn-v2 btn-v2--secondary btn-v2--sm">
+                Explore Events
+              </Link>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
@@ -219,18 +287,10 @@ export default function CreateEventPage() {
                 <label className="label-v2">
                   Currency *
                 </label>
-                <select
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                  className="field-v2 bg-paper"
-                >
-                  <option value="USD">USD ($)</option>
-                  <option value="EUR">EUR (€)</option>
-                  <option value="GBP">GBP (£)</option>
-                  <option value="NGN">NGN (₦)</option>
-                  <option value="GHS">GHS (GH₵)</option>
-                  <option value="KES">KES (KSh)</option>
-                </select>
+                <div className="field-v2 bg-paper-warm text-ink font-semibold flex items-center justify-between">
+                  <span>NGN (₦) — Nigerian Naira</span>
+                  <span className="text-[11px] font-mono text-ink-muted">NGN Only</span>
+                </div>
               </div>
 
               <div className="sm:col-span-2">
@@ -248,14 +308,53 @@ export default function CreateEventPage() {
 
               <div className="sm:col-span-2">
                 <label className="label-v2">
-                  Event Banner URL
+                  Platform Commission Fee Payer *
                 </label>
-                <input
-                  type="url"
-                  placeholder="https://images.unsplash.com/photo-..."
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setFeePayer("CUSTOMER_PAYS")}
+                    className={`p-3.5 rounded-sm border text-left transition-colors ${
+                      feePayer === "CUSTOMER_PAYS"
+                        ? "border-amber bg-amber/10 text-ink"
+                        : "border-line bg-paper text-ink-muted hover:border-ink/40"
+                    }`}
+                  >
+                    <div className="text-sm font-bold text-ink">
+                      Customer Pays Fee
+                    </div>
+                    <div className="text-xs text-ink-muted mt-0.5">
+                      Buyer pays ticket price + 5% + ₦100 per paid ticket; you receive 100% of ticket price.
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFeePayer("ORGANIZER_PAYS")}
+                    className={`p-3.5 rounded-sm border text-left transition-colors ${
+                      feePayer === "ORGANIZER_PAYS"
+                        ? "border-amber bg-amber/10 text-ink"
+                        : "border-line bg-paper text-ink-muted hover:border-ink/40"
+                    }`}
+                  >
+                    <div className="text-sm font-bold text-ink">
+                      Organizer Pays Fee
+                    </div>
+                    <div className="text-xs text-ink-muted mt-0.5">
+                      Buyer pays advertised price; 5% + ₦100 per paid ticket is deducted from your proceeds.
+                    </div>
+                  </button>
+                </div>
+                <p className="text-[11px] text-ink-muted mt-1.5">
+                  Locked once published. Paid tickets must be at least ₦200 (free tickets attract ₦0 commission).
+                </p>
+              </div>
+
+              <div className="sm:col-span-2">
+                <BannerUploadField
                   value={bannerUrl}
-                  onChange={(e) => setBannerUrl(e.target.value)}
-                  className="field-v2 bg-paper"
+                  onChange={setBannerUrl}
+                  onUploadingChange={setBannerUploading}
+                  disabled={submitting}
                 />
               </div>
             </div>
@@ -495,6 +594,25 @@ export default function CreateEventPage() {
 
                     <div>
                       <label className="label-v2 text-xs">
+                        Min Per Booking
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={tier.minPerBooking}
+                        onChange={(e) =>
+                          updateTicketType(
+                            idx,
+                            "minPerBooking",
+                            parseInt(e.target.value, 10) || 1
+                          )
+                        }
+                        className="field-v2 bg-paper text-xs py-2"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="label-v2 text-xs">
                         Max Per Booking
                       </label>
                       <input
@@ -545,19 +663,23 @@ export default function CreateEventPage() {
               <button
                 type="submit"
                 onClick={() => setStatus("DRAFT")}
-                disabled={submitting}
+                disabled={submitting || bannerUploading}
                 className="btn-v2 btn-v2--outline"
               >
-                Save as Draft
+                {bannerUploading ? "Uploading Banner..." : "Save as Draft"}
               </button>
 
               <button
                 type="submit"
                 onClick={() => setStatus("PUBLISHED")}
-                disabled={submitting}
+                disabled={submitting || bannerUploading}
                 className="btn-v2 btn-v2--primary"
               >
-                {submitting ? "Publishing..." : "Publish Event"}
+                {bannerUploading
+                  ? "Uploading Banner..."
+                  : submitting
+                  ? "Publishing..."
+                  : "Publish Event"}
               </button>
             </div>
           </div>

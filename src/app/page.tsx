@@ -8,84 +8,103 @@ export default function HomePage() {
       <Navbar />
 
       <main className="flex-1 flex flex-col">
-        {/* Editorial Hero Section */}
-        <section className="relative overflow-hidden border-b border-line bg-paper py-16 sm:py-24 lg:py-28">
+        {/* Hero: Apple Minimalism + Samsung Bold Imagery + JMBTickets Black & Gold */}
+        <section className="relative overflow-hidden border-b border-line bg-paper py-16 sm:py-24 lg:py-32">
           <div className="v2-container">
             <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
-              {/* Left Column: Editorial Headline & Actions */}
-              <div className="lg:col-span-7 space-y-6">
-                <div className="inline-flex items-center gap-2 px-3 py-1 text-xs font-bold tracking-wider uppercase text-accent bg-amber-tint border border-amber/30 rounded-xs">
+              {/* Left Column */}
+              <div className="lg:col-span-7 space-y-7 animate-fade-up">
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 text-[11px] font-bold tracking-wider uppercase text-ink bg-amber-tint border border-amber/40 rounded-full">
                   <span className="w-2 h-2 rounded-full bg-amber animate-pulse" />
-                  Live Event Platform
+                  Live Ticketing &amp; Event Platform
                 </div>
 
-                <h1 className="font-display text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-ink leading-[1.02]">
-                  Discover events, buy tickets, and experience the moment.
+                <h1 className="font-display text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-ink leading-[1.03]">
+                  Discover live events.
+                  <span className="block text-ink-muted font-bold mt-1">
+                    Own every moment.
+                  </span>
                 </h1>
 
-                <p className="text-lg sm:text-xl text-ink-soft max-w-xl leading-relaxed">
-                  The modern event ticketing marketplace. Browse live music,
-                  conferences, festivals, and parties — or build and sell out
-                  your own events with instant check-ins.
+                <p className="text-base sm:text-lg text-ink-soft max-w-xl leading-relaxed">
+                  Browse concerts, conferences, festivals, and curated experiences—or launch your own event with verified Paystack payouts and instant QR check-ins.
                 </p>
 
-                <div className="flex flex-wrap items-center gap-3 pt-2">
+                <div className="flex flex-wrap items-center gap-3.5 pt-1">
                   <Link
                     href="/events"
                     className="btn-v2 btn-v2--primary btn-v2--lg"
                   >
-                    <span>Browse All Events</span>
+                    <span>Explore Events</span>
                     <svg
-                      className="w-4 h-4 ml-1"
+                      className="w-4 h-4"
                       viewBox="0 0 20 20"
                       fill="none"
                       stroke="currentColor"
                       strokeWidth="2"
                     >
-                      <path d="M4 10h12M10 4l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+                      <path
+                        d="M4 10h12M10 4l6 6-6 6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
                     </svg>
                   </Link>
 
                   <Link
                     href="/organizer/dashboard"
-                    className="btn-v2 btn-v2--outline btn-v2--lg"
+                    className="btn-v2 btn-v2--ink btn-v2--lg"
                   >
-                    Organizer Dashboard
+                    Host an Event
                   </Link>
                 </div>
 
-                <div className="pt-4 flex items-center gap-6 text-xs text-ink-muted border-t border-line">
+                <div className="pt-6 flex flex-wrap items-center gap-x-8 gap-y-2 text-xs font-medium text-ink-muted border-t border-line">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-ink">✓</span> Instant QR Check-in
+                    <span className="w-4 h-4 rounded-full bg-amber-tint text-accent flex items-center justify-center font-bold text-[10px]">
+                      ✓
+                    </span>
+                    Cryptographic QR Passes
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-ink">✓</span> Direct Payouts
+                    <span className="w-4 h-4 rounded-full bg-amber-tint text-accent flex items-center justify-center font-bold text-[10px]">
+                      ✓
+                    </span>
+                    Verified Paystack Subaccounts
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-ink">✓</span> 0 Hidden Fees
+                    <span className="w-4 h-4 rounded-full bg-amber-tint text-accent flex items-center justify-center font-bold text-[10px]">
+                      ✓
+                    </span>
+                    Transparent Fee Breakdown
                   </div>
                 </div>
               </div>
 
-              {/* Right Column: Authentic Photography Hero Asset */}
+              {/* Right Column: Samsung-style Bold Photography + Black/Glass Overlay */}
               <div className="lg:col-span-5 relative">
-                <div className="relative rounded-md overflow-hidden border border-line-strong shadow-sm bg-paper-deep aspect-[4/3] sm:aspect-[5/4] lg:aspect-[4/5]">
+                <div className="relative rounded-2xl overflow-hidden bg-plate border border-line-strong shadow-over aspect-[4/3] sm:aspect-[5/4] lg:aspect-[4/5] group">
                   <Image
                     src="/images/hero-1.jpg"
                     alt="JMBTicket Live Events"
                     fill
-                    className="object-cover"
+                    className="object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
                     priority
                     sizes="(max-width: 1024px) 100vw, 40vw"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-plate/80 via-transparent to-transparent pointer-events-none" />
-                  <div className="absolute bottom-5 left-5 right-5 text-white pointer-events-none">
-                    <span className="badge-v2 badge-v2--amber mb-2">Featured</span>
+                  <div className="absolute inset-0 bg-gradient-to-t from-plate via-plate/25 to-transparent pointer-events-none" />
+                  <div className="absolute bottom-5 left-5 right-5 p-4 rounded-xl event-card-glass text-white pointer-events-none">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="badge-v2 badge-v2--amber">Featured</span>
+                      <span className="text-[11px] font-semibold text-amber-on-dark uppercase tracking-wider">
+                        Instant Entry
+                      </span>
+                    </div>
                     <p className="font-display font-bold text-lg leading-tight text-white">
                       Unforgettable live experiences.
                     </p>
-                    <p className="text-xs text-white/80 mt-0.5">
-                      Thousands of events hosted on JMBTicket.
+                    <p className="text-xs text-white/75 mt-1">
+                      Curated concerts, summits, and cultural nights powered by JMBTickets.
                     </p>
                   </div>
                 </div>
@@ -94,69 +113,81 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Feature Highlights Grid */}
-        <section className="py-16 sm:py-20 bg-paper-alt border-b border-line">
+        {/* Feature Highlights: Linear Precision + Stripe Polish */}
+        <section className="py-16 sm:py-24 bg-paper-alt border-b border-line">
           <div className="v2-container">
-            <div className="max-w-2xl mx-auto text-center space-y-3 mb-12">
+            <div className="max-w-2xl mx-auto text-center space-y-3 mb-14">
               <span className="badge-v2 badge-v2--neutral">Platform Architecture</span>
               <h2 className="font-display text-3xl sm:text-4xl font-bold text-ink">
-                Built for organizers, loved by attendees.
+                Engineered for precision, designed for impact.
               </h2>
-              <p className="text-sm text-ink-soft">
-                Everything you need to publish, manage, and scale your event ticketing operations seamlessly.
+              <p className="text-sm sm:text-base text-ink-muted">
+                Every workflow—from checkout to gate scanning and financial reporting—built with clarity and speed.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="card-v2 p-6 space-y-3 bg-paper">
-                <div className="w-10 h-10 rounded-sm bg-amber-soft border border-amber/40 flex items-center justify-center text-ink font-bold">
+              <div className="card-v2 p-7 space-y-3.5 bg-paper">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber-on-dark flex items-center justify-center font-display font-bold text-sm">
                   01
                 </div>
-                <h3 className="font-display text-lg font-bold text-ink">Full Event Lifecycle</h3>
-                <p className="text-sm text-ink-soft leading-relaxed">
-                  Draft, publish, reschedule, or cancel events with strict date validations, SEO slug generation, and real-time status guards.
+                <h3 className="font-display text-lg font-bold text-ink">
+                  Full Event Lifecycle
+                </h3>
+                <p className="text-sm text-ink-muted leading-relaxed">
+                  Draft, publish, and manage ticket tiers with strict capacity reservations, configurable fee bearers, and zero overselling.
                 </p>
               </div>
 
-              <div className="card-v2 p-6 space-y-3 bg-paper">
-                <div className="w-10 h-10 rounded-sm bg-amber-soft border border-amber/40 flex items-center justify-center text-ink font-bold">
+              <div className="card-v2 p-7 space-y-3.5 bg-paper">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber-on-dark flex items-center justify-center font-display font-bold text-sm">
                   02
                 </div>
-                <h3 className="font-display text-lg font-bold text-ink">Dynamic Ticket Tiers</h3>
-                <p className="text-sm text-ink-soft leading-relaxed">
-                  Create Early Bird, VIP, Regular, and Free passes with custom booking limits, sales windows, and automated capacity controls.
+                <h3 className="font-display text-lg font-bold text-ink">
+                  Verified Paystack Splits
+                </h3>
+                <p className="text-sm text-ink-muted leading-relaxed">
+                  Server-verified Paystack payments, transparent NGN kobo accounting, and real-time organizer financial dashboards.
                 </p>
               </div>
 
-              <div className="card-v2 p-6 space-y-3 bg-paper">
-                <div className="w-10 h-10 rounded-sm bg-amber-soft border border-amber/40 flex items-center justify-center text-ink font-bold">
+              <div className="card-v2 p-7 space-y-3.5 bg-paper">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber-on-dark flex items-center justify-center font-display font-bold text-sm">
                   03
                 </div>
-                <h3 className="font-display text-lg font-bold text-ink">Enterprise Isolation</h3>
-                <p className="text-sm text-ink-soft leading-relaxed">
-                  Strict server-side role-based access control guarantees organizers only view and administer their own events and attendees.
+                <h3 className="font-display text-lg font-bold text-ink">
+                  Instant QR Check-In
+                </h3>
+                <p className="text-sm text-ink-muted leading-relaxed">
+                  Cryptographically signed passes with dedicated staff scanner views and duplicate-entry protection at every gate.
                 </p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Call to Action Banner */}
-        <section className="py-16 bg-plate text-white">
-          <div className="v2-container text-center space-y-6 max-w-3xl mx-auto">
-            <span className="badge-v2 badge-v2--amber">Host Your Event</span>
+        {/* High-Contrast Black & Gold CTA */}
+        <section className="py-20 bg-plate text-white relative overflow-hidden">
+          <div className="v2-container text-center space-y-6 max-w-3xl mx-auto relative z-10">
+            <span className="badge-v2 badge-v2--amber">For Organizers</span>
             <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-white leading-tight">
-              Ready to sell tickets to your next big event?
+              Ready to launch your next sold-out event?
             </h2>
-            <p className="text-plate-soft text-base leading-relaxed">
-              Join thousands of organizers creating concerts, conferences, and festivals. Setup takes less than 2 minutes.
+            <p className="text-plate-soft text-base leading-relaxed max-w-xl mx-auto">
+              Create your event in minutes, connect your verified Paystack subaccount, and monitor every ticket and naira in real time.
             </p>
-            <div className="pt-2">
+            <div className="pt-2 flex flex-wrap justify-center gap-3">
               <Link
                 href="/organizer/events/new"
                 className="btn-v2 btn-v2--primary btn-v2--lg"
               >
-                Create Your Event Now
+                Create Your Event
+              </Link>
+              <Link
+                href="/events"
+                className="btn-v2 btn-v2--outline btn-v2--lg !bg-transparent !text-white !border-white/20 hover:!border-amber"
+              >
+                Browse Marketplace
               </Link>
             </div>
           </div>

@@ -40,7 +40,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     include: { user: true },
   });
 
-  if (!resetTokenRecord) {
+  if (!resetTokenRecord || !resetTokenRecord.user.isActive) {
     throw new BadRequestError("Invalid or expired password reset link.");
   }
 
@@ -48,23 +48,33 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     throw new BadRequestError("This password reset link has already been used.");
   }
 
-  if (resetTokenRecord.expiresAt <= new Date()) {
+  const now = new Date();
+  if (resetTokenRecord.expiresAt <= now) {
     throw new BadRequestError("This password reset link has expired. Please request a new one.");
   }
 
   const newPasswordHash = await hashPassword(validated.password);
 
-  // Atomically update password and mark token as used
-  await prisma.$transaction([
-    prisma.user.update({
+  // Atomically consume reset token and update password
+  await prisma.$transaction(async (tx) => {
+    const consumed = await tx.passwordResetToken.updateMany({
+      where: {
+        id: resetTokenRecord.id,
+        usedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { usedAt: now },
+    });
+
+    if (consumed.count !== 1) {
+      throw new BadRequestError("Password reset token was already used or expired concurrently.");
+    }
+
+    await tx.user.update({
       where: { id: resetTokenRecord.userId },
       data: { passwordHash: newPasswordHash },
-    }),
-    prisma.passwordResetToken.update({
-      where: { id: resetTokenRecord.id },
-      data: { usedAt: new Date() },
-    }),
-  ]);
+    });
+  });
 
   // Invalidate all previous active sessions (revocation)
   await revokeAllUserSessions(resetTokenRecord.userId);

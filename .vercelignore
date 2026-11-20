@@ -1,0 +1,9 @@
+# Never bundle local secret or environment files into Vercel builds
+.env
+.env.*
+.env*.local
+
+# Local caches / build artifacts
+.next
+node_modules
+tsconfig.tsbuildinfo

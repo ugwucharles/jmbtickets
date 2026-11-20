@@ -22,18 +22,28 @@ export interface ApiResponseError {
 
 export type ApiResponse<T> = ApiResponseSuccess<T> | ApiResponseError;
 
+function jsonResponse<T>(payload: T, status: number): NextResponse<T> {
+  const body = JSON.stringify(payload, (_key, val) =>
+    typeof val === "bigint" ? val.toString() : val
+  );
+  return new NextResponse(body, {
+    status,
+    headers: { "content-type": "application/json" },
+  }) as NextResponse<T>;
+}
+
 export function apiSuccess<T>(
   data: T,
   meta?: ApiResponseSuccess<T>["meta"],
   status = 200
 ): NextResponse<ApiResponseSuccess<T>> {
-  return NextResponse.json(
+  return jsonResponse(
     {
       success: true,
       data,
       ...(meta ? { meta } : {}),
     },
-    { status }
+    status
   );
 }
 
@@ -43,7 +53,7 @@ export function apiError(
   code = "INTERNAL_SERVER_ERROR",
   details?: unknown
 ): NextResponse<ApiResponseError> {
-  return NextResponse.json(
+  return jsonResponse(
     {
       success: false,
       error: {
@@ -52,6 +62,6 @@ export function apiError(
         ...(details ? { details } : {}),
       },
     },
-    { status: statusCode }
+    statusCode
   );
 }

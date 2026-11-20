@@ -3,6 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
+import {
+  canUserManageEvents,
+  useAuthSession,
+} from "@/lib/auth/use-auth-session";
 
 interface DashboardData {
   profile: {
@@ -34,11 +38,24 @@ interface DashboardData {
 }
 
 export default function OrganizerDashboardPage() {
+  const { user, loading: authLoading } = useAuthSession();
+  const canManage = canUserManageEvents(user?.role);
+
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      window.location.href = "/login?redirect=/organizer/dashboard";
+      return;
+    }
+    if (!canManage) {
+      setLoading(false);
+      return;
+    }
+
     fetch("/api/organizer/dashboard")
       .then((res) => {
         if (res.status === 401) {
@@ -59,7 +76,7 @@ export default function OrganizerDashboardPage() {
         setError(err instanceof Error ? err.message : "Network error");
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [authLoading, user, canManage]);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -73,6 +90,48 @@ export default function OrganizerDashboardPage() {
         return "badge-v2 badge-v2--neutral";
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+        <Navbar />
+        <main className="flex-1 v2-container py-12">
+          <div className="card-v2 p-8 bg-paper animate-pulse h-40" />
+        </main>
+      </div>
+    );
+  }
+
+  if (user && !canManage) {
+    return (
+      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+        <Navbar />
+        <main className="flex-1 v2-container py-16">
+          <div className="max-w-lg mx-auto card-v2 p-8 bg-paper text-center space-y-4 border-critical/40">
+            <span className="badge-v2 badge-v2--critical">403 Access Denied</span>
+            <h1 className="font-display text-2xl font-bold text-ink">
+              Organizer Access Required
+            </h1>
+            <p className="text-sm text-ink-muted">
+              The organizer dashboard is only available to registered event
+              organizers and administrators.
+            </p>
+            <div className="flex justify-center gap-3 pt-2">
+              {user.role === "STAFF_SCANNER" ? (
+                <Link href="/scanner" className="btn-v2 btn-v2--primary btn-v2--sm">
+                  Go to QR Scanner
+                </Link>
+              ) : (
+                <Link href="/events" className="btn-v2 btn-v2--primary btn-v2--sm">
+                  Browse Events
+                </Link>
+              )}
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
@@ -97,7 +156,25 @@ export default function OrganizerDashboardPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            <Link
+              href="/organizer/staff"
+              className="btn-v2 btn-v2--outline btn-v2--sm"
+            >
+              Manage Staff
+            </Link>
+            <Link
+              href="/organizer/financials"
+              className="btn-v2 btn-v2--outline btn-v2--sm"
+            >
+              Financials
+            </Link>
+            <Link
+              href="/organizer/payment-accounts"
+              className="btn-v2 btn-v2--outline btn-v2--sm"
+            >
+              Payment Accounts
+            </Link>
             <Link
               href="/organizer/events/new"
               className="btn-v2 btn-v2--primary w-full sm:w-auto"

@@ -1,0 +1,978 @@
+import { prisma } from "@/lib/prisma";
+import {
+  BookingStatus,
+  EventStatus,
+  PaymentStatus,
+  Prisma,
+  TicketStatus,
+} from "@prisma/client";
+import { BadRequestError, NotFoundError } from "@/lib/api/api-error";
+import { DEFAULT_CURRENCY } from "@/constants";
+
+function formatDayKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function resolveDateRange(
+  range: "7d" | "30d" | "90d" | "all",
+  startDateStr?: string,
+  endDateStr?: string
+): { startDate: Date | null; endDate: Date; label: string } {
+  const now = new Date();
+  let endDate = now;
+  if (endDateStr) {
+    const parsedEnd = new Date(endDateStr);
+    if (Number.isNaN(parsedEnd.getTime())) {
+      throw new BadRequestError("Invalid endDate query parameter.");
+    }
+    parsedEnd.setHours(23, 59, 59, 999);
+    endDate = parsedEnd;
+  }
+
+  let startDate: Date | null = null;
+  if (startDateStr) {
+    const parsedStart = new Date(startDateStr);
+    if (Number.isNaN(parsedStart.getTime())) {
+      throw new BadRequestError("Invalid startDate query parameter.");
+    }
+    parsedStart.setHours(0, 0, 0, 0);
+    startDate = parsedStart;
+    return {
+      startDate,
+      endDate,
+      label: `${formatDayKey(startDate)} to ${formatDayKey(endDate)}`,
+    };
+  }
+
+  if (range === "all") {
+    return { startDate: null, endDate, label: "All time" };
+  }
+
+  const days = range === "7d" ? 7 : range === "90d" ? 90 : 30;
+  startDate = new Date(endDate.getTime() - days * 24 * 60 * 60 * 1000);
+  startDate.setHours(0, 0, 0, 0);
+
+  return {
+    startDate,
+    endDate,
+    label: `Last ${days} days`,
+  };
+}
+
+export class AdminService {
+  /**
+   * Computes live PostgreSQL metrics for the Super Admin dashboard overview.
+   */
+  static async getDashboardOverview() {
+    const [
+      totalUsers,
+      totalOrganizers,
+      verifiedOrganizers,
+      suspendedOrganizers,
+      eventCounts,
+      totalBookings,
+      confirmedBookings,
+      ticketsIssued,
+      ticketsCheckedIn,
+      completedVolumeAgg,
+      recentBookings,
+      recentAuditLogs,
+    ] = await Promise.all([
+      prisma.user.count(),
+      prisma.organizerProfile.count(),
+      prisma.organizerProfile.count({ where: { isVerified: true } }),
+      prisma.organizerProfile.count({ where: { isSuspended: true } }),
+      prisma.event.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+      }),
+      prisma.booking.count(),
+      prisma.booking.count({ where: { status: BookingStatus.CONFIRMED } }),
+      prisma.individualTicket.count({
+        where: {
+          status: { in: [TicketStatus.VALID, TicketStatus.USED] },
+        },
+      }),
+      prisma.individualTicket.count({
+        where: {
+          OR: [
+            { status: TicketStatus.USED },
+            { checkedInAt: { not: null } },
+          ],
+        },
+      }),
+      prisma.payment.aggregate({
+        where: {
+          status: { in: [PaymentStatus.COMPLETED, PaymentStatus.REFUNDED] },
+        },
+        _sum: { amount: true },
+      }),
+      prisma.booking.findMany({
+        take: 10,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          bookingReference: true,
+          status: true,
+          totalAmount: true,
+          currency: true,
+          customerName: true,
+          customerEmail: true,
+          createdAt: true,
+          event: {
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+            },
+          },
+        },
+      }),
+      prisma.auditLog.findMany({
+        take: 15,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          action: true,
+          entityType: true,
+          entityId: true,
+          metadata: true,
+          createdAt: true,
+          user: {
+            select: {
+              id: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+              role: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const eventsByStatus: Record<EventStatus, number> = {
+      DRAFT: 0,
+      PUBLISHED: 0,
+      SUSPENDED: 0,
+      CANCELLED: 0,
+      COMPLETED: 0,
+      ARCHIVED: 0,
+    };
+    let totalEvents = 0;
+    for (const row of eventCounts) {
+      eventsByStatus[row.status] = row._count._all;
+      totalEvents += row._count._all;
+    }
+
+    const grossVolumeNumber = Number(
+      completedVolumeAgg._sum.amount ?? 0
+    );
+
+    return {
+      metrics: {
+        totalUsers,
+        totalOrganizers,
+        verifiedOrganizers,
+        suspendedOrganizers,
+        totalEvents,
+        eventsByStatus: {
+          published: eventsByStatus.PUBLISHED,
+          draft: eventsByStatus.DRAFT,
+          cancelled: eventsByStatus.CANCELLED,
+          completed: eventsByStatus.COMPLETED,
+          archived: eventsByStatus.ARCHIVED,
+        },
+        totalBookings,
+        confirmedBookings,
+        ticketsIssued,
+        ticketsCheckedIn,
+        grossTransactionVolume: Number(grossVolumeNumber.toFixed(2)),
+        currency: DEFAULT_CURRENCY,
+        platformRevenueSupported: false,
+      },
+      recentActivity: recentBookings.map((b) => ({
+        id: b.id,
+        bookingReference: b.bookingReference,
+        status: b.status,
+        totalAmount: Number(b.totalAmount),
+        currency: b.currency,
+        customerName: b.customerName,
+        customerEmail: b.customerEmail,
+        createdAt: b.createdAt.toISOString(),
+        event: b.event,
+      })),
+      recentAuditLogs: recentAuditLogs.map((log) => ({
+        id: log.id,
+        action: log.action,
+        entityType: log.entityType,
+        entityId: log.entityId,
+        metadata: log.metadata,
+        createdAt: log.createdAt.toISOString(),
+        actor: log.user,
+      })),
+    };
+  }
+
+  /**
+   * Lists organizers with search, verification, suspension filters and aggregate metrics.
+   */
+  static async listOrganizers(filters: {
+    search?: string;
+    verified?: "ALL" | "VERIFIED" | "UNVERIFIED";
+    status?: "ALL" | "ACTIVE" | "SUSPENDED";
+    page?: number;
+    pageSize?: number;
+  }) {
+    const page = filters.page ?? 1;
+    const pageSize = filters.pageSize ?? 20;
+    const skip = (page - 1) * pageSize;
+
+    const where: Prisma.OrganizerProfileWhereInput = {};
+    if (filters.verified === "VERIFIED") where.isVerified = true;
+    else if (filters.verified === "UNVERIFIED") where.isVerified = false;
+
+    if (filters.status === "SUSPENDED") where.isSuspended = true;
+    else if (filters.status === "ACTIVE") where.isSuspended = false;
+
+    if (filters.search) {
+      const q = filters.search.trim();
+      if (q) {
+        where.OR = [
+          { organizationName: { contains: q, mode: "insensitive" } },
+          { slug: { contains: q, mode: "insensitive" } },
+          { contactEmail: { contains: q, mode: "insensitive" } },
+          { user: { email: { contains: q, mode: "insensitive" } } },
+          { user: { firstName: { contains: q, mode: "insensitive" } } },
+          { user: { lastName: { contains: q, mode: "insensitive" } } },
+        ];
+      }
+    }
+
+    const [total, organizers] = await Promise.all([
+      prisma.organizerProfile.count({ where }),
+      prisma.organizerProfile.findMany({
+        where,
+        skip,
+        take: pageSize,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          userId: true,
+          organizationName: true,
+          slug: true,
+          contactEmail: true,
+          contactPhone: true,
+          isVerified: true,
+          isSuspended: true,
+          suspendedAt: true,
+          suspendedReason: true,
+          createdAt: true,
+          user: {
+            select: {
+              id: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+              isActive: true,
+              createdAt: true,
+            },
+          },
+          _count: {
+            select: {
+              events: true,
+              paymentAccounts: true,
+              staffAssignments: true,
+            },
+          },
+          events: {
+            select: {
+              id: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const organizerIds = organizers.map((o) => o.id);
+    const bookingsByOrg = new Map<
+      string,
+      { totalBookings: number; confirmedBookings: number; grossVolume: number }
+    >();
+
+    if (organizerIds.length > 0) {
+      const orgBookings = await prisma.booking.findMany({
+        where: {
+          event: { organizerId: { in: organizerIds } },
+        },
+        select: {
+          status: true,
+          totalAmount: true,
+          event: { select: { organizerId: true } },
+        },
+      });
+
+      for (const b of orgBookings) {
+        const oid = b.event.organizerId;
+        const curr = bookingsByOrg.get(oid) || {
+          totalBookings: 0,
+          confirmedBookings: 0,
+          grossVolume: 0,
+        };
+        curr.totalBookings += 1;
+        if (b.status === BookingStatus.CONFIRMED) {
+          curr.confirmedBookings += 1;
+          curr.grossVolume += Number(b.totalAmount);
+        }
+        bookingsByOrg.set(oid, curr);
+      }
+    }
+
+    return {
+      organizers: organizers.map((o) => {
+        const stats = bookingsByOrg.get(o.id) || {
+          totalBookings: 0,
+          confirmedBookings: 0,
+          grossVolume: 0,
+        };
+        return {
+          id: o.id,
+          userId: o.userId,
+          organizationName: o.organizationName,
+          slug: o.slug,
+          contactEmail: o.contactEmail,
+          contactPhone: o.contactPhone,
+          isVerified: o.isVerified,
+          isSuspended: o.isSuspended,
+          suspendedAt: o.suspendedAt ? o.suspendedAt.toISOString() : null,
+          suspendedReason: o.suspendedReason,
+          createdAt: o.createdAt.toISOString(),
+          user: {
+            ...o.user,
+            createdAt: o.user.createdAt.toISOString(),
+          },
+          stats: {
+            eventCount: o._count.events,
+            paymentAccountCount: o._count.paymentAccounts,
+            staffCount: o._count.staffAssignments,
+            totalBookings: stats.totalBookings,
+            confirmedBookings: stats.confirmedBookings,
+            grossVolume: Number(stats.grossVolume.toFixed(2)),
+            currency: DEFAULT_CURRENCY,
+          },
+        };
+      }),
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
+    };
+  }
+
+  /**
+   * Returns complete Super Admin inspection detail for a single organizer:
+   * profile, contact info, events & booking stats, safe payment accounts, staff assignments, and audit logs.
+   */
+  static async getOrganizerDetail(organizerId: string) {
+    const organizer = await prisma.organizerProfile.findUnique({
+      where: { id: organizerId },
+      select: {
+        id: true,
+        userId: true,
+        organizationName: true,
+        slug: true,
+        description: true,
+        contactEmail: true,
+        contactPhone: true,
+        website: true,
+        isVerified: true,
+        isSuspended: true,
+        suspendedAt: true,
+        suspendedReason: true,
+        createdAt: true,
+        updatedAt: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            phone: true,
+            role: true,
+            isActive: true,
+            createdAt: true,
+          },
+        },
+        events: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            title: true,
+            slug: true,
+            status: true,
+            startsAt: true,
+            endsAt: true,
+            currency: true,
+            _count: {
+              select: {
+                bookings: true,
+                tickets: true,
+              },
+            },
+          },
+        },
+        paymentAccounts: {
+          orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
+          select: {
+            id: true,
+            provider: true,
+            providerAccountId: true,
+            accountName: true,
+            accountNumberLast4: true,
+            bankName: true,
+            bankCode: true,
+            currency: true,
+            isVerified: true,
+            isPayoutEligible: true,
+            isDefault: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
+        staffAssignments: {
+          where: { isActive: true },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            userId: true,
+            eventId: true,
+            createdAt: true,
+            user: {
+              select: {
+                id: true,
+                email: true,
+                firstName: true,
+                lastName: true,
+                isActive: true,
+              },
+            },
+            event: {
+              select: {
+                id: true,
+                title: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!organizer) {
+      throw new NotFoundError("Organizer profile not found.");
+    }
+
+    const [bookingStats, confirmedVolume, auditLogs] = await Promise.all([
+      prisma.booking.groupBy({
+        by: ["status"],
+        where: { event: { organizerId: organizer.id } },
+        _count: { _all: true },
+      }),
+      prisma.booking.aggregate({
+        where: {
+          event: { organizerId: organizer.id },
+          status: BookingStatus.CONFIRMED,
+        },
+        _sum: { totalAmount: true },
+      }),
+      prisma.auditLog.findMany({
+        where: {
+          OR: [
+            { entityType: "OrganizerProfile", entityId: organizer.id },
+            { userId: organizer.userId },
+          ],
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+        select: {
+          id: true,
+          action: true,
+          entityType: true,
+          entityId: true,
+          metadata: true,
+          createdAt: true,
+          user: {
+            select: {
+              id: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const bookingCounts: Record<string, number> = {};
+    let totalBookings = 0;
+    for (const row of bookingStats) {
+      bookingCounts[row.status] = row._count._all;
+      totalBookings += row._count._all;
+    }
+
+    return {
+      organizer: {
+        ...organizer,
+        suspendedAt: organizer.suspendedAt
+          ? organizer.suspendedAt.toISOString()
+          : null,
+        createdAt: organizer.createdAt.toISOString(),
+        updatedAt: organizer.updatedAt.toISOString(),
+        user: {
+          ...organizer.user,
+          createdAt: organizer.user.createdAt.toISOString(),
+        },
+        events: organizer.events.map((e) => ({
+          ...e,
+          startsAt: e.startsAt.toISOString(),
+          endsAt: e.endsAt.toISOString(),
+        })),
+        paymentAccounts: organizer.paymentAccounts.map((p) => ({
+          ...p,
+          createdAt: p.createdAt.toISOString(),
+          updatedAt: p.updatedAt.toISOString(),
+        })),
+        staffAssignments: organizer.staffAssignments.map((s) => ({
+          ...s,
+          createdAt: s.createdAt.toISOString(),
+        })),
+      },
+      bookingSummary: {
+        totalBookings,
+        confirmedBookings: bookingCounts[BookingStatus.CONFIRMED] || 0,
+        pendingBookings: bookingCounts[BookingStatus.PENDING] || 0,
+        cancelledBookings: bookingCounts[BookingStatus.CANCELLED] || 0,
+        refundedBookings: bookingCounts[BookingStatus.REFUNDED] || 0,
+        grossVolume: Number(Number(confirmedVolume._sum.totalAmount ?? 0).toFixed(2)),
+        currency: DEFAULT_CURRENCY,
+      },
+      auditLogs: auditLogs.map((a) => ({
+        id: a.id,
+        action: a.action,
+        entityType: a.entityType,
+        entityId: a.entityId,
+        metadata: a.metadata,
+        createdAt: a.createdAt.toISOString(),
+        actor: a.user,
+      })),
+    };
+  }
+
+  /**
+   * Executes VERIFY, UNVERIFY, SUSPEND, or REACTIVATE on an organizer profile.
+   * Never deletes bookings or ticket records when suspending. Always records AuditLog.
+   */
+  static async performOrganizerAction(params: {
+    organizerId: string;
+    actorUserId: string;
+    action: "VERIFY" | "UNVERIFY" | "SUSPEND" | "REACTIVATE";
+    reason?: string;
+  }) {
+    const existing = await prisma.organizerProfile.findUnique({
+      where: { id: params.organizerId },
+      select: {
+        id: true,
+        organizationName: true,
+        isVerified: true,
+        isSuspended: true,
+        suspendedReason: true,
+      },
+    });
+
+    if (!existing) {
+      throw new NotFoundError("Organizer profile not found.");
+    }
+
+    const updateData: Prisma.OrganizerProfileUpdateInput = {};
+    let auditAction = "";
+
+    switch (params.action) {
+      case "VERIFY":
+        updateData.isVerified = true;
+        auditAction = "ORGANIZER_VERIFIED";
+        break;
+      case "UNVERIFY":
+        updateData.isVerified = false;
+        auditAction = "ORGANIZER_UNVERIFIED";
+        break;
+      case "SUSPEND":
+        updateData.isSuspended = true;
+        updateData.suspendedAt = new Date();
+        updateData.suspendedReason = params.reason?.trim() || "Suspended by Super Admin";
+        auditAction = "ORGANIZER_SUSPENDED";
+        break;
+      case "REACTIVATE":
+        updateData.isSuspended = false;
+        updateData.suspendedAt = null;
+        updateData.suspendedReason = null;
+        auditAction = "ORGANIZER_REACTIVATED";
+        break;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const record = await tx.organizerProfile.update({
+        where: { id: existing.id },
+        data: updateData,
+        select: {
+          id: true,
+          organizationName: true,
+          isVerified: true,
+          isSuspended: true,
+          suspendedAt: true,
+          suspendedReason: true,
+          updatedAt: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: params.actorUserId,
+          action: auditAction,
+          entityType: "OrganizerProfile",
+          entityId: record.id,
+          metadata: {
+            organizationName: record.organizationName,
+            previousVerified: existing.isVerified,
+            newVerified: record.isVerified,
+            previousSuspended: existing.isSuspended,
+            newSuspended: record.isSuspended,
+            reason: params.reason || null,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      return record;
+    });
+
+    return {
+      ...updated,
+      suspendedAt: updated.suspendedAt ? updated.suspendedAt.toISOString() : null,
+      updatedAt: updated.updatedAt.toISOString(),
+    };
+  }
+
+  /**
+   * Computes real-database platform analytics with optional date filtering.
+   * Explicitly separates gross transaction volume from platform revenue.
+   */
+  static async getPlatformAnalytics(query: {
+    range?: "7d" | "30d" | "90d" | "all";
+    startDate?: string;
+    endDate?: string;
+  }) {
+    const { startDate, endDate, label } = resolveDateRange(
+      query.range ?? "30d",
+      query.startDate,
+      query.endDate
+    );
+
+    const createdAtFilter: Prisma.DateTimeFilter | undefined = startDate
+      ? { gte: startDate, lte: endDate }
+      : { lte: endDate };
+
+    const [
+      bookings,
+      payments,
+      tickets,
+      events,
+    ] = await Promise.all([
+      prisma.booking.findMany({
+        where: { createdAt: createdAtFilter },
+        select: {
+          id: true,
+          status: true,
+          totalAmount: true,
+          createdAt: true,
+          eventId: true,
+          event: {
+            select: {
+              id: true,
+              title: true,
+              organizerId: true,
+              organizer: {
+                select: {
+                  id: true,
+                  organizationName: true,
+                },
+              },
+            },
+          },
+          items: {
+            select: {
+              quantity: true,
+            },
+          },
+        },
+      }),
+      prisma.payment.findMany({
+        where: { createdAt: createdAtFilter },
+        select: {
+          id: true,
+          status: true,
+          provider: true,
+          amount: true,
+          createdAt: true,
+        },
+      }),
+      prisma.individualTicket.findMany({
+        where: { createdAt: createdAtFilter },
+        select: {
+          id: true,
+          status: true,
+          checkedInAt: true,
+          eventId: true,
+          createdAt: true,
+        },
+      }),
+      prisma.event.findMany({
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          organizerId: true,
+          organizer: {
+            select: {
+              id: true,
+              organizationName: true,
+              isVerified: true,
+              isSuspended: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    // 1. Time series: ticket sales & booking trends by day
+    const dailyMap = new Map<
+      string,
+      {
+        date: string;
+        totalBookings: number;
+        confirmedBookings: number;
+        ticketsSold: number;
+        grossVolume: number;
+      }
+    >();
+
+    const bookingStatusBreakdown: Record<BookingStatus, number> = {
+      PENDING: 0,
+      CONFIRMED: 0,
+      EXPIRED: 0,
+      CANCELLED: 0,
+      REFUNDED: 0,
+    };
+
+    const eventPerfMap = new Map<
+      string,
+      {
+        eventId: string;
+        title: string;
+        organizerName: string;
+        status: EventStatus;
+        bookings: number;
+        confirmedBookings: number;
+        ticketsSold: number;
+        ticketsCheckedIn: number;
+        grossVolume: number;
+      }
+    >();
+
+    for (const ev of events) {
+      eventPerfMap.set(ev.id, {
+        eventId: ev.id,
+        title: ev.title,
+        organizerName: ev.organizer.organizationName,
+        status: ev.status,
+        bookings: 0,
+        confirmedBookings: 0,
+        ticketsSold: 0,
+        ticketsCheckedIn: 0,
+        grossVolume: 0,
+      });
+    }
+
+    const orgPerfMap = new Map<
+      string,
+      {
+        organizerId: string;
+        organizationName: string;
+        isVerified: boolean;
+        isSuspended: boolean;
+        eventCount: number;
+        confirmedBookings: number;
+        ticketsSold: number;
+        grossVolume: number;
+      }
+    >();
+
+    for (const ev of events) {
+      const existingOrg = orgPerfMap.get(ev.organizerId) || {
+        organizerId: ev.organizerId,
+        organizationName: ev.organizer.organizationName,
+        isVerified: ev.organizer.isVerified,
+        isSuspended: ev.organizer.isSuspended,
+        eventCount: 0,
+        confirmedBookings: 0,
+        ticketsSold: 0,
+        grossVolume: 0,
+      };
+      existingOrg.eventCount += 1;
+      orgPerfMap.set(ev.organizerId, existingOrg);
+    }
+
+    for (const b of bookings) {
+      bookingStatusBreakdown[b.status] += 1;
+      const dayKey = formatDayKey(b.createdAt);
+      const day = dailyMap.get(dayKey) || {
+        date: dayKey,
+        totalBookings: 0,
+        confirmedBookings: 0,
+        ticketsSold: 0,
+        grossVolume: 0,
+      };
+      day.totalBookings += 1;
+
+      const qty = b.items.reduce((sum, item) => sum + item.quantity, 0);
+      const evPerf = eventPerfMap.get(b.eventId);
+      if (evPerf) evPerf.bookings += 1;
+
+      if (b.status === BookingStatus.CONFIRMED) {
+        const amt = Number(b.totalAmount);
+        day.confirmedBookings += 1;
+        day.ticketsSold += qty;
+        day.grossVolume += amt;
+
+        if (evPerf) {
+          evPerf.confirmedBookings += 1;
+          evPerf.ticketsSold += qty;
+          evPerf.grossVolume += amt;
+        }
+
+        const orgPerf = orgPerfMap.get(b.event.organizerId);
+        if (orgPerf) {
+          orgPerf.confirmedBookings += 1;
+          orgPerf.ticketsSold += qty;
+          orgPerf.grossVolume += amt;
+        }
+      }
+
+      dailyMap.set(dayKey, day);
+    }
+
+    // 2. Attendance & check-in stats
+    let issuedTicketsCount = 0;
+    let checkedInTicketsCount = 0;
+    for (const t of tickets) {
+      if (t.status === TicketStatus.VALID || t.status === TicketStatus.USED) {
+        issuedTicketsCount += 1;
+      }
+      if (t.status === TicketStatus.USED || t.checkedInAt !== null) {
+        checkedInTicketsCount += 1;
+        const evPerf = eventPerfMap.get(t.eventId);
+        if (evPerf) {
+          evPerf.ticketsCheckedIn += 1;
+        }
+      }
+    }
+
+    // 3. Payment status breakdown
+    const paymentBreakdown: Record<
+      PaymentStatus,
+      { count: number; totalAmount: number }
+    > = {
+      PENDING: { count: 0, totalAmount: 0 },
+      COMPLETED: { count: 0, totalAmount: 0 },
+      FAILED: { count: 0, totalAmount: 0 },
+      REFUNDED: { count: 0, totalAmount: 0 },
+      DISPUTED: { count: 0, totalAmount: 0 },
+    };
+
+    let grossTransactionVolume = 0;
+    let refundedVolume = 0;
+
+    for (const p of payments) {
+      const amt = Number(p.amount);
+      paymentBreakdown[p.status].count += 1;
+      paymentBreakdown[p.status].totalAmount = Number(
+        (paymentBreakdown[p.status].totalAmount + amt).toFixed(2)
+      );
+      if (p.status === PaymentStatus.COMPLETED || p.status === PaymentStatus.REFUNDED) {
+        grossTransactionVolume += amt;
+      }
+      if (p.status === PaymentStatus.REFUNDED) {
+        refundedVolume += amt;
+      }
+    }
+
+    const dailySeries = Array.from(dailyMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => ({
+        ...d,
+        grossVolume: Number(d.grossVolume.toFixed(2)),
+      }));
+
+    const eventPerformance = Array.from(eventPerfMap.values())
+      .map((e) => ({
+        ...e,
+        grossVolume: Number(e.grossVolume.toFixed(2)),
+        attendanceRatePercent:
+          e.ticketsSold > 0
+            ? Number(((e.ticketsCheckedIn / e.ticketsSold) * 100).toFixed(1))
+            : 0,
+      }))
+      .sort((a, b) => b.grossVolume - a.grossVolume || b.bookings - a.bookings)
+      .slice(0, 20);
+
+    const organizerPerformance = Array.from(orgPerfMap.values())
+      .map((o) => ({
+        ...o,
+        grossVolume: Number(o.grossVolume.toFixed(2)),
+      }))
+      .sort((a, b) => b.grossVolume - a.grossVolume || b.confirmedBookings - a.confirmedBookings)
+      .slice(0, 20);
+
+    return {
+      filter: {
+        range: query.range ?? "30d",
+        label,
+        startDate: startDate ? startDate.toISOString() : null,
+        endDate: endDate.toISOString(),
+      },
+      summary: {
+        grossTransactionVolume: Number(grossTransactionVolume.toFixed(2)),
+        refundedVolume: Number(refundedVolume.toFixed(2)),
+        netSettledGrossVolume: Number(
+          Math.max(0, grossTransactionVolume - refundedVolume).toFixed(2)
+        ),
+        currency: DEFAULT_CURRENCY,
+        platformRevenueSupported: false,
+        platformRevenueNote:
+          "No platform fee rate is configured in the database schema; all monetary figures represent gross transaction volume.",
+        totalBookings: bookings.length,
+        confirmedBookings: bookingStatusBreakdown.CONFIRMED,
+        issuedTickets: issuedTicketsCount,
+        checkedInTickets: checkedInTicketsCount,
+        attendanceRatePercent:
+          issuedTicketsCount > 0
+            ? Number(((checkedInTicketsCount / issuedTicketsCount) * 100).toFixed(1))
+            : 0,
+      },
+      dailySeries,
+      bookingStatusBreakdown,
+      paymentStatusBreakdown: paymentBreakdown,
+      eventPerformance,
+      organizerPerformance,
+    };
+  }
+}

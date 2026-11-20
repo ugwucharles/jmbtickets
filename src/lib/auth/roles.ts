@@ -20,6 +20,7 @@ export type Permission =
   | "finances:view_any"
   | "payouts:request"
   | "payouts:approve"
+  | "settings:manage"
   | "audit:view";
 
 export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
@@ -43,6 +44,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "finances:view_any",
     "payouts:request",
     "payouts:approve",
+    "settings:manage",
     "audit:view",
   ],
   ADMIN: [

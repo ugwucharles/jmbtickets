@@ -1,9 +1,10 @@
 import { NextRequest } from "next/server";
-import { requireAuth } from "@/lib/auth/authorization";
+import { requireOrganizerRole } from "@/lib/auth/authorization";
 import { getOrCreateOrganizerProfile, EventService } from "@/lib/events/event-service";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
+import { BadRequestError } from "@/lib/api/api-error";
 import { UserRole } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -20,22 +21,25 @@ export const DELETE = withErrorHandler(
     requireValidOrigin(req);
 
     const { id: eventId, ticketId } = await context.params;
-    if (!eventId || !ticketId) throw new Error("Event ID and Ticket ID are required.");
+    if (!eventId || !eventId.trim() || !ticketId || !ticketId.trim()) {
+      throw new BadRequestError("Event ID and Ticket ID are required.");
+    }
 
     const authHeader = req.headers.get("authorization");
     const bearerToken = authHeader?.startsWith("Bearer ")
       ? authHeader.slice(7)
       : undefined;
 
-    const user = await requireAuth(bearerToken);
+    const user = await requireOrganizerRole(bearerToken);
     const organizerProfile = await getOrCreateOrganizerProfile(user.id);
-    const isSuperAdmin = user.role === UserRole.SUPER_ADMIN;
+    const canManageAny =
+      user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN;
 
     await EventService.deleteTicketType(
       organizerProfile.id,
       eventId,
       ticketId,
-      isSuperAdmin
+      canManageAny
     );
 
     return apiSuccess({

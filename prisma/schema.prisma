@@ -29,6 +29,7 @@ enum EventStatus {
   SUSPENDED
   CANCELLED
   COMPLETED
+  ARCHIVED
 }
 
 enum BookingStatus {
@@ -78,6 +79,33 @@ enum ScanResult {
   CANCELLED
 }
 
+enum FeePayer {
+  CUSTOMER_PAYS
+  ORGANIZER_PAYS
+}
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  REVENUE
+  EXPENSE
+  MEMORANDUM
+}
+
+enum JournalDirection {
+  DEBIT
+  CREDIT
+}
+
+enum JournalTransactionType {
+  BOOKING_PAYMENT
+  PAYSTACK_FEE
+  SUBACCOUNT_PASS_THROUGH
+  REFUND
+  REVERSAL
+  MANUAL_ADJUSTMENT
+}
+
 // ==============================================================================
 // MODELS
 // ==============================================================================
@@ -101,9 +129,13 @@ model User {
   resetTokens        PasswordResetToken[]
   staffAssignments   StaffAssignment[]
   bookings           Booking[]
-  ticketScans        TicketScan[]             @relation("UserScans")
-  auditLogs          AuditLog[]
-  payoutsRequested   Payout[]                 @relation("UserRequestedPayouts")
+  ticketScans             TicketScan[]             @relation("UserScans")
+  auditLogs               AuditLog[]
+  payoutsRequested        Payout[]                 @relation("UserRequestedPayouts")
+  updatedPlatformSettings PlatformSetting[]        @relation("PlatformSettingUpdater")
+  refundsRequested        Refund[]                 @relation("UserRequestedRefunds")
+  refundsReviewed         Refund[]                 @relation("UserReviewedRefunds")
+  notifications           Notification[]
 
   @@index([role])
   @@index([email])
@@ -120,18 +152,26 @@ model OrganizerProfile {
   contactPhone     String?
   website          String?
   isVerified       Boolean           @default(false)
+  isSuspended      Boolean           @default(false)
+  suspendedAt      DateTime?
+  suspendedReason  String?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   events           Event[]
-  balance          OrganizerBalance?
-  payouts          Payout[]
-  paymentAccounts  PaymentAccount[]
-  staffAssignments StaffAssignment[]
+  balance             OrganizerBalance?
+  payouts             Payout[]
+  paymentAccounts     PaymentAccount[]
+  staffAssignments    StaffAssignment[]
+  ledgerAccounts      LedgerAccount[]
+  journalTransactions JournalTransaction[]
+  refunds             Refund[]
+  notifications       Notification[]
 
   @@index([slug])
   @@index([isVerified])
+  @@index([isSuspended])
 }
 
 model PaymentAccount {
@@ -143,7 +183,7 @@ model PaymentAccount {
   accountNumberLast4 String?
   bankName           String?
   bankCode           String?
-  currency           String           @default("USD")
+  currency           String           @default("NGN")
   isVerified         Boolean          @default(false)
   isPayoutEligible   Boolean          @default(false)
   isDefault          Boolean          @default(false)
@@ -165,7 +205,7 @@ model OrganizerBalance {
   availableBalance Decimal          @default(0.00) @db.Decimal(12, 2)
   pendingBalance   Decimal          @default(0.00) @db.Decimal(12, 2)
   totalPaidOut     Decimal          @default(0.00) @db.Decimal(12, 2)
-  currency         String           @default("USD")
+  currency         String           @default("NGN")
   updatedAt        DateTime         @updatedAt
 
   organizer        OrganizerProfile @relation(fields: [organizerId], references: [id], onDelete: Cascade)
@@ -188,12 +228,14 @@ model Event {
   endsAt           DateTime
   bannerUrl        String?
   status           EventStatus      @default(DRAFT)
-  currency         String           @default("USD")
+  feePayer         FeePayer         @default(CUSTOMER_PAYS)
+  currency         String           @default("NGN")
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
   organizer        OrganizerProfile @relation(fields: [organizerId], references: [id], onDelete: Cascade)
   ticketTypes      TicketType[]
+  bookingItems     BookingItem[]
   bookings         Booking[]
   tickets          IndividualTicket[]
   scans            TicketScan[]
@@ -211,7 +253,7 @@ model TicketType {
   name              String
   description       String?
   price             Decimal            @db.Decimal(10, 2)
-  currency          String             @default("USD")
+  currency          String             @default("NGN")
   totalCapacity     Int
   availableCapacity Int
   reservedCapacity  Int                @default(0)
@@ -224,6 +266,7 @@ model TicketType {
   updatedAt         DateTime           @updatedAt
 
   event             Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  bookingItems      BookingItem[]
   tickets           IndividualTicket[]
 
   @@index([eventId])
@@ -231,28 +274,82 @@ model TicketType {
 }
 
 model Booking {
-  id               String             @id @default(cuid())
-  bookingReference String             @unique
-  userId           String
-  eventId          String
-  totalAmount      Decimal            @db.Decimal(12, 2)
-  currency         String             @default("USD")
-  status           BookingStatus      @default(PENDING)
-  expiresAt        DateTime?
-  notes            String?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  id                   String             @id @default(cuid())
+  bookingReference     String             @unique
+  userId               String
+  eventId              String
+  customerName         String?
+  customerEmail        String?
+  customerPhone        String?
+  totalAmount            Decimal            @db.Decimal(12, 2)
+  ticketSubtotalKobo     BigInt?
+  platformFeeKobo        BigInt?
+  customerTotalKobo      BigInt?
+  organizerProceedsKobo  BigInt?
+  feePayer               FeePayer?
+  commissionRateBps      Int?
+  commissionFlatFeeKobo  BigInt?
+  currency               String             @default("NGN")
+  status               BookingStatus      @default(PENDING)
+  expectedTicketCount  Int                @default(0)
+  ticketsIssued        Boolean            @default(false)
+  ticketsIssuedAt      DateTime?
+  issuanceError        String?            @db.Text
+  requiresManualReview Boolean            @default(false)
+  expiresAt            DateTime?
+  confirmedAt          DateTime?
+  expiredAt            DateTime?
+  cancelledAt          DateTime?
+  refundedAt           DateTime?
+  notes                String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
-  user             User               @relation(fields: [userId], references: [id], onDelete: Restrict)
-  event            Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  tickets          IndividualTicket[]
-  payments         Payment[]
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  event                Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  items                BookingItem[]
+  tickets              IndividualTicket[]
+  payments             Payment[]
+  emailOutbox          EmailOutbox[]
+  journalTransactions  JournalTransaction[]
+  refunds              Refund[]
 
   @@index([userId])
   @@index([eventId])
   @@index([status])
   @@index([bookingReference])
   @@index([expiresAt])
+  @@index([requiresManualReview])
+}
+
+model BookingItem {
+  id           String     @id @default(cuid())
+  bookingId    String
+  ticketTypeId String
+  eventId      String
+  quantity     Int
+  unitPrice             Decimal    @db.Decimal(10, 2)
+  subtotal              Decimal    @db.Decimal(12, 2)
+  unitPriceKobo         BigInt?
+  subtotalKobo          BigInt?
+  feePayer              FeePayer?
+  commissionRateBps     Int?
+  commissionFlatFeeKobo BigInt?
+  platformFeeKobo       BigInt?
+  organizerProceedsKobo BigInt?
+  currency              String     @default("NGN")
+  attendees    Json?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  booking      Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  ticketType   TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Restrict)
+  event        Event      @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, ticketTypeId])
+  @@index([bookingId])
+  @@index([ticketTypeId])
+  @@index([eventId])
 }
 
 model IndividualTicket {
@@ -266,8 +363,11 @@ model IndividualTicket {
   eventId      String
   attendeeName String?
   attendeeEmail String?
-  pricePaid    Decimal      @db.Decimal(10, 2)
-  status       TicketStatus @default(VALID)
+  pricePaid             Decimal      @db.Decimal(10, 2)
+  faceValueKobo         BigInt?
+  platformFeeKobo       BigInt?
+  organizerProceedsKobo BigInt?
+  status                TicketStatus @default(VALID)
   checkedInAt  DateTime?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
@@ -288,24 +388,87 @@ model IndividualTicket {
 model Payment {
   id                    String          @id @default(cuid())
   bookingId             String
-  amount                Decimal         @db.Decimal(12, 2)
-  currency              String          @default("USD")
+  amount                 Decimal         @db.Decimal(12, 2)
+  amountKobo             BigInt?
+  feePayer               FeePayer?
+  commissionRateBps      Int?
+  commissionFlatFeeKobo  BigInt?
+  platformCommissionKobo BigInt?
+  organizerProceedsKobo  BigInt?
+  paystackFeeKobo        BigInt?
+  paystackBearer         String?
+  routingMode            String?
+  currency               String          @default("NGN")
   provider              PaymentProvider
+  providerReference     String?         @unique
   providerTransactionId String?         @unique
   idempotencyKey        String          @unique
+  checkoutUrl           String?         @db.Text
+  paymentAccountId      String?
+  subaccountCode        String?
   status                PaymentStatus   @default(PENDING)
   paymentMethod         String?
   metadata              Json?
   failureReason         String?
+  reconciliationStatus  String          @default("NONE")
+  reconciliationNote    String?         @db.Text
+  verifiedAt            DateTime?
+  refundedAt            DateTime?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
 
-  booking               Booking         @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  booking               Booking              @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  journalTransactions   JournalTransaction[]
+  refunds               Refund[]
 
   @@index([bookingId])
   @@index([idempotencyKey])
+  @@index([providerReference])
   @@index([providerTransactionId])
   @@index([status])
+}
+
+model WebhookEvent {
+  id              String          @id @default(cuid())
+  provider        PaymentProvider
+  externalEventId String
+  eventType       String
+  reference       String?
+  signatureValid  Boolean         @default(false)
+  status          String          @default("RECEIVED")
+  payload         Json
+  errorMessage    String?         @db.Text
+  processedAt     DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([provider, externalEventId])
+  @@index([reference])
+  @@index([status])
+}
+
+model EmailOutbox {
+  id             String    @id @default(cuid())
+  idempotencyKey String    @unique
+  bookingId      String?
+  recipientEmail String
+  recipientName  String?
+  subject        String
+  emailType      String    @default("TICKET_CONFIRMATION")
+  payload        Json
+  status         String    @default("PENDING")
+  attempts       Int       @default(0)
+  maxAttempts    Int       @default(3)
+  lastError      String?   @db.Text
+  nextAttemptAt  DateTime  @default(now())
+  sentAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  booking        Booking?  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@index([status, nextAttemptAt])
 }
 
 model Payout {
@@ -315,7 +478,7 @@ model Payout {
   paymentAccountId   String?
   requestedById      String
   amount             Decimal          @db.Decimal(12, 2)
-  currency           String           @default("USD")
+  currency           String           @default("NGN")
   status             PayoutStatus     @default(REQUESTED)
   bankAccountDetails Json?
   processedAt        DateTime?
@@ -437,4 +600,168 @@ model StaffAssignment {
   @@unique([userId, organizerId, eventId])
   @@index([userId])
   @@index([organizerId])
+}
+
+model PlatformSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  updatedBy   User?    @relation("PlatformSettingUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+model LedgerAccount {
+  id          String            @id @default(cuid())
+  code        String            @unique
+  name        String
+  accountType LedgerAccountType
+  organizerId String?
+  currency    String            @default("NGN")
+  balanceKobo BigInt            @default(0)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  organizer   OrganizerProfile? @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  entries     JournalEntry[]
+
+  @@index([accountType])
+  @@index([organizerId])
+}
+
+model JournalTransaction {
+  id                    String                 @id @default(cuid())
+  idempotencyKey        String                 @unique
+  transactionType       JournalTransactionType
+  bookingId             String?
+  paymentId             String?
+  organizerId           String?
+  reversesTransactionId String?
+  currency              String                 @default("NGN")
+  description           String
+  metadata              Json?
+  createdById           String?
+  createdAt             DateTime               @default(now())
+
+  booking               Booking?               @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  payment               Payment?               @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  organizer             OrganizerProfile?      @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  originalTransaction   JournalTransaction?    @relation("JournalReversals", fields: [reversesTransactionId], references: [id], onDelete: Restrict)
+  reversalTransactions  JournalTransaction[]   @relation("JournalReversals")
+  entries               JournalEntry[]
+
+  @@index([transactionType])
+  @@index([bookingId])
+  @@index([paymentId])
+  @@index([organizerId])
+  @@index([reversesTransactionId])
+  @@index([createdAt])
+}
+
+model JournalEntry {
+  id                   String             @id @default(cuid())
+  journalTransactionId String
+  ledgerAccountId      String
+  direction            JournalDirection
+  amountKobo           BigInt
+  createdAt            DateTime           @default(now())
+
+  journalTransaction   JournalTransaction @relation(fields: [journalTransactionId], references: [id], onDelete: Restrict)
+  ledgerAccount        LedgerAccount      @relation(fields: [ledgerAccountId], references: [id], onDelete: Restrict)
+
+  @@index([journalTransactionId])
+  @@index([ledgerAccountId])
+}
+
+// ==============================================================================
+// PHASE 6B: REFUNDS & NOTIFICATIONS
+// ==============================================================================
+
+enum RefundStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum NotificationType {
+  PAYMENT_SUCCEEDED
+  PAYMENT_FAILED
+  TICKETS_ISSUED
+  REFUND_REQUESTED
+  REFUND_APPROVED
+  REFUND_REJECTED
+  REFUND_COMPLETED
+  ORGANIZER_SALE
+  ORGANIZER_REFUND_ALERT
+  RECONCILIATION_ALERT
+}
+
+model Refund {
+  id                             String           @id @default(cuid())
+  bookingId                      String
+  paymentId                      String
+  organizerId                    String
+  requestedById                  String
+  reviewedById                   String?
+  amountKobo                     BigInt
+  platformCommissionReversedKobo BigInt           @default(0)
+  organizerProceedsReversedKobo  BigInt           @default(0)
+  currency                       String           @default("NGN")
+  refundPolicy                   String           @default("STANDARD")
+  isPartial                      Boolean          @default(false)
+  status                         RefundStatus     @default(REQUESTED)
+  reason                         String           @db.Text
+  reviewNote                     String?          @db.Text
+  providerRefundReference        String?          @unique
+  idempotencyKey                 String           @unique
+  ticketIds                      Json?
+  journalTransactionId           String?
+  failureReason                  String?          @db.Text
+  reviewedAt                     DateTime?
+  processedAt                    DateTime?
+  createdAt                      DateTime         @default(now())
+  updatedAt                      DateTime         @updatedAt
+
+  booking                        Booking          @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  payment                        Payment          @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  organizer                      OrganizerProfile @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  requestedBy                    User             @relation("UserRequestedRefunds", fields: [requestedById], references: [id], onDelete: Restrict)
+  reviewedBy                     User?            @relation("UserReviewedRefunds", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([bookingId])
+  @@index([paymentId])
+  @@index([organizerId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Notification {
+  id             String            @id @default(cuid())
+  userId         String
+  organizerId    String?
+  type           NotificationType
+  title          String
+  message        String            @db.Text
+  linkUrl        String?
+  metadata       Json?
+  isRead         Boolean           @default(false)
+  readAt         DateTime?
+  emailSent      Boolean           @default(false)
+  emailError     String?           @db.Text
+  idempotencyKey String            @unique
+  createdAt      DateTime          @default(now())
+
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizer      OrganizerProfile? @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([organizerId])
+  @@index([type])
+  @@index([createdAt])
 }

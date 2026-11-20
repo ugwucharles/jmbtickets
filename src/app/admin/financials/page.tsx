@@ -1,0 +1,523 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { AdminShell } from "@/components/admin/admin-shell";
+import { useAuthSession } from "@/lib/auth/use-auth-session";
+
+function formatKobo(koboStr: string | undefined): string {
+  const kobo = BigInt(koboStr || "0");
+  const naira = Number(kobo) / 100;
+  return new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    maximumFractionDigits: 2,
+  }).format(naira);
+}
+
+interface AdminFinancialOverview {
+  summary: {
+    grossCompletedKobo: string;
+    totalCommissionKobo: string;
+    totalPaystackFeesKobo: string;
+    totalOrganizerProceedsKobo: string;
+    exceptionCount: number;
+    pendingRefundCount: number;
+  };
+  ledgerAccounts: Array<{
+    id: string;
+    code: string;
+    name: string;
+    accountType: string;
+    balanceKobo: string;
+  }>;
+  payments: Array<{
+    id: string;
+    bookingReference: string;
+    eventTitle: string;
+    organizerName: string;
+    status: string;
+    reconciliationStatus: string;
+    providerReference: string | null;
+    amountKobo: string;
+    platformCommissionKobo: string;
+    paystackFeeKobo: string;
+    organizerProceedsKobo: string;
+    createdAt: string;
+  }>;
+  exceptions: Array<{
+    id: string;
+    bookingReference: string;
+    eventTitle: string;
+    status: string;
+    reconciliationStatus: string;
+    reconciliationNote: string | null;
+    failureReason: string | null;
+    issuanceError: string | null;
+    amountKobo: string;
+  }>;
+  journalTransactions: Array<{
+    id: string;
+    transactionType: string;
+    description: string;
+    reversesTransactionId: string | null;
+    createdAt: string;
+    entries: Array<{
+      id: string;
+      direction: string;
+      amountKobo: string;
+      accountCode: string;
+      accountName: string;
+    }>;
+  }>;
+  refunds: Array<{
+    id: string;
+    bookingReference: string;
+    eventTitle: string;
+    organizerName: string;
+    customerName: string | null;
+    amountKobo: string;
+    isPartial: boolean;
+    status: string;
+    reason: string;
+    providerRefundReference: string | null;
+    createdAt: string;
+  }>;
+  auditLogs: Array<{
+    id: string;
+    action: string;
+    entityType: string;
+    entityId: string | null;
+    createdAt: string;
+    user: { email: string; role: string } | null;
+  }>;
+}
+
+export default function AdminFinancialsPage() {
+  const { user, loading: authLoading } = useAuthSession();
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
+
+  const [tab, setTab] = useState<
+    "overview" | "payments" | "exceptions" | "journals" | "refunds" | "audit"
+  >("overview");
+  const [data, setData] = useState<AdminFinancialOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/financials", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || "Failed to load financials.");
+      }
+      setData(json.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authLoading && isSuperAdmin) {
+      void loadOverview();
+    } else if (!authLoading) {
+      setLoading(false);
+    }
+  }, [authLoading, isSuperAdmin, loadOverview]);
+
+  const handleRefundAction = async (
+    refundId: string,
+    payload:
+      | { action: "REVIEW"; decision: "APPROVED" | "REJECTED"; reviewNote?: string }
+      | { action: "VERIFY_EXECUTION" }
+  ) => {
+    setBusyId(refundId);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/refunds/${encodeURIComponent(refundId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || "Refund action failed.");
+      }
+      setFeedback("Refund updated successfully.");
+      await loadOverview();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <AdminShell
+      title="Platform Financial Management"
+      description="SUPER_ADMIN ledger inspection, Paystack payment monitoring, reconciliation exceptions, double-entry journals, and refund approvals."
+    >
+      {!isSuperAdmin && !authLoading ? (
+        <div className="p-5 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
+          Access denied: SUPER_ADMIN privileges required.
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {error && (
+            <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
+              {error}
+            </div>
+          )}
+          {feedback && (
+            <div className="p-4 rounded-sm bg-positive/10 border border-positive/30 text-sm text-positive">
+              {feedback}
+            </div>
+          )}
+
+          {/* Tab Bar */}
+          <div className="flex flex-wrap gap-2 border-b border-line pb-3">
+            {(
+              [
+                ["overview", "Ledger & Summary"],
+                ["payments", "Payments"],
+                [
+                  "exceptions",
+                  `Exceptions (${data?.summary.exceptionCount ?? 0})`,
+                ],
+                ["journals", "Journal Entries"],
+                [
+                  "refunds",
+                  `Refunds (${data?.summary.pendingRefundCount ?? 0} pending)`,
+                ],
+                ["audit", "Financial Audit"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`btn-v2 btn-v2--sm ${
+                  tab === key ? "btn-v2--primary" : "btn-v2--outline"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {loading || !data ? (
+            <div className="h-40 card-v2 bg-paper animate-pulse" />
+          ) : (
+            <>
+              {tab === "overview" && (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="card-v2 p-4 bg-paper">
+                      <div className="text-xs text-ink-muted">
+                        Completed Volume
+                      </div>
+                      <div className="font-display text-xl font-bold text-ink mt-1">
+                        {formatKobo(data.summary.grossCompletedKobo)}
+                      </div>
+                    </div>
+                    <div className="card-v2 p-4 bg-paper">
+                      <div className="text-xs text-ink-muted">
+                        Platform Commission
+                      </div>
+                      <div className="font-display text-xl font-bold text-positive mt-1">
+                        {formatKobo(data.summary.totalCommissionKobo)}
+                      </div>
+                    </div>
+                    <div className="card-v2 p-4 bg-paper">
+                      <div className="text-xs text-ink-muted">
+                        Paystack Fees Recorded
+                      </div>
+                      <div className="font-display text-xl font-bold text-ink mt-1">
+                        {formatKobo(data.summary.totalPaystackFeesKobo)}
+                      </div>
+                    </div>
+                    <div className="card-v2 p-4 bg-paper">
+                      <div className="text-xs text-ink-muted">
+                        Organizer Proceeds
+                      </div>
+                      <div className="font-display text-xl font-bold text-ink mt-1">
+                        {formatKobo(data.summary.totalOrganizerProceedsKobo)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="card-v2 p-5 bg-paper space-y-3">
+                    <h2 className="font-display text-base font-bold text-ink">
+                      Ledger Accounts ({data.ledgerAccounts.length})
+                    </h2>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-line text-ink-muted uppercase">
+                            <th className="py-2 pr-3">Code</th>
+                            <th className="py-2 pr-3">Name</th>
+                            <th className="py-2 pr-3">Type</th>
+                            <th className="py-2 pr-3">Balance</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                          {data.ledgerAccounts.map((a) => (
+                            <tr key={a.id}>
+                              <td className="py-2 pr-3 font-mono text-ink">
+                                {a.code}
+                              </td>
+                              <td className="py-2 pr-3">{a.name}</td>
+                              <td className="py-2 pr-3 font-semibold">
+                                {a.accountType}
+                              </td>
+                              <td className="py-2 pr-3 font-bold text-ink">
+                                {formatKobo(a.balanceKobo)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {tab === "payments" && (
+                <div className="card-v2 p-5 bg-paper overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-line text-ink-muted uppercase">
+                        <th className="py-2 pr-3">Ref</th>
+                        <th className="py-2 pr-3">Organizer / Event</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 pr-3">Gross</th>
+                        <th className="py-2 pr-3">Commission</th>
+                        <th className="py-2 pr-3">Paystack Fee</th>
+                        <th className="py-2 pr-3">Recon</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {data.payments.map((p) => (
+                        <tr key={p.id}>
+                          <td className="py-2 pr-3 font-mono">
+                            {p.providerReference || p.bookingReference}
+                          </td>
+                          <td className="py-2 pr-3">
+                            <div className="font-semibold text-ink">
+                              {p.eventTitle}
+                            </div>
+                            <div className="text-ink-muted">{p.organizerName}</div>
+                          </td>
+                          <td className="py-2 pr-3 font-semibold">{p.status}</td>
+                          <td className="py-2 pr-3">{formatKobo(p.amountKobo)}</td>
+                          <td className="py-2 pr-3">
+                            {formatKobo(p.platformCommissionKobo)}
+                          </td>
+                          <td className="py-2 pr-3">
+                            {formatKobo(p.paystackFeeKobo)}
+                          </td>
+                          <td className="py-2 pr-3">{p.reconciliationStatus}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {tab === "exceptions" && (
+                <div className="card-v2 p-5 bg-paper space-y-3">
+                  <h2 className="font-display text-base font-bold text-ink">
+                    Failed Payments & Reconciliation Exceptions
+                  </h2>
+                  {data.exceptions.length === 0 ? (
+                    <p className="text-xs text-ink-muted">
+                      No failed payments or reconciliation exceptions.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {data.exceptions.map((ex) => (
+                        <div
+                          key={ex.id}
+                          className="p-3 rounded-sm border border-line bg-paper-alt text-xs space-y-1"
+                        >
+                          <div className="flex justify-between font-bold text-ink">
+                            <span>
+                              {ex.bookingReference} — {ex.eventTitle}
+                            </span>
+                            <span>
+                              {ex.status} / {ex.reconciliationStatus} (
+                              {formatKobo(ex.amountKobo)})
+                            </span>
+                          </div>
+                          {(ex.reconciliationNote ||
+                            ex.failureReason ||
+                            ex.issuanceError) && (
+                            <p className="text-ink-muted">
+                              {ex.reconciliationNote ||
+                                ex.failureReason ||
+                                ex.issuanceError}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === "journals" && (
+                <div className="space-y-3">
+                  {data.journalTransactions.map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="card-v2 p-4 bg-paper text-xs space-y-2"
+                    >
+                      <div className="flex justify-between font-bold text-ink">
+                        <span>
+                          {tx.transactionType} — {tx.description}
+                        </span>
+                        <span className="font-mono text-ink-muted">{tx.id}</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {tx.entries.map((e) => (
+                          <div
+                            key={e.id}
+                            className="flex justify-between px-2 py-1 rounded-sm bg-paper-alt border border-line"
+                          >
+                            <span>
+                              {e.direction} {e.accountCode}
+                            </span>
+                            <span className="font-bold">
+                              {formatKobo(e.amountKobo)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {tab === "refunds" && (
+                <div className="space-y-3">
+                  {data.refunds.map((r) => (
+                    <div
+                      key={r.id}
+                      className="card-v2 p-4 bg-paper text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="font-bold text-ink">
+                          {r.bookingReference} — {r.eventTitle} (
+                          {formatKobo(r.amountKobo)} •{" "}
+                          {r.isPartial ? "Partial" : "Full"})
+                        </div>
+                        <div className="text-ink-muted">
+                          Status: <strong>{r.status}</strong> • Organizer:{" "}
+                          {r.organizerName} • Reason: {r.reason}
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        {r.status === "REQUESTED" && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyId === r.id}
+                              onClick={() =>
+                                handleRefundAction(r.id, {
+                                  action: "REVIEW",
+                                  decision: "APPROVED",
+                                })
+                              }
+                              className="btn-v2 btn-v2--primary btn-v2--sm"
+                            >
+                              Approve & Refund
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === r.id}
+                              onClick={() =>
+                                handleRefundAction(r.id, {
+                                  action: "REVIEW",
+                                  decision: "REJECTED",
+                                })
+                              }
+                              className="btn-v2 btn-v2--outline btn-v2--sm text-critical"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {(r.status === "APPROVED" ||
+                          r.status === "PROCESSING" ||
+                          r.status === "FAILED") && (
+                          <button
+                            type="button"
+                            disabled={busyId === r.id}
+                            onClick={() =>
+                              handleRefundAction(r.id, {
+                                action: "VERIFY_EXECUTION",
+                              })
+                            }
+                            className="btn-v2 btn-v2--outline btn-v2--sm"
+                          >
+                            {r.status === "FAILED"
+                              ? "Retry Paystack Refund"
+                              : "Verify Paystack Refund"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  {data.refunds.length === 0 && (
+                    <div className="card-v2 p-6 bg-paper text-center text-xs text-ink-muted">
+                      No refund requests found.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === "audit" && (
+                <div className="card-v2 p-5 bg-paper overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-line text-ink-muted uppercase">
+                        <th className="py-2 pr-3">Action</th>
+                        <th className="py-2 pr-3">Entity</th>
+                        <th className="py-2 pr-3">Actor</th>
+                        <th className="py-2 pr-3">Timestamp</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {data.auditLogs.map((log) => (
+                        <tr key={log.id}>
+                          <td className="py-2 pr-3 font-mono font-bold text-ink">
+                            {log.action}
+                          </td>
+                          <td className="py-2 pr-3">
+                            {log.entityType} {log.entityId || ""}
+                          </td>
+                          <td className="py-2 pr-3">
+                            {log.user?.email || "System"}
+                          </td>
+                          <td className="py-2 pr-3 text-ink-muted">
+                            {new Date(log.createdAt).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </AdminShell>
+  );
+}

@@ -15,6 +15,8 @@ interface TicketType {
   reservedCapacity: number;
   minPerBooking: number;
   maxPerBooking: number;
+  salesStartAt?: string | null;
+  salesEndAt?: string | null;
   isActive: boolean;
 }
 
@@ -72,11 +74,18 @@ export default function OrganizerEventDetailPage({
   const [ticketDesc, setTicketDesc] = useState("");
   const [ticketPrice, setTicketPrice] = useState("0");
   const [ticketCapacity, setTicketCapacity] = useState("100");
+  const [ticketMinBooking, setTicketMinBooking] = useState("1");
   const [ticketMaxBooking, setTicketMaxBooking] = useState("10");
+  const [ticketSalesStartAt, setTicketSalesStartAt] = useState("");
+  const [ticketSalesEndAt, setTicketSalesEndAt] = useState("");
+  const [ticketIsActive, setTicketIsActive] = useState(true);
 
   const fetchEvent = useCallback(() => {
     setLoading(true);
-    fetch(`/api/organizer/events/${eventId}`)
+    fetch(`/api/organizer/events/${eventId}`, {
+      credentials: "include",
+      cache: "no-store",
+    })
       .then((res) => {
         if (res.status === 401) {
           window.location.href = `/login?redirect=/organizer/events/${eventId}`;
@@ -145,14 +154,30 @@ export default function OrganizerEventDetailPage({
       setTicketDesc(ticket.description || "");
       setTicketPrice(ticket.price.toString());
       setTicketCapacity(ticket.totalCapacity.toString());
+      setTicketMinBooking((ticket.minPerBooking ?? 1).toString());
       setTicketMaxBooking(ticket.maxPerBooking.toString());
+      setTicketSalesStartAt(
+        ticket.salesStartAt
+          ? new Date(ticket.salesStartAt).toISOString().slice(0, 16)
+          : ""
+      );
+      setTicketSalesEndAt(
+        ticket.salesEndAt
+          ? new Date(ticket.salesEndAt).toISOString().slice(0, 16)
+          : ""
+      );
+      setTicketIsActive(ticket.isActive ?? true);
     } else {
       setEditingTicket(null);
       setTicketName("");
       setTicketDesc("");
       setTicketPrice("0");
       setTicketCapacity("100");
+      setTicketMinBooking("1");
       setTicketMaxBooking("10");
+      setTicketSalesStartAt("");
+      setTicketSalesEndAt("");
+      setTicketIsActive(true);
     }
     setTicketModalOpen(true);
   };
@@ -167,11 +192,17 @@ export default function OrganizerEventDetailPage({
         name: ticketName.trim(),
         description: ticketDesc.trim() || undefined,
         price: parseFloat(ticketPrice) || 0,
-        currency: event?.currency || "USD",
+        currency: editingTicket?.currency || event?.currency || "NGN",
         totalCapacity: parseInt(ticketCapacity, 10) || 1,
-        minPerBooking: 1,
+        minPerBooking: parseInt(ticketMinBooking, 10) || 1,
         maxPerBooking: parseInt(ticketMaxBooking, 10) || 10,
-        isActive: true,
+        salesStartAt: ticketSalesStartAt
+          ? new Date(ticketSalesStartAt).toISOString()
+          : null,
+        salesEndAt: ticketSalesEndAt
+          ? new Date(ticketSalesEndAt).toISOString()
+          : null,
+        isActive: ticketIsActive,
       };
 
       const res = await fetch(`/api/organizer/events/${eventId}/tickets`, {
@@ -334,6 +365,7 @@ export default function OrganizerEventDetailPage({
             <div className="h-48 sm:h-64 w-full overflow-hidden bg-paper-deep relative border-b border-line">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
+                key={event.bannerUrl}
                 src={event.bannerUrl}
                 alt={event.title}
                 className="w-full h-full object-cover"
@@ -380,6 +412,13 @@ export default function OrganizerEventDetailPage({
                   className="btn-v2 btn-v2--outline btn-v2--sm"
                 >
                   Edit Details
+                </Link>
+
+                <Link
+                  href={`/scanner?eventId=${encodeURIComponent(event.id)}`}
+                  className="btn-v2 btn-v2--outline btn-v2--sm"
+                >
+                  QR Scanner
                 </Link>
 
                 {event.status !== "PUBLISHED" && (
@@ -491,7 +530,14 @@ export default function OrganizerEventDetailPage({
                   {event.ticketTypes.map((tier) => (
                     <tr key={tier.id} className="hover:bg-paper-alt transition-colors">
                       <td className="py-4 font-bold text-ink">
-                        <div>{tier.name}</div>
+                        <div className="flex items-center gap-2">
+                          <span>{tier.name}</span>
+                          {!tier.isActive && (
+                            <span className="badge-v2 badge-v2--neutral">
+                              Inactive
+                            </span>
+                          )}
+                        </div>
                         {tier.description && (
                           <div className="text-[11px] text-ink-muted font-normal mt-0.5">
                             {tier.description}
@@ -510,7 +556,7 @@ export default function OrganizerEventDetailPage({
                         {tier.availableCapacity}
                       </td>
                       <td className="py-4 text-ink-muted">
-                        Max {tier.maxPerBooking} / order
+                        {tier.minPerBooking}–{tier.maxPerBooking} / order
                       </td>
                       <td className="py-4 text-right space-x-2">
                         <button
@@ -621,19 +667,71 @@ export default function OrganizerEventDetailPage({
                   </div>
                 </div>
 
-                <div>
-                  <label className="label-v2">
-                    Max Tickets Per Booking
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={ticketMaxBooking}
-                    onChange={(e) => setTicketMaxBooking(e.target.value)}
-                    className="field-v2 bg-paper text-xs py-2"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="label-v2">
+                      Min Tickets Per Booking
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={ticketMinBooking}
+                      onChange={(e) => setTicketMinBooking(e.target.value)}
+                      className="field-v2 bg-paper text-xs py-2"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label-v2">
+                      Max Tickets Per Booking
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={ticketMaxBooking}
+                      onChange={(e) => setTicketMaxBooking(e.target.value)}
+                      className="field-v2 bg-paper text-xs py-2"
+                    />
+                  </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="label-v2">
+                      Sales Start (Optional)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={ticketSalesStartAt}
+                      onChange={(e) => setTicketSalesStartAt(e.target.value)}
+                      className="field-v2 bg-paper text-xs py-2"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label-v2">
+                      Sales End (Optional)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={ticketSalesEndAt}
+                      onChange={(e) => setTicketSalesEndAt(e.target.value)}
+                      className="field-v2 bg-paper text-xs py-2"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-ink pt-1">
+                  <input
+                    type="checkbox"
+                    checked={ticketIsActive}
+                    onChange={(e) => setTicketIsActive(e.target.checked)}
+                    className="rounded-xs text-amber focus:ring-0"
+                  />
+                  Active and available for sale
+                </label>
 
                 <div className="flex items-center justify-end gap-2 pt-4 border-t border-line">
                   <button

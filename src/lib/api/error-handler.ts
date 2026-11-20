@@ -7,10 +7,32 @@ import { apiError } from "./api-response";
 export function handleApiError(error: unknown): NextResponse {
   // 1. Domain / Application Custom Errors
   if (error instanceof AppError) {
-    return apiError(error.message, error.statusCode, error.code, error.details);
+    const res = apiError(error.message, error.statusCode, error.code, error.details);
+    if (
+      error.statusCode === 429 &&
+      error.details &&
+      typeof error.details === "object" &&
+      "retryAfter" in error.details &&
+      typeof (error.details as { retryAfter?: unknown }).retryAfter === "number"
+    ) {
+      res.headers.set(
+        "Retry-After",
+        String((error.details as { retryAfter: number }).retryAfter)
+      );
+    }
+    return res;
   }
 
-  // 2. Zod Validation Errors
+  // 2. Malformed JSON Body SyntaxError
+  if (error instanceof SyntaxError) {
+    return apiError(
+      "Malformed JSON payload in request body.",
+      400,
+      "INVALID_JSON"
+    );
+  }
+
+  // 3. Zod Validation Errors
   if (error instanceof ZodError) {
     const formattedErrors = error.errors.map((err) => ({
       field: err.path.join("."),
@@ -29,12 +51,10 @@ export function handleApiError(error: unknown): NextResponse {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     switch (error.code) {
       case "P2002": {
-        const target = (error.meta?.target as string[]) || ["record"];
         return apiError(
-          `Unique constraint violation: ${target.join(", ")} already exists.`,
+          "A record with these details already exists.",
           409,
-          "RECORD_ALREADY_EXISTS",
-          { fields: target }
+          "RECORD_ALREADY_EXISTS"
         );
       }
       case "P2025": {

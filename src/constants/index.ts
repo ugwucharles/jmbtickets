@@ -1,8 +1,15 @@
+export const SUPPORTED_CURRENCIES = ["NGN"] as const;
+
+export type SupportedCurrency = (typeof SUPPORTED_CURRENCIES)[number];
+
+export const DEFAULT_CURRENCY: SupportedCurrency = "NGN";
+
 export const APP_CONFIG = {
   name: "JMBTicket",
   description: "Modern, Secure Event Ticketing Platform",
   version: "1.0.0-foundation",
-  defaultCurrency: "USD",
+  defaultCurrency: DEFAULT_CURRENCY,
+  supportedCurrencies: SUPPORTED_CURRENCIES,
   maxTicketsPerBooking: 20,
   bookingHoldMinutes: 15,
 } as const;

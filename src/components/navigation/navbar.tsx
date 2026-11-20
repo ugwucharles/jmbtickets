@@ -3,27 +3,19 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import {
+  canUserAccessScanner,
+  canUserAccessSuperAdmin,
+  canUserManageEvents,
+  signOutClient,
+  useAuthSession,
+} from "@/lib/auth/use-auth-session";
 
 export function Navbar() {
   const pathname = usePathname();
-  const [user, setUser] = useState<{
-    firstName?: string;
-    email?: string;
-    role?: string;
-  } | null>(null);
+  const { user } = useAuthSession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/auth/me")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && data.data?.user) {
-          setUser(data.data.user);
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   const isActive = (path: string) => {
     if (path === "/" && pathname === "/") return true;
@@ -31,17 +23,17 @@ export function Navbar() {
     return false;
   };
 
-  const handleSignOut = async () => {
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      window.location.href = "/login";
-    } catch {
-      window.location.href = "/login";
-    }
+  const canManageEvents = canUserManageEvents(user?.role);
+  const canScanTickets = canUserAccessScanner(user?.role);
+  const isSuperAdmin = canUserAccessSuperAdmin(user?.role);
+  const isStaffScanner = user?.role === "STAFF_SCANNER";
+
+  const handleSignOut = () => {
+    void signOutClient();
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-line bg-paper/95 backdrop-blur-md transition-colors">
+    <header className="sticky top-0 z-50 w-full border-b border-line/80 bg-paper/85 backdrop-blur-xl transition-colors">
       <div className="v2-container h-18 lg:h-20 flex items-center justify-between">
         {/* Brand Logo */}
         <div className="flex items-center gap-8">
@@ -58,25 +50,40 @@ export function Navbar() {
 
           {/* Desktop Navigation Links */}
           <nav className="hidden md:flex items-center gap-1.5" aria-label="Main Navigation">
-            <Link
-              href="/events"
-              className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
-                isActive("/events")
-                  ? "bg-paper-alt text-ink border border-line"
-                  : "text-ink-soft hover:text-ink hover:bg-paper-alt"
-              }`}
-            >
-              Explore Events
-            </Link>
+            {!isStaffScanner && (
+              <Link
+                href="/events"
+                className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                  isActive("/events")
+                    ? "bg-ink text-white rounded-lg"
+                    : "text-ink-soft hover:text-ink hover:bg-paper-deep rounded-lg"
+                }`}
+              >
+                Explore Events
+              </Link>
+            )}
 
-            {user && (
+            {user && !isStaffScanner && (
+              <Link
+                href="/bookings"
+                className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                  isActive("/bookings") || isActive("/tickets")
+                    ? "bg-ink text-white rounded-lg"
+                    : "text-ink-soft hover:text-ink hover:bg-paper-deep rounded-lg"
+                }`}
+              >
+                My Tickets
+              </Link>
+            )}
+
+            {canManageEvents && (
               <>
                 <Link
                   href="/organizer/dashboard"
                   className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
                     isActive("/organizer/dashboard")
-                      ? "bg-paper-alt text-ink border border-line"
-                      : "text-ink-soft hover:text-ink hover:bg-paper-alt"
+                      ? "bg-ink text-white rounded-lg"
+                      : "text-ink-soft hover:text-ink hover:bg-paper-deep rounded-lg"
                   }`}
                 >
                   Dashboard
@@ -85,34 +92,82 @@ export function Navbar() {
                   href="/organizer/events"
                   className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
                     isActive("/organizer/events") && !pathname.endsWith("/new")
-                      ? "bg-paper-alt text-ink border border-line"
-                      : "text-ink-soft hover:text-ink hover:bg-paper-alt"
+                      ? "bg-ink text-white rounded-lg"
+                      : "text-ink-soft hover:text-ink hover:bg-paper-deep rounded-lg"
                   }`}
                 >
                   My Events
                 </Link>
+                <Link
+                  href="/organizer/staff"
+                  className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                    isActive("/organizer/staff")
+                      ? "bg-paper-alt text-ink border border-line"
+                      : "text-ink-soft hover:text-ink hover:bg-paper-alt"
+                  }`}
+                >
+                  Staff
+                </Link>
+                <Link
+                  href="/organizer/payment-accounts"
+                  className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                    isActive("/organizer/payment-accounts")
+                      ? "bg-paper-alt text-ink border border-line"
+                      : "text-ink-soft hover:text-ink hover:bg-paper-alt"
+                  }`}
+                >
+                  Payouts
+                </Link>
               </>
+            )}
+
+            {isSuperAdmin && (
+              <Link
+                href="/admin"
+                className={`px-3.5 py-2 rounded-sm text-sm font-bold transition-colors ${
+                  isActive("/admin")
+                    ? "bg-plate text-amber border border-plate"
+                    : "text-ink hover:text-plate hover:bg-amber/20"
+                }`}
+              >
+                Super Admin
+              </Link>
+            )}
+
+            {canScanTickets && (
+              <Link
+                href="/scanner"
+                className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                  isActive("/scanner")
+                    ? "bg-paper-alt text-ink border border-line"
+                    : "text-ink-soft hover:text-ink hover:bg-paper-alt"
+                }`}
+              >
+                QR Scanner
+              </Link>
             )}
           </nav>
         </div>
 
         {/* Right Actions */}
         <div className="hidden md:flex items-center gap-3">
-          <Link
-            href="/organizer/events/new"
-            className="btn-v2 btn-v2--primary btn-v2--sm text-xs uppercase tracking-wider"
-          >
-            <svg
-              className="w-4 h-4"
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
+          {(!user || canManageEvents) && (
+            <Link
+              href="/organizer/events/new"
+              className="btn-v2 btn-v2--primary btn-v2--sm text-xs uppercase tracking-wider"
             >
-              <path d="M10 4v12M4 10h12" strokeLinecap="round" />
-            </svg>
-            Create Event
-          </Link>
+              <svg
+                className="w-4 h-4"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+              </svg>
+              Create Event
+            </Link>
+          )}
 
           {user ? (
             <div className="flex items-center gap-3 pl-2 border-l border-line">
@@ -154,12 +209,14 @@ export function Navbar() {
 
         {/* Mobile Hamburger Toggle */}
         <div className="md:hidden flex items-center gap-2">
-          <Link
-            href="/organizer/events/new"
-            className="btn-v2 btn-v2--primary btn-v2--sm py-1.5 px-3 text-xs"
-          >
-            + Create
-          </Link>
+          {(!user || canManageEvents) && (
+            <Link
+              href="/organizer/events/new"
+              className="btn-v2 btn-v2--primary btn-v2--sm py-1.5 px-3 text-xs"
+            >
+              + Create
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -181,35 +238,94 @@ export function Navbar() {
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-line bg-paper px-4 pt-3 pb-6 space-y-3">
           <nav className="flex flex-col space-y-1">
-            <Link
-              href="/events"
-              onClick={() => setMobileMenuOpen(false)}
-              className={`px-3 py-2 rounded-sm text-sm font-semibold ${
-                isActive("/events") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
-              }`}
-            >
-              Explore Events
-            </Link>
+            {!isStaffScanner && (
+              <Link
+                href="/events"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`px-3 py-2 rounded-sm text-sm font-semibold ${
+                  isActive("/events") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                }`}
+              >
+                Explore Events
+              </Link>
+            )}
             {user ? (
               <>
-                <Link
-                  href="/organizer/dashboard"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`px-3 py-2 rounded-sm text-sm font-semibold ${
-                    isActive("/organizer/dashboard") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
-                  }`}
-                >
-                  Organizer Dashboard
-                </Link>
-                <Link
-                  href="/organizer/events"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`px-3 py-2 rounded-sm text-sm font-semibold ${
-                    isActive("/organizer/events") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
-                  }`}
-                >
-                  My Events
-                </Link>
+                {!isStaffScanner && (
+                  <Link
+                    href="/bookings"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`px-3 py-2 rounded-sm text-sm font-semibold ${
+                      isActive("/bookings") || isActive("/tickets")
+                        ? "bg-paper-alt text-ink border border-line"
+                        : "text-ink-soft"
+                    }`}
+                  >
+                    My Tickets
+                  </Link>
+                )}
+                {canManageEvents && (
+                  <>
+                    <Link
+                      href="/organizer/dashboard"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`px-3 py-2 rounded-sm text-sm font-semibold ${
+                        isActive("/organizer/dashboard") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                      }`}
+                    >
+                      Organizer Dashboard
+                    </Link>
+                    <Link
+                      href="/organizer/events"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`px-3 py-2 rounded-sm text-sm font-semibold ${
+                        isActive("/organizer/events") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                      }`}
+                    >
+                      My Events
+                    </Link>
+                    <Link
+                      href="/organizer/staff"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`px-3 py-2 rounded-sm text-sm font-semibold ${
+                        isActive("/organizer/staff") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                      }`}
+                    >
+                      Team & Staff
+                    </Link>
+                    <Link
+                      href="/organizer/payment-accounts"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`px-3 py-2 rounded-sm text-sm font-semibold ${
+                        isActive("/organizer/payment-accounts") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                      }`}
+                    >
+                      Payment Accounts
+                    </Link>
+                  </>
+                )}
+                {isSuperAdmin && (
+                  <Link
+                    href="/admin"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`px-3 py-2 rounded-sm text-sm font-bold ${
+                      isActive("/admin") ? "bg-plate text-amber" : "text-ink"
+                    }`}
+                  >
+                    Super Admin Console
+                  </Link>
+                )}
+                {canScanTickets && (
+                  <Link
+                    href="/scanner"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`px-3 py-2 rounded-sm text-sm font-semibold ${
+                      isActive("/scanner") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                    }`}
+                  >
+                    QR Ticket Scanner
+                  </Link>
+                )}
                 <Link
                   href="/profile"
                   onClick={() => setMobileMenuOpen(false)}

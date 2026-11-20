@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { Navbar } from "@/components/navigation/navbar";
+import { signOutClient } from "@/lib/auth/use-auth-session";
 
 interface UserProfile {
   id: string;
@@ -65,15 +67,8 @@ export default function ProfilePage() {
 
   async function handleLogout() {
     setLoggingOut(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      router.push("/login");
-      router.refresh();
-    } catch {
-      router.push("/login");
-    } finally {
-      setLoggingOut(false);
-    }
+    await signOutClient();
+    setLoggingOut(false);
   }
 
   if (loading) {
@@ -106,8 +101,10 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center p-4 bg-paper text-ink-soft">
-      <div className="w-full max-w-lg p-8 sm:p-10 space-y-6 card-v2 bg-paper shadow-sm">
+    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+      <Navbar />
+      <div className="flex-1 flex flex-col items-center justify-center p-4">
+        <div className="w-full max-w-lg p-8 sm:p-10 space-y-6 card-v2 bg-paper shadow-sm">
         <div className="flex items-center justify-between border-b border-line pb-4">
           <div>
             <Link href="/" className="inline-block py-1">
@@ -165,6 +162,44 @@ export default function ProfilePage() {
             </div>
           </div>
 
+          {user.role === "STAFF_SCANNER" && (
+            <div className="plate p-4 rounded-sm flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-xs font-bold text-amber uppercase tracking-wider">
+                  Event Check-In Scanner
+                </h3>
+                <p className="text-xs text-plate-soft mt-0.5">
+                  Scan QR tickets or look up ticket numbers for your assigned events.
+                </p>
+              </div>
+              <Link
+                href="/scanner"
+                className="btn-v2 btn-v2--primary btn-v2--sm shrink-0"
+              >
+                Open QR Scanner →
+              </Link>
+            </div>
+          )}
+
+          {user.role === "SUPER_ADMIN" && (
+            <div className="plate p-4 rounded-sm flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-xs font-bold text-amber uppercase tracking-wider">
+                  Platform Administration
+                </h3>
+                <p className="text-xs text-plate-soft mt-0.5">
+                  Manage organizers, staff scanners, payment accounts & analytics.
+                </p>
+              </div>
+              <Link
+                href="/admin"
+                className="btn-v2 btn-v2--primary btn-v2--sm shrink-0"
+              >
+                Open Super Admin →
+              </Link>
+            </div>
+          )}
+
           {user.organizerProfile && (
             <div className="p-4 rounded-sm bg-amber-tint border border-amber/30 space-y-1.5">
               <div className="flex items-center justify-between">
@@ -187,18 +222,43 @@ export default function ProfilePage() {
             </div>
           )}
 
-          <div className="pt-2 flex items-center justify-between text-xs text-ink-muted border-t border-line">
-            <Link href="/events" className="hover:text-ink font-semibold">
-              Browse Events
-            </Link>
-            <Link
-              href="/organizer/dashboard"
-              className="hover:text-ink font-semibold"
-            >
-              Organizer Dashboard
-            </Link>
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted border-t border-line">
+            {user.role !== "STAFF_SCANNER" && (
+              <>
+                <Link href="/events" className="hover:text-ink font-semibold">
+                  Browse Events
+                </Link>
+                <Link href="/bookings" className="hover:text-ink font-semibold">
+                  My Bookings & Tickets
+                </Link>
+              </>
+            )}
+            {user.role === "STAFF_SCANNER" && (
+              <Link href="/scanner" className="text-ink font-bold hover:underline">
+                QR Ticket Scanner
+              </Link>
+            )}
+            {(user.role === "ORGANIZER" ||
+              user.role === "ADMIN" ||
+              user.role === "SUPER_ADMIN") && (
+              <Link
+                href="/organizer/dashboard"
+                className="hover:text-ink font-semibold"
+              >
+                Organizer Dashboard
+              </Link>
+            )}
+            {user.role === "SUPER_ADMIN" && (
+              <Link
+                href="/admin"
+                className="text-ink font-bold hover:underline"
+              >
+                Super Admin
+              </Link>
+            )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

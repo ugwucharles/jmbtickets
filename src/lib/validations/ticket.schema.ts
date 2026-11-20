@@ -17,10 +17,26 @@ export const scanTicketSchema = z.object({
   }
 );
 
+export const scannerVerifySchema = z
+  .object({
+    eventId: z.string().trim().min(1, "Event ID is required"),
+    qrPayload: z.string().trim().optional(),
+    ticketNumber: z.string().trim().optional(),
+    deviceId: z.string().trim().max(120).optional(),
+    location: z.string().trim().max(120).optional(),
+    notes: z.string().trim().max(300).optional(),
+  })
+  .strict()
+  .refine((data) => Boolean(data.qrPayload || data.ticketNumber), {
+    message: "Either a scanned QR payload or a ticket number must be provided.",
+    path: ["qrPayload"],
+  });
+
 export const updateTicketAttendeeSchema = z.object({
   attendeeName: z.string().trim().min(1, "Attendee name is required").max(100),
   attendeeEmail: z.string().trim().email("Invalid attendee email"),
 });
 
 export type ScanTicketInput = z.infer<typeof scanTicketSchema>;
+export type ScannerVerifyInput = z.infer<typeof scannerVerifySchema>;
 export type UpdateTicketAttendeeInput = z.infer<typeof updateTicketAttendeeSchema>;

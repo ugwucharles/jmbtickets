@@ -12,6 +12,7 @@ import { UserRole } from "@prisma/client";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { getClientIp } from "@/lib/auth/client-ip";
 import { rateLimitAuth } from "@/lib/auth/rate-limiter";
+import { slugify } from "@/lib/events/event-service";
 
 export const POST = withErrorHandler(async (req: NextRequest) => {
   // Enforce CSRF Origin validation
@@ -49,26 +50,68 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
 
   const passwordHash = await hashPassword(validated.password);
 
-  // Force role to CUSTOMER regardless of any client input
-  const user = await prisma.user.create({
-    data: {
-      email: normalizedEmail,
-      firstName: validated.firstName.trim(),
-      lastName: validated.lastName.trim(),
-      phone: validated.phone?.trim() || null,
-      passwordHash,
-      role: UserRole.CUSTOMER,
-    },
-    select: {
-      id: true,
-      email: true,
-      firstName: true,
-      lastName: true,
-      phone: true,
-      role: true,
-      emailVerified: true,
-      createdAt: true,
-    },
+  // Security: Public self-registration derives role strictly from accountType.
+  // Any client-supplied `role` field is never trusted and cannot grant ORGANIZER,
+  // ADMIN, SUPER_ADMIN, or STAFF_SCANNER privileges.
+  const assignedRole =
+    validated.accountType === "ORGANIZER"
+      ? UserRole.ORGANIZER
+      : UserRole.CUSTOMER;
+
+  const user = await prisma.$transaction(async (tx) => {
+    const createdUser = await tx.user.create({
+      data: {
+        email: normalizedEmail,
+        firstName: validated.firstName.trim(),
+        lastName: validated.lastName.trim(),
+        phone: validated.phone?.trim() || null,
+        passwordHash,
+        role: assignedRole,
+      },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        role: true,
+        emailVerified: true,
+        createdAt: true,
+      },
+    });
+
+    if (assignedRole === UserRole.ORGANIZER) {
+      const orgName =
+        validated.organizationName?.trim() ||
+        `${createdUser.firstName} ${createdUser.lastName}'s Events`;
+      const baseSlug = slugify(orgName);
+      let slug = baseSlug || `org-${createdUser.id.slice(-6)}`;
+      const existingSlug = await tx.organizerProfile.findUnique({
+        where: { slug },
+      });
+      if (existingSlug) {
+        slug = `${slug}-${Date.now().toString(36)}`;
+      }
+
+      const organizerProfile = await tx.organizerProfile.create({
+        data: {
+          userId: createdUser.id,
+          organizationName: orgName,
+          slug,
+          contactEmail: createdUser.email,
+        },
+        select: {
+          id: true,
+          organizationName: true,
+          slug: true,
+          isVerified: true,
+        },
+      });
+
+      return { ...createdUser, organizerProfile };
+    }
+
+    return { ...createdUser, organizerProfile: null };
   });
 
   // Generate single-use email verification token
@@ -85,12 +128,16 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     },
   });
 
-  // Dispatch verification email (asynchronous / mock / ZeptoMail ready)
-  await emailService.sendVerificationEmail(
-    user.email,
-    rawVerificationToken,
-    `${user.firstName} ${user.lastName}`
-  );
+  // Dispatch verification email best-effort so mail provider errors never orphan a created account
+  try {
+    await emailService.sendVerificationEmail(
+      user.email,
+      rawVerificationToken,
+      `${user.firstName} ${user.lastName}`
+    );
+  } catch (emailErr) {
+    console.error("[AuthRegister] Verification email failed:", emailErr);
+  }
 
   // Auto-login newly registered user with a fresh session
   const userAgent = req.headers.get("user-agent") || undefined;

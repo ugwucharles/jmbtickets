@@ -3,7 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { hashToken } from "@/lib/auth/token";
 import { verifyEmailSchema } from "@/lib/validations/auth.schema";
 import { requireValidOrigin } from "@/lib/auth/csrf";
-import { apiSuccess } from "@/lib/api/api-response";
+import { getClientIp } from "@/lib/auth/client-ip";
+import { rateLimitAuth } from "@/lib/auth/rate-limiter";
+import { apiError, apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError } from "@/lib/api/api-error";
 
@@ -13,6 +15,19 @@ import { BadRequestError } from "@/lib/api/api-error";
  * Inspects token validity without consuming or mutating the database.
  */
 export const GET = withErrorHandler(async (req: NextRequest) => {
+  const ip = getClientIp(req);
+  const rateLimit = await rateLimitAuth("verify-email", ip);
+  if (!rateLimit.success) {
+    const res = apiError(
+      `Too many verification requests. Please try again in ${rateLimit.resetInSeconds} seconds.`,
+      429,
+      "RATE_LIMIT_EXCEEDED",
+      { retryAfter: rateLimit.resetInSeconds }
+    );
+    res.headers.set("Retry-After", String(rateLimit.resetInSeconds));
+    return res;
+  }
+
   const token = req.nextUrl.searchParams.get("token");
 
   if (!token) {
@@ -51,6 +66,19 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
 export const POST = withErrorHandler(async (req: NextRequest) => {
   // Enforce CSRF Origin validation
   requireValidOrigin(req);
+
+  const ip = getClientIp(req);
+  const rateLimit = await rateLimitAuth("verify-email", ip);
+  if (!rateLimit.success) {
+    const res = apiError(
+      `Too many verification requests. Please try again in ${rateLimit.resetInSeconds} seconds.`,
+      429,
+      "RATE_LIMIT_EXCEEDED",
+      { retryAfter: rateLimit.resetInSeconds }
+    );
+    res.headers.set("Retry-After", String(rateLimit.resetInSeconds));
+    return res;
+  }
 
   const body = await req.json();
   const validated = verifyEmailSchema.parse(body);

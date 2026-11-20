@@ -24,5 +24,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     pageSize,
   });
 
-  return apiSuccess(result.events, result.meta);
+  const res = apiSuccess(result.events, result.meta);
+  res.headers.set("Cache-Control", "no-store, max-age=0");
+  return res;
 });

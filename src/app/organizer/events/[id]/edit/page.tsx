@@ -4,6 +4,7 @@ import { useEffect, useState, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
+import { BannerUploadField } from "@/components/events/banner-upload-field";
 
 export default function EditEventPage({
   params,
@@ -16,6 +17,7 @@ export default function EditEventPage({
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [bannerUploading, setBannerUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Form states
@@ -24,7 +26,11 @@ export default function EditEventPage({
   const [category, setCategory] = useState("General");
   const [description, setDescription] = useState("");
   const [bannerUrl, setBannerUrl] = useState("");
-  const [currency, setCurrency] = useState("USD");
+  const currency = "NGN";
+  const [feePayer, setFeePayer] = useState<"CUSTOMER_PAYS" | "ORGANIZER_PAYS">(
+    "CUSTOMER_PAYS"
+  );
+  const [initialStatus, setInitialStatus] = useState<string>("DRAFT");
   const [status, setStatus] = useState<
     "DRAFT" | "PUBLISHED" | "SUSPENDED" | "CANCELLED" | "COMPLETED"
   >("DRAFT");
@@ -42,7 +48,10 @@ export default function EditEventPage({
   const [onlineStreamUrl, setOnlineStreamUrl] = useState("");
 
   useEffect(() => {
-    fetch(`/api/organizer/events/${eventId}`)
+    fetch(`/api/organizer/events/${eventId}`, {
+      credentials: "include",
+      cache: "no-store",
+    })
       .then((res) => {
         if (res.status === 401) {
           window.location.href = `/login?redirect=/organizer/events/${eventId}/edit`;
@@ -59,7 +68,8 @@ export default function EditEventPage({
           setCategory(ev.category || "General");
           setDescription(ev.description || "");
           setBannerUrl(ev.bannerUrl || "");
-          setCurrency(ev.currency || "USD");
+          setFeePayer(ev.feePayer || "CUSTOMER_PAYS");
+          setInitialStatus(ev.status || "DRAFT");
           setStatus(ev.status || "DRAFT");
 
           if (ev.startsAt) {
@@ -87,6 +97,7 @@ export default function EditEventPage({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (bannerUploading) return;
     setError(null);
     setSubmitting(true);
 
@@ -104,7 +115,8 @@ export default function EditEventPage({
         slug: slug.trim() || undefined,
         category,
         description: description.trim() || undefined,
-        bannerUrl: bannerUrl.trim() || undefined,
+        bannerUrl: bannerUrl.trim() ? bannerUrl.trim() : null,
+        ...(initialStatus === "DRAFT" ? { feePayer } : {}),
         currency,
         status,
         startsAt: new Date(startsAt).toISOString(),
@@ -119,15 +131,18 @@ export default function EditEventPage({
 
       const res = await fetch(`/api/organizer/events/${eventId}`, {
         method: "PATCH",
+        credentials: "include",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
       const json = await res.json();
-      if (!json.success) {
+      if (!res.ok || !json.success) {
         throw new Error(json.error?.message || "Failed to update event.");
       }
 
+      router.refresh();
       router.push(`/organizer/events/${eventId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Update failed.");
@@ -230,6 +245,16 @@ export default function EditEventPage({
                 />
               </div>
 
+              <div>
+                <label className="label-v2">
+                  Currency *
+                </label>
+                <div className="field-v2 bg-paper-warm text-ink font-semibold flex items-center justify-between">
+                  <span>NGN (₦) — Nigerian Naira</span>
+                  <span className="text-[11px] font-mono text-ink-muted">NGN Only</span>
+                </div>
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="label-v2">
                   Event Description
@@ -244,13 +269,38 @@ export default function EditEventPage({
 
               <div className="sm:col-span-2">
                 <label className="label-v2">
-                  Banner Image URL
+                  Platform Commission Fee Payer
                 </label>
-                <input
-                  type="url"
+                <select
+                  value={feePayer}
+                  onChange={(e) =>
+                    setFeePayer(
+                      e.target.value as "CUSTOMER_PAYS" | "ORGANIZER_PAYS"
+                    )
+                  }
+                  disabled={initialStatus !== "DRAFT"}
+                  className="field-v2 bg-paper disabled:opacity-60"
+                >
+                  <option value="CUSTOMER_PAYS">
+                    Customer Pays Fee (Ticket Price + 5% + ₦100 per paid ticket)
+                  </option>
+                  <option value="ORGANIZER_PAYS">
+                    Organizer Pays Fee (5% + ₦100 deducted from organizer proceeds)
+                  </option>
+                </select>
+                {initialStatus !== "DRAFT" && (
+                  <p className="text-[11px] text-ink-muted mt-1">
+                    Fee-payer selection is locked after an event is published.
+                  </p>
+                )}
+              </div>
+
+              <div className="sm:col-span-2">
+                <BannerUploadField
                   value={bannerUrl}
-                  onChange={(e) => setBannerUrl(e.target.value)}
-                  className="field-v2 bg-paper"
+                  onChange={setBannerUrl}
+                  onUploadingChange={setBannerUploading}
+                  disabled={submitting}
                 />
               </div>
             </div>
@@ -391,10 +441,14 @@ export default function EditEventPage({
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || bannerUploading}
               className="btn-v2 btn-v2--primary"
             >
-              {submitting ? "Saving..." : "Save Changes"}
+              {bannerUploading
+                ? "Uploading Banner..."
+                : submitting
+                ? "Saving..."
+                : "Save Changes"}
             </button>
           </div>
         </form>

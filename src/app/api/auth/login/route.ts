@@ -3,7 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { loginSchema } from "@/lib/validations/auth.schema";
 import { verifyPassword, hashPassword } from "@/lib/auth/password";
 import { createSession } from "@/lib/auth/session";
-import { rateLimitAuth, resetAuthRateLimit } from "@/lib/auth/rate-limiter";
+import {
+  rateLimitAuth,
+  releaseAuthRateLimit,
+  resetAuthRateLimit,
+} from "@/lib/auth/rate-limiter";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { getClientIp } from "@/lib/auth/client-ip";
 import { apiSuccess, apiError } from "@/lib/api/api-response";
@@ -21,9 +25,27 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   const normalizedEmail = validated.email.trim().toLowerCase();
   const rateLimitKey = `${ip}:${normalizedEmail}`;
 
-  // Enforce brute-force protection: 5 attempts per 5 minutes per IP + email combination
+  // 1. Atomically reserve a slot in the IP-wide failed-attempt bucket BEFORE credential I/O.
+  // Prevents concurrent TOCTOU bursts from bypassing the 25-attempt/15m IP cap;
+  // released immediately on successful authentication so legitimate shared-NAT users
+  // do not consume the failed-login budget.
+  const ipRateLimit = await rateLimitAuth("login-ip", ip);
+  if (!ipRateLimit.success) {
+    const res = apiError(
+      `Too many failed login attempts from this network. Please try again in ${ipRateLimit.resetInSeconds} seconds.`,
+      429,
+      "RATE_LIMIT_EXCEEDED",
+      { retryAfter: ipRateLimit.resetInSeconds }
+    );
+    res.headers.set("Retry-After", String(ipRateLimit.resetInSeconds));
+    return res;
+  }
+
+  // 2. Atomically reserve a slot in the account-specific bucket: 5 failed attempts / 5m per IP + email
   const rateLimit = await rateLimitAuth("login", rateLimitKey);
   if (!rateLimit.success) {
+    // Release the IP-wide reservation since this request was rejected by the account-specific bucket
+    await releaseAuthRateLimit("login-ip", ip);
     const res = apiError(
       `Too many failed login attempts. Please try again in ${rateLimit.resetInSeconds} seconds.`,
       429,
@@ -54,8 +76,11 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     throw new UnauthorizedError("Invalid email or password.");
   }
 
-  // Clear rate limit counter on successful credentials check
-  await resetAuthRateLimit("login", rateLimitKey);
+  // Release IP-wide failure slot and clear per-account counter on successful authentication
+  await Promise.all([
+    releaseAuthRateLimit("login-ip", ip),
+    resetAuthRateLimit("login", rateLimitKey),
+  ]);
 
   // Generate new session (session fixation defense)
   const userAgent = req.headers.get("user-agent") || undefined;

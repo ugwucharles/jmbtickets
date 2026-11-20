@@ -57,3 +57,13 @@ export class ValidationError extends AppError {
     super(message, 422, code, details);
   }
 }
+
+export class TooManyRequestsError extends AppError {
+  constructor(
+    message = "Too many requests",
+    code = "RATE_LIMIT_EXCEEDED",
+    details?: unknown
+  ) {
+    super(message, 429, code, details);
+  }
+}

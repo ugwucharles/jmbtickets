@@ -10,18 +10,19 @@ import crypto from "crypto";
  * 2. Vercel Edge infrastructure strips any incoming client-supplied `x-vercel-forwarded-for`
  *    headers at the edge layer and injects the genuine connecting TCP peer socket IP.
  *    Therefore, `x-vercel-forwarded-for` is the primary unforgeable client IP header.
- * 3. In contrast, standard proxies append the connecting IP to any client-supplied
- *    `x-forwarded-for` header (i.e. "attacker-supplied-ip, proxy-ip"). Reading the leftmost
- *    address (ips[0]) from `x-forwarded-for` is attacker-controlled and strictly untrusted.
- * 4. In production, `x-forwarded-for` is NEVER trusted as a client IP source unless verified
- *    via trusted edge headers.
+ * 3. In contrast, standard headers such as `x-forwarded-for`, `x-real-ip`, `cf-connecting-ip`,
+ *    `x-client-ip`, and `forwarded` can be forged by a client if the request does not pass
+ *    through a specifically configured proxy that strips them.
+ * 4. In production (`NODE_ENV === "production"`), `x-forwarded-for`, `x-real-ip`, and
+ *    `cf-connecting-ip` are NEVER trusted as client IP sources. Only `x-vercel-forwarded-for`
+ *    and runtime-populated `req.ip` are trusted in production.
  * 5. Fallback Isolation Strategy: If a client IP candidate is malformed (not a valid IPv4/IPv6),
  *    or if all trusted headers are absent in production, requests are mapped into an isolated
  *    cryptographic hash bucket (`malformed-ip:<hash>` or `untrusted-ip:<hash>`).
- *    This prevents attackers or malformed requests from collapsing all untrusted traffic into a
- *    single shared identity ("127.0.0.1") and executing a denial-of-service attack against legitimate users.
- * 6. Local Development: When `process.env.NODE_ENV !== "production"`, `x-forwarded-for` or `"127.0.0.1"`
- *    is permitted for developer ergonomics.
+ *    This prevents attackers from spoofing forwarded headers to bypass rate limits, while
+ *    avoiding collapsing all untrusted traffic into a single shared `"127.0.0.1"` bucket.
+ * 6. Local Development: When `process.env.NODE_ENV !== "production"`, `x-forwarded-for` or
+ *    `x-real-ip` or `"127.0.0.1"` is permitted for developer ergonomics.
  */
 export function getClientIp(req: NextRequest): string {
   const isProduction = process.env.NODE_ENV === "production";
@@ -47,25 +48,7 @@ export function getClientIp(req: NextRequest): string {
     return `malformed-ip:${hashCandidate(reqIp)}`;
   }
 
-  // Tier 3: Single-proxy `x-real-ip` (if set by a dedicated trusted ingress proxy)
-  const xRealIp = req.headers.get("x-real-ip")?.trim();
-  if (xRealIp) {
-    if (net.isIP(xRealIp)) {
-      return xRealIp;
-    }
-    return `malformed-ip:${hashCandidate(xRealIp)}`;
-  }
-
-  // Tier 4: Cloudflare CDN Connecting IP (if deployed behind Cloudflare)
-  const cfConnectingIp = req.headers.get("cf-connecting-ip")?.trim();
-  if (cfConnectingIp) {
-    if (net.isIP(cfConnectingIp)) {
-      return cfConnectingIp;
-    }
-    return `malformed-ip:${hashCandidate(cfConnectingIp)}`;
-  }
-
-  // Tier 5: Development & Test environment fallback
+  // Tier 3: Development & Test environment fallback ONLY (never trusted in production)
   if (!isProduction) {
     const xForwardedFor = req.headers.get("x-forwarded-for");
     if (xForwardedFor) {
@@ -77,19 +60,22 @@ export function getClientIp(req: NextRequest): string {
         return `malformed-ip:${hashCandidate(candidate)}`;
       }
     }
+
+    const xRealIp = req.headers.get("x-real-ip")?.trim();
+    if (xRealIp) {
+      if (net.isIP(xRealIp)) {
+        return xRealIp;
+      }
+      return `malformed-ip:${hashCandidate(xRealIp)}`;
+    }
+
     return "127.0.0.1";
   }
 
-  // Tier 6: Production fallback when no trustworthy IP header exists.
-  // Isolate by request header fingerprint to prevent collapse into a shared rate-limit identity.
-  const userAgent = req.headers.get("user-agent") || "";
-  const acceptLang = req.headers.get("accept-language") || "";
-  const fingerprint = `${userAgent}|${acceptLang}`;
-
-  if (fingerprint.trim() !== "|") {
-    return `untrusted-ip:${hashCandidate(fingerprint)}`;
-  }
-
+  // Tier 4: Production fallback when no trustworthy edge IP header exists.
+  // Spoofable headers (x-forwarded-for, x-real-ip, cf-connecting-ip, forwarded) and
+  // freely attacker-controlled headers (user-agent, accept-language) are never used as
+  // rate-limit identities so callers cannot rotate headers to mint fresh rate-limit buckets.
   return "untrusted-ip:unidentified";
 }
 
