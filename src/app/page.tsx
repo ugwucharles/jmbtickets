@@ -111,7 +111,7 @@ export default async function HomePage() {
               </h1>
 
               <p className="text-lg sm:text-xl text-white/90 max-w-2xl leading-relaxed drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
-                Browse concerts, conferences, festivals, and curated experiences—or launch your own event with verified Paystack payouts and instant QR check-ins.
+                Browse concerts, conferences, festivals, and curated experiences, or launch your own event with verified Paystack payouts and instant QR check-ins.
               </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-2">
@@ -210,13 +210,9 @@ export default async function HomePage() {
                       <span className="text-xs font-bold uppercase tracking-wider text-white underline underline-offset-4 decoration-amber drop-shadow-md">
                         {event.category}
                       </span>
-                      {isSoldOut ? (
+                      {isSoldOut && (
                         <span className="text-xs font-bold uppercase tracking-wider text-critical underline underline-offset-4 decoration-critical drop-shadow-md">
                           Sold Out
-                        </span>
-                      ) : (
-                        <span className="text-xs font-bold tracking-wider text-amber underline underline-offset-4 decoration-amber drop-shadow-md">
-                          Selling Fast
                         </span>
                       )}
                     </div>
@@ -326,13 +322,13 @@ export default async function HomePage() {
                 Engineered for precision, designed for impact.
               </h2>
               <p className="text-sm sm:text-base text-ink-muted">
-                Every workflow—from checkout to gate scanning and financial reporting—built with clarity and speed.
+                Every workflow from checkout to gate scanning and financial reporting built with clarity and speed.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="card-v2 p-7 space-y-3.5 bg-paper">
-                <div className="w-10 h-10 rounded-lg bg-plate text-amber-on-dark flex items-center justify-center font-display font-bold text-sm">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber border border-amber/30 flex items-center justify-center font-display font-extrabold text-sm shadow-sm">
                   01
                 </div>
                 <h3 className="font-display text-lg font-bold text-ink">
@@ -344,7 +340,7 @@ export default async function HomePage() {
               </div>
 
               <div className="card-v2 p-7 space-y-3.5 bg-paper">
-                <div className="w-10 h-10 rounded-lg bg-plate text-amber-on-dark flex items-center justify-center font-display font-bold text-sm">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber border border-amber/30 flex items-center justify-center font-display font-extrabold text-sm shadow-sm">
                   02
                 </div>
                 <h3 className="font-display text-lg font-bold text-ink">
@@ -356,7 +352,7 @@ export default async function HomePage() {
               </div>
 
               <div className="card-v2 p-7 space-y-3.5 bg-paper">
-                <div className="w-10 h-10 rounded-lg bg-plate text-amber-on-dark flex items-center justify-center font-display font-bold text-sm">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber border border-amber/30 flex items-center justify-center font-display font-extrabold text-sm shadow-sm">
                   03
                 </div>
                 <h3 className="font-display text-lg font-bold text-ink">

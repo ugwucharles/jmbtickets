@@ -3,7 +3,7 @@ import "./globals.css";
 import { Footer } from "@/components/navigation/footer";
 
 export const metadata: Metadata = {
-  title: "JMBTicket — Event Ticketing Platform",
+  title: "JMBTicket Event Ticketing Platform",
   description:
     "Discover concerts, parties, conferences and live events. Buy tickets securely in minutes, or organize your own events with real-time check-ins.",
   icons: {

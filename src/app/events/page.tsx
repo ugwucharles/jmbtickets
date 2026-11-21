@@ -156,7 +156,7 @@ function PublicEventsContent() {
             ))}
           </div>
         ) : events.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="flex gap-6 overflow-x-auto pb-6 pt-2 snap-x snap-mandatory scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
             {events.map((event) => {
               const prices = event.ticketTypes.map((t) => parseFloat(t.price));
               const lowestPrice =
@@ -170,7 +170,7 @@ function PublicEventsContent() {
                 <Link
                   key={event.id}
                   href={`/events/${event.slug}`}
-                  className="group relative rounded-2xl overflow-hidden aspect-[4/5] bg-plate border border-line-strong shadow-subtle hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-end"
+                  className="group relative rounded-2xl overflow-hidden w-[290px] sm:w-[320px] md:w-[350px] aspect-[4/5] flex-shrink-0 snap-start bg-plate border border-line-strong shadow-subtle hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-end"
                 >
                   {/* Full Card Banner Image */}
                   {event.bannerUrl ? (
@@ -192,13 +192,9 @@ function PublicEventsContent() {
                     <span className="text-xs font-bold uppercase tracking-wider text-white underline underline-offset-4 decoration-amber drop-shadow-md">
                       {event.category}
                     </span>
-                    {isSoldOut ? (
+                    {isSoldOut && (
                       <span className="text-xs font-bold uppercase tracking-wider text-critical underline underline-offset-4 decoration-critical drop-shadow-md">
                         Sold Out
-                      </span>
-                    ) : (
-                      <span className="text-xs font-bold tracking-wider text-amber underline underline-offset-4 decoration-amber drop-shadow-md">
-                        Selling Fast
                       </span>
                     )}
                   </div>

@@ -55,11 +55,9 @@ export function Navbar() {
 
   return (
     <header
-      className={`sticky top-0 z-50 w-full transition-all duration-300 ${
+      className={`sticky top-0 z-50 w-full transition-all duration-200 ${
         mobileMenuOpen
-          ? "bg-plate/95 backdrop-blur-2xl border-b border-white/10"
-          : scrolled
-          ? "bg-plate/80 backdrop-blur-xl border-b border-white/10 shadow-lg"
+          ? "bg-plate border-b border-white/10"
           : "bg-transparent border-b border-transparent"
       }`}
     >
@@ -264,7 +262,7 @@ export function Navbar() {
 
       {/* Restructured Mobile Drawer: Fixed Full-Height Viewport with Scrollable Content */}
       {mobileMenuOpen && (
-        <div className="fixed inset-x-0 top-16 md:hidden bottom-0 z-50 flex flex-col bg-plate/95 backdrop-blur-2xl border-t border-white/10 animate-in fade-in duration-200">
+        <div className="fixed inset-x-0 top-16 md:hidden bottom-0 z-50 flex flex-col bg-plate border-t border-white/10 animate-in fade-in duration-150">
           <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
             <nav className="flex flex-col space-y-1.5">
               {!isStaffScanner && (
