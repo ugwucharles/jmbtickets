@@ -93,12 +93,12 @@ export default async function HomePage() {
               src="/images/hero-bg.jpg"
               alt="JMBTicket Live Concert Stage"
               fill
-              className="object-cover object-top sm:object-center"
+              className="object-cover object-center"
               priority
             />
-            {/* Balanced dark overlay so stage lights are visible and text is crystal clear */}
-            <div className="absolute inset-0 bg-black/55" />
-            <div className="absolute inset-0 bg-gradient-to-t from-plate via-black/35 to-black/55" />
+            {/* Light overlay – let the stage energy show */}
+            <div className="absolute inset-0 bg-black/40" />
+            <div className="absolute inset-0 bg-gradient-to-t from-plate via-black/20 to-transparent" />
           </div>
 
           <div className="v2-container relative z-10">
@@ -217,8 +217,8 @@ export default async function HomePage() {
                       )}
                     </div>
 
-                    {/* Text Sitting Directly on Image with Dark Gradient & Blur */}
-                    <div className="relative z-10 p-5 pt-16 bg-gradient-to-t from-black/95 via-black/75 to-transparent backdrop-blur-[2px] space-y-2 text-white">
+                    {/* Text Sitting Directly on Image with Dark Gradient & Feather */}
+                    <div className="relative z-10 p-4 pt-14 space-y-1.5 text-white" style={{background: 'linear-gradient(to top, rgba(0,0,0,0.90) 0%, rgba(0,0,0,0.60) 45%, rgba(0,0,0,0.15) 75%, transparent 100%)'}}>
                       {/* Date & Time */}
                       <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber">
                         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -246,7 +246,7 @@ export default async function HomePage() {
                       </div>
 
                       {/* Title */}
-                      <h3 className="font-display font-bold text-white text-lg sm:text-xl group-hover:text-amber transition-colors line-clamp-2 leading-snug drop-shadow-sm">
+                      <h3 className="font-display font-bold text-white text-sm sm:text-base group-hover:text-amber transition-colors line-clamp-2 leading-snug drop-shadow-sm">
                         {event.title}
                       </h3>
 
@@ -282,7 +282,7 @@ export default async function HomePage() {
                       {/* Footer Price */}
                       <div className="pt-2 border-t border-white/15 flex items-center justify-between text-xs">
                         <span className="text-white/60">From</span>
-                        <strong className="text-base font-extrabold text-amber">
+                        <strong className="text-sm font-extrabold text-amber">
                           {lowestPrice !== null
                             ? lowestPrice === 0
                               ? "Free Admission"

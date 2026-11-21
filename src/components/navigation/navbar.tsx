@@ -71,6 +71,7 @@ export function Navbar() {
         <div className="flex items-center gap-8">
           <Link
             href="/"
+            onClick={() => setMobileMenuOpen(false)}
             className="flex items-center relative z-10 -mt-0.5 md:mt-0 md:py-1 transition-transform duration-300 hover:scale-105 active:scale-95"
             aria-label="JMBTicket"
           >

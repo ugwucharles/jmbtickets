@@ -199,8 +199,8 @@ function PublicEventsContent() {
                     )}
                   </div>
 
-                  {/* Text Sitting Directly on Image with Dark Gradient & Blur */}
-                  <div className="relative z-10 p-5 pt-16 bg-gradient-to-t from-black/95 via-black/75 to-transparent backdrop-blur-[2px] space-y-2 text-white">
+                  {/* Text Sitting Directly on Image with Feathered Gradient */}
+                  <div className="relative z-10 p-4 pt-14 space-y-1.5 text-white" style={{background: 'linear-gradient(to top, rgba(0,0,0,0.90) 0%, rgba(0,0,0,0.60) 45%, rgba(0,0,0,0.15) 75%, transparent 100%)'}}>
                     {/* Date & Time */}
                     <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber">
                       <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -228,7 +228,7 @@ function PublicEventsContent() {
                     </div>
 
                     {/* Title */}
-                    <h3 className="font-display font-bold text-white text-lg group-hover:text-amber transition-colors line-clamp-2 leading-snug drop-shadow-sm">
+                    <h3 className="font-display font-bold text-white text-sm group-hover:text-amber transition-colors line-clamp-2 leading-snug drop-shadow-sm">
                       {event.title}
                     </h3>
 
@@ -267,7 +267,7 @@ function PublicEventsContent() {
                         <span className="text-white/60 block text-[11px]">
                           From
                         </span>
-                        <strong className="text-base font-extrabold text-amber">
+                        <strong className="text-sm font-extrabold text-amber">
                           {lowestPrice !== null
                             ? lowestPrice === 0
                               ? "Free Admission"
