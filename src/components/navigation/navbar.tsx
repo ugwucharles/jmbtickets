@@ -72,7 +72,7 @@ export function Navbar() {
             aria-label="JMBTicket"
           >
             <Image
-              src="/brand/logo-light.png"
+              src="/brand/logo.png"
               alt="JMBTicket"
               width={145}
               height={32}
@@ -431,14 +431,14 @@ export function Navbar() {
                 <Link
                   href="/login"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="btn-v2 btn-v2--outline w-full text-center !bg-white/10 !text-white !border-white/25 py-3 rounded-xl font-semibold"
+                  className="btn-v2 btn-v2--outline w-full text-center !bg-white/10 !text-white !border-white/25 py-3 rounded-full font-semibold"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/register"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="btn-v2 btn-v2--primary w-full text-center py-3 rounded-xl font-semibold"
+                  className="btn-v2 btn-v2--primary w-full text-center py-3 rounded-full font-semibold"
                 >
                   Create Account
                 </Link>

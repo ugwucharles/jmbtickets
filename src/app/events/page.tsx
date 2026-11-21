@@ -160,32 +160,59 @@ function PublicEventsContent() {
               const lowestPrice =
                 prices.length > 0 ? Math.min(...prices) : null;
 
+              const totalAvailable =
+                event.ticketTypes.reduce((acc, t) => acc + (t.availableCapacity || 0), 0);
+              const isSoldOut = totalAvailable === 0 && event.ticketTypes.length > 0;
+
               return (
                 <Link
                   key={event.id}
                   href={`/events/${event.slug}`}
-                  className="event-card-black overflow-hidden flex flex-col group"
+                  className="group relative rounded-2xl overflow-hidden aspect-[4/5] bg-plate border border-line-strong shadow-subtle hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-end"
                 >
-                  {/* Banner Image with Subtle Glassmorphic Overlays */}
-                  <div className="h-48 w-full bg-plate-alt relative overflow-hidden flex-shrink-0 border-b border-white/10">
-                    {event.bannerUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        key={event.bannerUrl}
-                        src={event.bannerUrl}
-                        alt={event.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-4xl text-white/30">
-                        🎟️
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-plate/90 via-plate/20 to-transparent pointer-events-none" />
-                    <span className="event-card-glass text-white text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full absolute top-3 right-3">
+                  {/* Full Card Banner Image */}
+                  {event.bannerUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      key={event.bannerUrl}
+                      src={event.bannerUrl}
+                      alt={event.title}
+                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-plate to-plate-alt flex items-center justify-center text-5xl opacity-40">
+                      🎟️
+                    </div>
+                  )}
+
+                  {/* Top Badges */}
+                  <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
+                    <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-black/50 backdrop-blur-md text-white border border-white/15">
                       {event.category}
                     </span>
-                    <div className="event-card-glass text-amber-on-dark text-[11px] font-bold tracking-wider uppercase px-3 py-1 rounded-full absolute bottom-3 left-3 flex items-center gap-1.5">
+                    {isSoldOut ? (
+                      <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-critical text-white backdrop-blur-md shadow-sm">
+                        Sold Out
+                      </span>
+                    ) : (
+                      <span className="px-3 py-1 rounded-full text-[11px] font-bold tracking-wider bg-amber text-ink backdrop-blur-md shadow-sm">
+                        Selling Fast
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Text Sitting Directly on Image with Dark Gradient & Blur */}
+                  <div className="relative z-10 p-5 pt-16 bg-gradient-to-t from-black/95 via-black/75 to-transparent backdrop-blur-[2px] space-y-2 text-white">
+                    {/* Date & Time */}
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber">
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                        />
+                      </svg>
                       <span>
                         {new Date(event.startsAt).toLocaleDateString("en-US", {
                           weekday: "short",
@@ -201,39 +228,57 @@ function PublicEventsContent() {
                         })}
                       </span>
                     </div>
-                  </div>
 
-                  {/* Body Content: White Typography + Gold Highlights on Black */}
-                  <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                    <div className="space-y-1.5">
-                      <h3 className="font-display font-bold text-white text-lg group-hover:text-amber-on-dark transition-colors line-clamp-1">
-                        {event.title}
-                      </h3>
+                    {/* Title */}
+                    <h3 className="font-display font-bold text-white text-lg group-hover:text-amber transition-colors line-clamp-2 leading-snug drop-shadow-sm">
+                      {event.title}
+                    </h3>
 
-                      <p className="text-xs text-white/65 flex items-center gap-1.5 truncate">
+                    {/* Location / Venue */}
+                    <p className="text-xs text-white/75 flex items-center gap-1.5 truncate">
+                      <svg
+                        className="w-3.5 h-3.5 flex-shrink-0 text-white/50"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                        />
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+                        />
+                      </svg>
+                      <span className="truncate">
                         {event.isOnline
                           ? "Virtual Broadcast"
                           : [event.venue, event.city].filter(Boolean).join(", ") ||
                             "Venue TBA"}
-                      </p>
-                    </div>
+                      </span>
+                    </p>
 
-                    {/* Footer / Gold Pricing */}
-                    <div className="pt-3.5 border-t border-white/10 flex items-center justify-between text-xs">
+                    {/* Footer / Price & Button */}
+                    <div className="pt-2 border-t border-white/15 flex items-center justify-between text-xs">
                       <div>
-                        <span className="text-white/55 block text-[11px]">
+                        <span className="text-white/60 block text-[11px]">
                           From
                         </span>
-                        <strong className="text-sm font-extrabold text-amber-on-dark">
+                        <strong className="text-base font-extrabold text-amber">
                           {lowestPrice !== null
                             ? lowestPrice === 0
                               ? "Free Admission"
-                              : `${event.currency} ${lowestPrice.toFixed(2)}`
+                              : `${event.currency} ${lowestPrice.toLocaleString()}`
                             : "Tickets TBA"}
                         </strong>
                       </div>
 
-                      <span className="px-3 py-1.5 rounded-lg bg-amber text-ink font-bold text-xs group-hover:bg-amber-deep transition-colors">
+                      <span className="px-3 py-1.5 rounded-full bg-amber text-ink font-bold text-xs group-hover:bg-amber-deep transition-colors shadow-sm">
                         Get Tickets →
                       </span>
                     </div>
