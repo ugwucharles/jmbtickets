@@ -149,7 +149,22 @@ export default function AdminFinancialsPage() {
       if (!res.ok || !json.success) {
         throw new Error(json.error?.message || "Refund action failed.");
       }
-      setFeedback("Refund updated successfully.");
+      if (payload.action === "VERIFY_EXECUTION") {
+        const gwStatus = json.data?.gatewayStatus;
+        if (gwStatus === "pending") {
+          setFeedback(
+            `Paystack status verified: Refund is still actively processing at the gateway (Ref #${json.data?.refund?.providerRefundReference || ""}). Awaiting bank reversal settlement.`
+          );
+        } else if (gwStatus === "failed") {
+          setError(
+            `Paystack refund failed at gateway: ${json.data?.refund?.failureReason || "Declined by processor"}`
+          );
+        } else {
+          setFeedback("Paystack refund completed and verified successfully!");
+        }
+      } else {
+        setFeedback("Refund review updated successfully.");
+      }
       await loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed");
@@ -406,6 +421,16 @@ export default function AdminFinancialsPage() {
 
               {tab === "refunds" && (
                 <div className="space-y-3">
+                  {feedback && (
+                    <div className="p-3.5 rounded-sm bg-positive/10 border border-positive/30 text-xs text-positive font-medium">
+                      {feedback}
+                    </div>
+                  )}
+                  {error && (
+                    <div className="p-3.5 rounded-sm bg-critical/10 border border-critical/30 text-xs text-critical font-medium">
+                      {error}
+                    </div>
+                  )}
                   {data.refunds.map((r) => (
                     <div
                       key={r.id}
@@ -421,6 +446,27 @@ export default function AdminFinancialsPage() {
                           Status: <strong>{r.status}</strong> • Organizer:{" "}
                           {r.organizerName} • Reason: {r.reason}
                         </div>
+                        {r.providerRefundReference && (
+                          <div className="text-[11px] text-ink-muted mt-1 bg-paper-subtle p-2 rounded-sm border border-line">
+                            <span className="font-mono font-medium text-ink">
+                              Paystack Ref: #{r.providerRefundReference}
+                            </span>{" "}
+                            • Gateway Status:{" "}
+                            <span
+                              className={`font-semibold ${
+                                r.status === "PROCESSING"
+                                  ? "text-amber"
+                                  : r.status === "COMPLETED"
+                                  ? "text-positive"
+                                  : "text-critical"
+                              }`}
+                            >
+                              {r.status === "PROCESSING"
+                                ? "Processing (Funds deducted; awaiting bank settlement)"
+                                : r.status}
+                            </span>
+                          </div>
+                        )}
                       </div>
                       <div className="flex gap-2">
                         {r.status === "REQUESTED" && (
@@ -436,7 +482,7 @@ export default function AdminFinancialsPage() {
                               }
                               className="btn-v2 btn-v2--primary btn-v2--sm"
                             >
-                              Approve & Refund
+                              {busyId === r.id ? "Approving..." : "Approve & Refund"}
                             </button>
                             <button
                               type="button"
@@ -449,7 +495,7 @@ export default function AdminFinancialsPage() {
                               }
                               className="btn-v2 btn-v2--outline btn-v2--sm text-critical"
                             >
-                              Reject
+                              {busyId === r.id ? "Rejecting..." : "Reject"}
                             </button>
                           </>
                         )}
@@ -466,9 +512,16 @@ export default function AdminFinancialsPage() {
                             }
                             className="btn-v2 btn-v2--outline btn-v2--sm"
                           >
-                            {r.status === "FAILED"
-                              ? "Retry Paystack Refund"
-                              : "Verify Paystack Refund"}
+                            {busyId === r.id ? (
+                              <span className="flex items-center gap-1.5">
+                                <span className="w-2.5 h-2.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                                Checking Paystack...
+                              </span>
+                            ) : r.status === "FAILED" ? (
+                              "Retry Paystack Refund"
+                            ) : (
+                              "Verify Paystack Refund"
+                            )}
                           </button>
                         )}
                       </div>

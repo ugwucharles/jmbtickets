@@ -78,6 +78,18 @@ interface BookingDetail {
     attempts: number;
     lastError?: string | null;
   }>;
+  refunds?: Array<{
+    id: string;
+    status: "REQUESTED" | "APPROVED" | "PROCESSING" | "COMPLETED" | "REJECTED" | "FAILED";
+    amountKobo: string | bigint;
+    currency: string;
+    reason: string;
+    reviewNote?: string | null;
+    providerRefundReference?: string | null;
+    ticketIds?: string[] | null;
+    createdAt: string;
+    processedAt?: string | null;
+  }>;
 }
 
 function BookingDetailContent({ bookingId }: { bookingId: string }) {
@@ -680,15 +692,46 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
                           {ticket.ticketNumber}
                         </p>
                       </div>
-                      <span
-                        className={`badge-v2 ${
-                          ticket.status === "VALID"
-                            ? "badge-v2--positive"
-                            : "badge-v2--critical"
-                        }`}
-                      >
-                        {ticket.status}
-                      </span>
+                      {(() => {
+                        const activeRefund = booking.refunds?.find((r) => {
+                          if (
+                            r.status !== "REQUESTED" &&
+                            r.status !== "APPROVED" &&
+                            r.status !== "PROCESSING"
+                          ) {
+                            return false;
+                          }
+                          const list = Array.isArray(r.ticketIds)
+                            ? (r.ticketIds as string[])
+                            : [];
+                          return list.length === 0 || list.includes(ticket.id);
+                        });
+                        return (
+                          <span
+                            className={`badge-v2 ${
+                              ticket.status === "REFUNDED"
+                                ? "badge-v2--critical"
+                                : activeRefund?.status === "PROCESSING" ||
+                                  activeRefund?.status === "APPROVED"
+                                ? "badge-v2--amber"
+                                : activeRefund?.status === "REQUESTED"
+                                ? "badge-v2--amber"
+                                : ticket.status === "VALID"
+                                ? "badge-v2--positive"
+                                : "badge-v2--critical"
+                            }`}
+                          >
+                            {ticket.status === "REFUNDED"
+                              ? "REFUNDED"
+                              : activeRefund?.status === "PROCESSING" ||
+                                activeRefund?.status === "APPROVED"
+                              ? "REFUND PROCESSING"
+                              : activeRefund?.status === "REQUESTED"
+                              ? "REFUND REQUESTED"
+                              : ticket.status}
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     {ticket.qrPayload && (
@@ -718,90 +761,133 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
             </div>
           )}
 
-        {/* Request Refund for CONFIRMED Paid Bookings */}
-        {booking.status === "CONFIRMED" && !isFree && (
-          <div className="card-v2 p-6 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-base font-bold text-ink">
-                  Need a Refund?
-                </h2>
-                <p className="text-xs text-ink-muted">
-                  Unscanned tickets can be submitted for refund review before the event starts.
-                </p>
+        {/* Request Refund or Active Refund Status for CONFIRMED Paid Bookings */}
+        {booking.status === "CONFIRMED" && !isFree && (() => {
+          const activeRefund = booking.refunds?.find(
+            (r) =>
+              r.status === "REQUESTED" ||
+              r.status === "APPROVED" ||
+              r.status === "PROCESSING"
+          );
+          if (activeRefund) {
+            const isProcessing =
+              activeRefund.status === "PROCESSING" ||
+              activeRefund.status === "APPROVED";
+            return (
+              <div className="card-v2 p-6 bg-paper border border-line space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="badge-v2 badge-v2--amber font-bold">
+                    {isProcessing ? "REFUND PROCESSING" : "REFUND REQUESTED"}
+                  </span>
+                  <span className="text-xs text-ink-muted">
+                    {new Date(activeRefund.createdAt).toLocaleDateString()}
+                  </span>
+                </div>
+                <div>
+                  <h3 className="font-display text-base font-bold text-ink">
+                    {isProcessing
+                      ? "Paystack is processing your refund"
+                      : "Refund request under review"}
+                  </h3>
+                  <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+                    {isProcessing
+                      ? `Your refund of ${booking.currency} ${(Number(activeRefund.amountKobo) / 100).toFixed(2)} has been approved and dispatched to Paystack${activeRefund.providerRefundReference ? ` (Ref: #${activeRefund.providerRefundReference})` : ""}. Funds will be credited back to your original payment method upon final bank settlement.`
+                      : `Your refund request for ${booking.currency} ${(Number(activeRefund.amountKobo) / 100).toFixed(2)} ("${activeRefund.reason}") has been received and is waiting for administrative review.`}
+                  </p>
+                </div>
+                {activeRefund.providerRefundReference && (
+                  <div className="pt-2 border-t border-line text-[11px] text-ink-muted font-mono">
+                    Gateway Reference: #{activeRefund.providerRefundReference}
+                  </div>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => setRefundOpen((v) => !v)}
-                className="btn-v2 btn-v2--outline btn-v2--sm"
-              >
-                {refundOpen ? "Close" : "Request Refund"}
-              </button>
-            </div>
-            {refundOpen && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setActionLoading(true);
-                  setFeedback(null);
-                  try {
-                    const res = await fetch("/api/refunds", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        bookingId: booking.id,
-                        reason: refundReason,
-                      }),
-                    });
-                    const json = await res.json();
-                    if (!res.ok || !json.success) {
+            );
+          }
+          return (
+            <div className="card-v2 p-6 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-base font-bold text-ink">
+                    Need a Refund?
+                  </h2>
+                  <p className="text-xs text-ink-muted">
+                    Unscanned tickets can be submitted for refund review before the event starts.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRefundOpen((v) => !v)}
+                  className="btn-v2 btn-v2--outline btn-v2--sm"
+                >
+                  {refundOpen ? "Close" : "Request Refund"}
+                </button>
+              </div>
+              {refundOpen && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setActionLoading(true);
+                    setFeedback(null);
+                    try {
+                      const res = await fetch("/api/refunds", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          bookingId: booking.id,
+                          reason: refundReason,
+                        }),
+                      });
+                      const json = await res.json();
+                      if (!res.ok || !json.success) {
+                        setFeedback({
+                          type: "error",
+                          message:
+                            json.error?.message || "Failed to submit refund request.",
+                        });
+                      } else {
+                        setFeedback({
+                          type: "success",
+                          message:
+                            "Refund request submitted and queued for review.",
+                        });
+                        setRefundReason("");
+                        setRefundOpen(false);
+                        loadBooking();
+                      }
+                    } catch (err) {
                       setFeedback({
                         type: "error",
                         message:
-                          json.error?.message || "Failed to submit refund request.",
+                          err instanceof Error ? err.message : "Network error",
                       });
-                    } else {
-                      setFeedback({
-                        type: "success",
-                        message:
-                          "Refund request submitted and queued for review.",
-                      });
-                      setRefundReason("");
-                      setRefundOpen(false);
+                    } finally {
+                      setActionLoading(false);
                     }
-                  } catch (err) {
-                    setFeedback({
-                      type: "error",
-                      message:
-                        err instanceof Error ? err.message : "Network error",
-                    });
-                  } finally {
-                    setActionLoading(false);
-                  }
-                }}
-                className="space-y-3 pt-2 border-t border-line"
-              >
-                <textarea
-                  value={refundReason}
-                  onChange={(e) => setRefundReason(e.target.value)}
-                  required
-                  minLength={5}
-                  maxLength={500}
-                  rows={2}
-                  placeholder="Briefly explain why you are requesting a refund..."
-                  className="input-v2 w-full"
-                />
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="btn-v2 btn-v2--primary btn-v2--sm"
+                  }}
+                  className="space-y-3 pt-2 border-t border-line"
                 >
-                  {actionLoading ? "Submitting..." : "Submit Refund Request"}
-                </button>
-              </form>
-            )}
-          </div>
-        )}
+                  <textarea
+                    value={refundReason}
+                    onChange={(e) => setRefundReason(e.target.value)}
+                    required
+                    minLength={5}
+                    maxLength={500}
+                    rows={2}
+                    placeholder="Briefly explain why you are requesting a refund..."
+                    className="input-v2 w-full"
+                  />
+                  <button
+                    type="submit"
+                    disabled={actionLoading}
+                    className="btn-v2 btn-v2--primary btn-v2--sm"
+                  >
+                    {actionLoading ? "Submitting..." : "Submit Refund Request"}
+                  </button>
+                </form>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Payment Attempts History */}
         {booking.payments.length > 0 && (

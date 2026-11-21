@@ -444,16 +444,19 @@ async function run() {
       });
       if (jTxs.length > 0) {
         const txIds = jTxs.map((t) => t.id);
-        await prisma.$transaction(async (tx) => {
-          await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" DISABLE TRIGGER trg_immutable_journal_entry`);
-          await tx.$executeRawUnsafe(`ALTER TABLE "JournalTransaction" DISABLE TRIGGER trg_immutable_journal_transaction`);
-          await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" DISABLE TRIGGER trg_verify_journal_entry_balance`);
-          await tx.journalEntry.deleteMany({ where: { journalTransactionId: { in: txIds } } });
-          await tx.journalTransaction.deleteMany({ where: { id: { in: txIds } } });
-          await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" ENABLE TRIGGER trg_verify_journal_entry_balance`);
-          await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" ENABLE TRIGGER trg_immutable_journal_entry`);
-          await tx.$executeRawUnsafe(`ALTER TABLE "JournalTransaction" ENABLE TRIGGER trg_immutable_journal_transaction`);
-        });
+        await prisma.$transaction(
+          async (tx) => {
+            await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" DISABLE TRIGGER trg_immutable_journal_entry`);
+            await tx.$executeRawUnsafe(`ALTER TABLE "JournalTransaction" DISABLE TRIGGER trg_immutable_journal_transaction`);
+            await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" DISABLE TRIGGER trg_verify_journal_entry_balance`);
+            await tx.journalEntry.deleteMany({ where: { journalTransactionId: { in: txIds } } });
+            await tx.journalTransaction.deleteMany({ where: { id: { in: txIds } } });
+            await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" ENABLE TRIGGER trg_verify_journal_entry_balance`);
+            await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" ENABLE TRIGGER trg_immutable_journal_entry`);
+            await tx.$executeRawUnsafe(`ALTER TABLE "JournalTransaction" ENABLE TRIGGER trg_immutable_journal_transaction`);
+          },
+          { timeout: 30000, maxWait: 10000 }
+        );
       }
       await prisma.individualTicket.deleteMany({
         where: { bookingId: { in: createdBookingIds } },

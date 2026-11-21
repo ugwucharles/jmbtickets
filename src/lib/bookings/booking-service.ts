@@ -4,6 +4,7 @@ import {
   EventStatus,
   PaymentStatus,
   Prisma,
+  RefundStatus,
   TicketStatus,
   UserRole,
 } from "@prisma/client";
@@ -477,6 +478,21 @@ export class BookingService {
             sentAt: true,
           },
         },
+        refunds: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            status: true,
+            amountKobo: true,
+            currency: true,
+            reason: true,
+            reviewNote: true,
+            providerRefundReference: true,
+            ticketIds: true,
+            createdAt: true,
+            processedAt: true,
+          },
+        },
       },
     });
 
@@ -713,6 +729,22 @@ export class BookingService {
             currency: true,
             customerName: true,
             customerEmail: true,
+            refunds: {
+              where: {
+                status: {
+                  in: [
+                    RefundStatus.REQUESTED,
+                    RefundStatus.APPROVED,
+                    RefundStatus.PROCESSING,
+                  ],
+                },
+              },
+              select: {
+                id: true,
+                status: true,
+                ticketIds: true,
+              },
+            },
           },
         },
         event: {
@@ -779,8 +811,16 @@ export class BookingService {
       throw new ConflictError("Tickets are not available until booking is confirmed.");
     }
 
+    const activeRefund = ticket.booking.refunds?.find((r) => {
+      const ticketIdList = Array.isArray(r.ticketIds)
+        ? (r.ticketIds as string[])
+        : [];
+      return ticketIdList.length === 0 || ticketIdList.includes(ticket.id);
+    });
+
     return {
       ...ticket,
+      activeRefundStatus: activeRefund ? activeRefund.status : null,
       qrPayload:
         ticket.booking.status === BookingStatus.CONFIRMED &&
         ticket.status !== TicketStatus.REFUNDED &&

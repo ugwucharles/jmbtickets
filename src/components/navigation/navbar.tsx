@@ -17,20 +17,23 @@ export function Navbar() {
   const { user } = useAuthSession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [isOverDarkHero, setIsOverDarkHero] = useState(true);
 
   const isHome = pathname === "/";
-  // Logo goes dark only on non-hero pages (not home) or when scrolled past hero on home
-  // On home at top = dark bg (hero) → white logo. Anywhere else or scrolled → dark logo
-  const isOnHero = isHome && !scrolled;
-  const isWhiteBg = !isOnHero;
+  // Finesse-touch style morph: Light text/logo over dark hero, flips to dark on white/scrolled
+  const useLightText = isHome && isOverDarkHero;
+  const isWhiteBg = !useLightText;
 
   useEffect(() => {
     const handleScroll = () => {
-      setScrolled(window.scrollY > 80);
+      const y = window.scrollY;
+      setScrolled(y > 10);
+      setIsOverDarkHero(y < 500);
     };
+    handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
+  }, [isHome]);
 
   // Lock body scroll when mobile menu is open
   useEffect(() => {
@@ -63,6 +66,15 @@ export function Navbar() {
     <header
       className="sticky top-0 z-50 w-full bg-transparent transition-all duration-300"
     >
+      {/* Morph Shield Layer — solid bg that fades in on scroll (finesse-touch pattern) */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 -top-8 bottom-0 transition-all duration-300 ${
+          isWhiteBg ? "bg-paper/96" : "bg-plate/95"
+        } ${
+          !isHome || scrolled || mobileMenuOpen ? "opacity-100 shadow-sm" : "opacity-0"
+        }`}
+      />
       <div className="v2-container h-16 md:h-18 lg:h-20 flex items-center justify-between">
         {/* Brand Logo with Adaptive Color & Flip Effect */}
         <div className="flex items-center gap-8">

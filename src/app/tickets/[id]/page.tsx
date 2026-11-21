@@ -13,6 +13,7 @@ interface TicketPass {
   attendeeEmail?: string | null;
   pricePaid: string;
   status: "VALID" | "USED" | "CANCELLED" | "REFUNDED";
+  activeRefundStatus?: "REQUESTED" | "APPROVED" | "PROCESSING" | null;
   checkedInAt?: string | null;
   qrPayload?: string | null;
   ticketType: {
@@ -132,17 +133,38 @@ export default function IndividualTicketPassPage({
               </span>
               <span
                 className={`badge-v2 ${
-                  ticket.status === "VALID"
+                  ticket.status === "REFUNDED"
+                    ? "badge-v2--critical"
+                    : ticket.activeRefundStatus === "PROCESSING" ||
+                      ticket.activeRefundStatus === "APPROVED"
+                    ? "badge-v2--amber"
+                    : ticket.activeRefundStatus === "REQUESTED"
+                    ? "badge-v2--amber"
+                    : ticket.status === "VALID"
                     ? "badge-v2--positive"
                     : "badge-v2--critical"
                 }`}
               >
-                {ticket.status}
+                {ticket.status === "REFUNDED"
+                  ? "REFUNDED"
+                  : ticket.activeRefundStatus === "PROCESSING" ||
+                    ticket.activeRefundStatus === "APPROVED"
+                  ? "REFUND PROCESSING"
+                  : ticket.activeRefundStatus === "REQUESTED"
+                  ? "REFUND REQUESTED"
+                  : ticket.status}
               </span>
             </div>
             <h1 className="font-display text-xl font-extrabold text-white leading-tight">
               {ticket.event.title}
             </h1>
+            {ticket.activeRefundStatus && ticket.status !== "REFUNDED" && (
+              <div className="p-2.5 rounded bg-amber/20 border border-amber/40 text-xs text-amber font-medium">
+                {ticket.activeRefundStatus === "REQUESTED"
+                  ? "Refund requested — under administrative review."
+                  : "Refund approved — currently being processed with Paystack."}
+              </div>
+            )}
             <p className="text-xs text-plate-soft">
               📅 {new Date(ticket.event.startsAt).toLocaleString()}
             </p>
