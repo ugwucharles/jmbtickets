@@ -85,7 +85,7 @@ export class NotificationService {
     paymentId: string;
     bookingId: string;
     bookingReference: string;
-    customerUserId: string;
+    customerUserId?: string | null;
     customerEmail: string;
     customerName: string;
     eventTitle: string;
@@ -101,33 +101,35 @@ export class NotificationService {
     const formattedTotal = formatKoboToNaira(params.amountKobo);
     const formattedProceeds = formatKoboToNaira(params.organizerProceedsKobo);
 
-    await this.dispatch({
-      userId: params.customerUserId,
-      type: NotificationType.PAYMENT_SUCCEEDED,
-      title: `Payment confirmed for ${params.eventTitle}`,
-      message: `Your payment of ${formattedTotal} for booking ${params.bookingReference} was successful.`,
-      linkUrl: `/bookings/${params.bookingId}`,
-      metadata: {
-        paymentId: params.paymentId,
-        bookingId: params.bookingId,
-        bookingReference: params.bookingReference,
-        amountKobo: params.amountKobo.toString(),
-      },
-      idempotencyKey: `notif:pay_ok:cust:${params.paymentId}`,
-      email: {
-        to: params.customerEmail,
-        subject: `Payment Confirmed — ${params.eventTitle} (${params.bookingReference})`,
-        body: [
-          `Hello ${params.customerName},`,
-          "",
-          `We have confirmed your payment of ${formattedTotal} for ${params.eventTitle}.`,
-          `Booking Reference: ${params.bookingReference}`,
-          `Tickets: ${params.ticketCount}`,
-          "",
-          `View your booking: ${appUrl}/bookings/${params.bookingId}`,
-        ].join("\n"),
-      },
-    });
+    if (params.customerUserId) {
+      await this.dispatch({
+        userId: params.customerUserId,
+        type: NotificationType.PAYMENT_SUCCEEDED,
+        title: `Payment confirmed for ${params.eventTitle}`,
+        message: `Your payment of ${formattedTotal} for booking ${params.bookingReference} was successful.`,
+        linkUrl: `/bookings/${params.bookingId}`,
+        metadata: {
+          paymentId: params.paymentId,
+          bookingId: params.bookingId,
+          bookingReference: params.bookingReference,
+          amountKobo: params.amountKobo.toString(),
+        },
+        idempotencyKey: `notif:pay_ok:cust:${params.paymentId}`,
+        email: {
+          to: params.customerEmail,
+          subject: `Payment Confirmed — ${params.eventTitle} (${params.bookingReference})`,
+          body: [
+            `Hello ${params.customerName},`,
+            "",
+            `We have confirmed your payment of ${formattedTotal} for ${params.eventTitle}.`,
+            `Booking Reference: ${params.bookingReference}`,
+            `Tickets: ${params.ticketCount}`,
+            "",
+            `View your booking: ${appUrl}/bookings/${params.bookingId}`,
+          ].join("\n"),
+        },
+      });
+    }
 
     await this.dispatch({
       userId: params.organizerUserId,
@@ -218,151 +220,6 @@ export class NotificationService {
         ticketCount: params.ticketCount,
       },
       idempotencyKey: `notif:tickets_issued:${params.bookingId}`,
-    });
-  }
-
-  static async notifyRefundRequested(params: {
-    refundId: string;
-    bookingId: string;
-    bookingReference: string;
-    customerUserId: string;
-    customerEmail: string;
-    customerName: string;
-    organizerId: string;
-    organizerUserId: string;
-    organizerEmail: string;
-    eventTitle: string;
-    amountKobo: bigint;
-    reason: string;
-  }) {
-    const formatted = formatKoboToNaira(params.amountKobo);
-    await this.dispatch({
-      userId: params.customerUserId,
-      type: NotificationType.REFUND_REQUESTED,
-      title: `Refund request received (${params.bookingReference})`,
-      message: `Your refund request of ${formatted} for ${params.eventTitle} is under review.`,
-      linkUrl: `/bookings/${params.bookingId}`,
-      metadata: { refundId: params.refundId, bookingId: params.bookingId },
-      idempotencyKey: `notif:refund_req:cust:${params.refundId}`,
-      email: {
-        to: params.customerEmail,
-        subject: `Refund Request Received — ${params.bookingReference}`,
-        body: `Hello ${params.customerName},\n\nWe received your refund request of ${formatted} for "${params.eventTitle}" (${params.bookingReference}).\nReason: ${params.reason}\n\nOur team will review it shortly.`,
-      },
-    });
-
-    await this.dispatch({
-      userId: params.organizerUserId,
-      organizerId: params.organizerId,
-      type: NotificationType.ORGANIZER_REFUND_ALERT,
-      title: `Refund requested for ${params.eventTitle}`,
-      message: `A refund of ${formatted} was requested on booking ${params.bookingReference}.`,
-      linkUrl: `/organizer/financials`,
-      metadata: { refundId: params.refundId, bookingId: params.bookingId },
-      idempotencyKey: `notif:refund_req:org:${params.refundId}`,
-      email: {
-        to: params.organizerEmail,
-        subject: `Refund Alert — ${params.bookingReference}`,
-        body: `A refund of ${formatted} has been requested for "${params.eventTitle}" (${params.bookingReference}). Reason: ${params.reason}`,
-      },
-    });
-  }
-
-  static async notifyRefundDecision(params: {
-    refundId: string;
-    bookingId: string;
-    bookingReference: string;
-    customerUserId: string;
-    customerEmail: string;
-    customerName: string;
-    eventTitle: string;
-    amountKobo: bigint;
-    decision: "APPROVED" | "REJECTED";
-    reviewNote?: string | null;
-  }) {
-    const formatted = formatKoboToNaira(params.amountKobo);
-    const type =
-      params.decision === "APPROVED"
-        ? NotificationType.REFUND_APPROVED
-        : NotificationType.REFUND_REJECTED;
-    const label = params.decision === "APPROVED" ? "approved" : "rejected";
-
-    await this.dispatch({
-      userId: params.customerUserId,
-      type,
-      title: `Refund ${label} (${params.bookingReference})`,
-      message:
-        params.decision === "APPROVED"
-          ? `Your refund of ${formatted} for ${params.eventTitle} was approved and is being processed.`
-          : `Your refund request of ${formatted} for ${params.eventTitle} was rejected.${params.reviewNote ? ` Note: ${params.reviewNote}` : ""}`,
-      linkUrl: `/bookings/${params.bookingId}`,
-      metadata: { refundId: params.refundId, decision: params.decision },
-      idempotencyKey: `notif:refund_${label}:cust:${params.refundId}`,
-      email: {
-        to: params.customerEmail,
-        subject: `Refund ${params.decision === "APPROVED" ? "Approved" : "Rejected"} — ${params.bookingReference}`,
-        body: [
-          `Hello ${params.customerName},`,
-          "",
-          `Your refund request of ${formatted} for "${params.eventTitle}" (${params.bookingReference}) has been ${label}.`,
-          params.reviewNote ? `Review Note: ${params.reviewNote}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      },
-    });
-  }
-
-  static async notifyRefundCompleted(params: {
-    refundId: string;
-    bookingId: string;
-    bookingReference: string;
-    customerUserId: string;
-    customerEmail: string;
-    customerName: string;
-    organizerId: string;
-    organizerUserId: string;
-    organizerEmail: string;
-    eventTitle: string;
-    amountKobo: bigint;
-    providerRefundReference: string;
-  }) {
-    const formatted = formatKoboToNaira(params.amountKobo);
-    await this.dispatch({
-      userId: params.customerUserId,
-      type: NotificationType.REFUND_COMPLETED,
-      title: `Refund completed (${params.bookingReference})`,
-      message: `Your refund of ${formatted} for ${params.eventTitle} has been completed (Ref: ${params.providerRefundReference}).`,
-      linkUrl: `/bookings/${params.bookingId}`,
-      metadata: {
-        refundId: params.refundId,
-        providerRefundReference: params.providerRefundReference,
-      },
-      idempotencyKey: `notif:refund_done:cust:${params.refundId}`,
-      email: {
-        to: params.customerEmail,
-        subject: `Refund Completed — ${params.bookingReference}`,
-        body: `Hello ${params.customerName},\n\nYour refund of ${formatted} for "${params.eventTitle}" (${params.bookingReference}) has been processed.\nRefund Reference: ${params.providerRefundReference}`,
-      },
-    });
-
-    await this.dispatch({
-      userId: params.organizerUserId,
-      organizerId: params.organizerId,
-      type: NotificationType.ORGANIZER_REFUND_ALERT,
-      title: `Refund completed: ${params.eventTitle}`,
-      message: `A refund of ${formatted} on booking ${params.bookingReference} was completed (Ref: ${params.providerRefundReference}).`,
-      linkUrl: `/organizer/financials`,
-      metadata: {
-        refundId: params.refundId,
-        providerRefundReference: params.providerRefundReference,
-      },
-      idempotencyKey: `notif:refund_done:org:${params.refundId}`,
-      email: {
-        to: params.organizerEmail,
-        subject: `Refund Completed — ${params.bookingReference}`,
-        body: `A refund of ${formatted} for "${params.eventTitle}" (${params.bookingReference}) has been completed.\nRefund Reference: ${params.providerRefundReference}`,
-      },
     });
   }
 

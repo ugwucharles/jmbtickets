@@ -276,7 +276,8 @@ model TicketType {
 model Booking {
   id                   String             @id @default(cuid())
   bookingReference     String             @unique
-  userId               String
+  guestAccessToken     String?            @unique
+  userId               String?
   eventId              String
   customerName         String?
   customerEmail        String?
@@ -305,7 +306,7 @@ model Booking {
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
 
-  user                 User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user                 User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
   event                Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
   items                BookingItem[]
   tickets              IndividualTicket[]

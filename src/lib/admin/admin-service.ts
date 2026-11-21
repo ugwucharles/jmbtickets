@@ -570,15 +570,22 @@ export class AdminService {
   }
 
   /**
-   * Executes VERIFY, UNVERIFY, SUSPEND, or REACTIVATE on an organizer profile.
+   * Executes SUSPEND on an organizer profile.
+   * Separate VERIFY, UNVERIFY, and REACTIVATE actions are disabled per client requirements.
    * Never deletes bookings or ticket records when suspending. Always records AuditLog.
    */
   static async performOrganizerAction(params: {
     organizerId: string;
     actorUserId: string;
-    action: "VERIFY" | "UNVERIFY" | "SUSPEND" | "REACTIVATE";
+    action: "SUSPEND";
     reason?: string;
   }) {
+    if (params.action !== "SUSPEND") {
+      throw new BadRequestError(
+        "Only organizer suspension is supported as an account-control action."
+      );
+    }
+
     const existing = await prisma.organizerProfile.findUnique({
       where: { id: params.organizerId },
       select: {
@@ -594,31 +601,12 @@ export class AdminService {
       throw new NotFoundError("Organizer profile not found.");
     }
 
-    const updateData: Prisma.OrganizerProfileUpdateInput = {};
-    let auditAction = "";
-
-    switch (params.action) {
-      case "VERIFY":
-        updateData.isVerified = true;
-        auditAction = "ORGANIZER_VERIFIED";
-        break;
-      case "UNVERIFY":
-        updateData.isVerified = false;
-        auditAction = "ORGANIZER_UNVERIFIED";
-        break;
-      case "SUSPEND":
-        updateData.isSuspended = true;
-        updateData.suspendedAt = new Date();
-        updateData.suspendedReason = params.reason?.trim() || "Suspended by Super Admin";
-        auditAction = "ORGANIZER_SUSPENDED";
-        break;
-      case "REACTIVATE":
-        updateData.isSuspended = false;
-        updateData.suspendedAt = null;
-        updateData.suspendedReason = null;
-        auditAction = "ORGANIZER_REACTIVATED";
-        break;
-    }
+    const updateData: Prisma.OrganizerProfileUpdateInput = {
+      isSuspended: true,
+      suspendedAt: new Date(),
+      suspendedReason: params.reason?.trim() || "Suspended by Super Admin",
+    };
+    const auditAction = "ORGANIZER_SUSPENDED";
 
     const updated = await prisma.$transaction(async (tx) => {
       const record = await tx.organizerProfile.update({

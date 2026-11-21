@@ -7,7 +7,6 @@ import {
   PaymentProvider,
   PaymentStatus,
   Prisma,
-  TicketStatus,
   UserRole,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -21,7 +20,6 @@ import {
 import {
   commitReservedInventory,
   releaseReservedInventory,
-  restoreRefundedInventory,
 } from "@/lib/inventory/inventory-manager";
 import { BookingService } from "@/lib/bookings/booking-service";
 import {
@@ -47,9 +45,14 @@ export interface PaymentVerificationOptions extends TicketIssuanceOptions {
     role: UserRole;
     organizerProfile?: { id: string } | null;
   };
+  guestAccessToken?: string;
+  /**
+   * When true (all public API callers), rejects requests lacking valid actor
+   * or matching guestAccessToken so a payment reference alone never grants access.
+   */
+  requireOwnership?: boolean;
   providerOverride?: SupportedGatewayProvider;
   providerTransactionId?: string;
-  checkRefundStatus?: boolean;
   now?: Date;
 }
 
@@ -131,8 +134,8 @@ export class PaymentService {
    * - Enforces ownership, expiry, authoritative server-side totals, and idempotency on repeated refreshes.
    */
   static async initializePayment(
-    userId: string,
-    input: InitializePaymentInput,
+    userId: string | null,
+    input: InitializePaymentInput & { guestAccessToken?: string },
     appBaseUrl: string,
     now: Date = new Date()
   ) {
@@ -161,10 +164,20 @@ export class PaymentService {
       throw new NotFoundError("Booking not found.");
     }
 
-    if (booking.userId !== userId) {
-      throw new ForbiddenError(
-        "Access denied: You can only pay for your own bookings."
-      );
+    if (booking.userId) {
+      if (booking.userId !== userId) {
+        throw new ForbiddenError(
+          "Access denied: You can only pay for your own bookings."
+        );
+      }
+    } else {
+      // Guest booking: Must verify guest access token
+      const token = input.guestAccessToken;
+      if (!token || token !== booking.guestAccessToken) {
+        throw new ForbiddenError(
+          "Access denied: Valid guest access token is required to pay for this booking."
+        );
+      }
     }
 
     if (booking.status === BookingStatus.CONFIRMED) {
@@ -240,12 +253,19 @@ export class PaymentService {
     const providerReference = `${booking.bookingReference}-${input.provider.slice(0, 3)}-${referenceSuffix}`;
     const idempotencyKey = `init:${booking.id}:${input.provider}:${referenceSuffix}`;
 
-    const customerEmail = booking.customerEmail || booking.user.email;
+    const customerEmail =
+      booking.customerEmail || booking.user?.email || "";
     const customerName =
       booking.customerName ||
-      `${booking.user.firstName} ${booking.user.lastName}`.trim();
+      (booking.user
+        ? `${booking.user.firstName} ${booking.user.lastName}`.trim()
+        : "Valued Customer");
 
-    const callbackUrl = `${appBaseUrl.replace(/\/+$/, "")}/bookings/${booking.id}?verify=1&provider=${input.provider}&reference=${encodeURIComponent(providerReference)}`;
+    const isGuest = !booking.userId;
+    const callbackUrl =
+      isGuest && booking.guestAccessToken
+        ? `${appBaseUrl.replace(/\/+$/, "")}/bookings/guest?token=${booking.guestAccessToken}&verify=1&provider=${input.provider}&reference=${encodeURIComponent(providerReference)}`
+        : `${appBaseUrl.replace(/\/+$/, "")}/bookings/${booking.id}?verify=1&provider=${input.provider}&reference=${encodeURIComponent(providerReference)}`;
 
     const paymentRecord = await prisma.payment.create({
       data: {
@@ -345,9 +365,13 @@ export class PaymentService {
    */
   static async confirmFreeBooking(
     bookingId: string,
-    userId: string,
+    actorOrUserId: string | { userId?: string | null; guestAccessToken?: string },
     options?: TicketIssuanceOptions
   ) {
+    const actor =
+      typeof actorOrUserId === "string"
+        ? { userId: actorOrUserId }
+        : actorOrUserId;
     const now = new Date();
     const booking = await prisma.booking.findUnique({
       where: { id: bookingId },
@@ -357,8 +381,17 @@ export class PaymentService {
     if (!booking) {
       throw new NotFoundError("Booking not found.");
     }
-    if (booking.userId !== userId) {
-      throw new ForbiddenError("You do not own this booking.");
+    if (booking.userId) {
+      if (booking.userId !== actor.userId) {
+        throw new ForbiddenError("You do not own this booking.");
+      }
+    } else {
+      if (
+        !actor.guestAccessToken ||
+        actor.guestAccessToken !== booking.guestAccessToken
+      ) {
+        throw new ForbiddenError("Valid guest access token required to confirm this booking.");
+      }
     }
     if (toMinorUnits(booking.totalAmount.toString()) !== 0) {
       throw new BadRequestError(
@@ -429,6 +462,12 @@ export class PaymentService {
       },
     });
 
+    if (options?.requireOwnership && !options.actor && !options.guestAccessToken) {
+      throw new UnauthorizedError(
+        "Authentication or a valid guest access token is required to verify payment."
+      );
+    }
+
     if (!payment) {
       throw new NotFoundError(
         `No payment record found for reference "${reference}".`
@@ -439,9 +478,26 @@ export class PaymentService {
       const isAdmin =
         options.actor.role === UserRole.ADMIN ||
         options.actor.role === UserRole.SUPER_ADMIN;
-      if (!isAdmin && payment.booking.userId !== options.actor.id) {
+      const matchesUser =
+        Boolean(payment.booking.userId) &&
+        payment.booking.userId === options.actor.id;
+      const matchesGuestToken =
+        Boolean(options.guestAccessToken) &&
+        Boolean(payment.booking.guestAccessToken) &&
+        payment.booking.guestAccessToken === options.guestAccessToken;
+
+      if (!isAdmin && !matchesUser && !matchesGuestToken) {
         throw new ForbiddenError(
           "Access denied: You do not have permission to verify this payment."
+        );
+      }
+    } else if (options?.guestAccessToken) {
+      if (
+        !payment.booking.guestAccessToken ||
+        payment.booking.guestAccessToken !== options.guestAccessToken
+      ) {
+        throw new ForbiddenError(
+          "Access denied: Invalid guest access token for this payment."
         );
       }
     }
@@ -457,9 +513,7 @@ export class PaymentService {
     }
 
     // Idempotent fast-path if already completed and all tickets issued
-    // (Bypassed when explicitly checking for an incoming refund/reversal event)
     if (
-      !options?.checkRefundStatus &&
       payment.status === PaymentStatus.COMPLETED &&
       payment.booking.status === BookingStatus.CONFIRMED &&
       payment.booking.ticketsIssued
@@ -626,17 +680,19 @@ export class PaymentService {
         }
       }, { maxWait: 10000, timeout: 15000 });
 
-      await NotificationService.notifyPaymentFailed({
-        paymentId: payment.id,
-        bookingId: payment.bookingId,
-        bookingReference: payment.booking.bookingReference,
-        customerUserId: payment.booking.userId,
-        customerEmail: payment.booking.customerEmail || "",
-        customerName: payment.booking.customerName || "Customer",
-        eventTitle: "your event booking",
-        amountKobo: BigInt(toMinorUnits(payment.amount.toString())),
-        reason: verifyRes.failureReason || `Payment ${verifyRes.status}`,
-      }).catch(() => undefined);
+      if (payment.booking.userId) {
+        await NotificationService.notifyPaymentFailed({
+          paymentId: payment.id,
+          bookingId: payment.bookingId,
+          bookingReference: payment.booking.bookingReference,
+          customerUserId: payment.booking.userId,
+          customerEmail: payment.booking.customerEmail || "",
+          customerName: payment.booking.customerName || "Customer",
+          eventTitle: "your event booking",
+          amountKobo: BigInt(toMinorUnits(payment.amount.toString())),
+          reason: verifyRes.failureReason || `Payment ${verifyRes.status}`,
+        }).catch(() => undefined);
+      }
 
       return {
         outcome: "FAILED" as const,
@@ -651,22 +707,12 @@ export class PaymentService {
     }
 
     if (verifyRes.status === "refunded") {
-      const refunded = await this.confirmVerifiedRefund({
-        bookingId: payment.bookingId,
-        paymentReference: payment.providerReference || reference,
-        providerRefundReference: verifyRes.providerTransactionId,
-        actorUserId: options?.actor?.id,
-        reason: "Verified refunded status from payment provider",
-      });
-      return {
-        outcome: "REFUNDED" as const,
-        paymentId: payment.id,
-        bookingId: payment.bookingId,
-        bookingReference: payment.booking.bookingReference,
-        paymentStatus: PaymentStatus.REFUNDED,
-        bookingStatus: refunded.bookingStatus,
-        ticketsIssued: false,
-      };
+      // JMBTickets policy: NO REFUNDS. Never transition bookings/payments to REFUNDED
+      // or restore ticket inventory via active verification or webhook flows.
+      throw new BadRequestError(
+        "JMBTickets does not support automated refund processing.",
+        "REFUNDS_NOT_SUPPORTED"
+      );
     }
 
     // 5. Status === "success": Strictly verify exact minor-unit amount
@@ -951,7 +997,7 @@ export class PaymentService {
               paymentId: payment.id,
               organizerId: eventRecord.organizerId,
               description: `Verified Paystack payment ${verifyRes.reference} for ${freshBooking.bookingReference}`,
-              createdById: freshBooking.userId,
+              createdById: freshBooking.userId ?? undefined,
               entries: journalEntries,
             },
             tx
@@ -968,7 +1014,7 @@ export class PaymentService {
               platformCommissionKobo,
               paystackFeeKobo,
               excessStatus: "unknown_status",
-              createdById: freshBooking.userId,
+              createdById: freshBooking.userId ?? undefined,
             },
             tx
           );
@@ -1046,13 +1092,15 @@ export class PaymentService {
         ticketCount: issuance.tickets.length || txOutcome.expectedTicketCount,
       }).catch(() => undefined);
 
-      await NotificationService.notifyTicketsIssued({
-        bookingId: payment.bookingId,
-        bookingReference: txOutcome.bookingReference,
-        customerUserId: txOutcome.customerUserId,
-        eventTitle: txOutcome.eventRecord.title,
-        ticketCount: issuance.tickets.length,
-      }).catch(() => undefined);
+      if (txOutcome.customerUserId) {
+        await NotificationService.notifyTicketsIssued({
+          bookingId: payment.bookingId,
+          bookingReference: txOutcome.bookingReference,
+          customerUserId: txOutcome.customerUserId,
+          eventTitle: txOutcome.eventRecord.title,
+          ticketCount: issuance.tickets.length,
+        }).catch(() => undefined);
+      }
     }
 
     return {
@@ -1180,12 +1228,12 @@ export class PaymentService {
       };
     }
 
-    // Never allow pending/unknown events to confirm bookings
+    // Never allow pending, unknown, or refund webhook events to mutate bookings/inventory
     if (
       !parsed.reference ||
+      parsed.eventType.startsWith("refund.") ||
       (parsed.webhookStatus !== "success" &&
-        parsed.webhookStatus !== "failed" &&
-        parsed.webhookStatus !== "refunded")
+        parsed.webhookStatus !== "failed")
     ) {
       await prisma.webhookEvent.update({
         where: { id: webhookRecord.id },
@@ -1209,7 +1257,6 @@ export class PaymentService {
         ...options,
         providerOverride: provider,
         providerTransactionId: parsed.providerTransactionId,
-        checkRefundStatus: parsed.webhookStatus === "refunded",
       });
 
       await prisma.webhookEvent.update({
@@ -1243,273 +1290,38 @@ export class PaymentService {
   }
 
   /**
-   * Initiates or verifies a refund directly with the payment gateway API (Paystack / Flutterwave).
-   * - Never marks Booking/Payment REFUNDED or restores inventory until the provider verifies
-   *   that the refund status is `processed` / `completed`.
+   * RETIRED: JMBTickets does not offer refunds.
+   * Active refund initiation and verification are permanently disabled.
    */
-  static async initiateAndVerifyRefund(input: {
+  static async initiateAndVerifyRefund(_input: {
     bookingId: string;
     paymentReference: string;
     providerRefundReference?: string;
     actorUserId: string;
     reason?: string;
-  }) {
-    const payment = await prisma.payment.findFirst({
-      where: {
-        bookingId: input.bookingId,
-        OR: [
-          { providerReference: input.paymentReference },
-          { providerTransactionId: input.paymentReference },
-        ],
-      },
-      include: {
-        booking: true,
-      },
-    });
-
-    if (!payment) {
-      throw new NotFoundError("Matching payment record not found for refund.");
-    }
-
-    if (
-      payment.status === PaymentStatus.REFUNDED &&
-      payment.booking.status === BookingStatus.REFUNDED
-    ) {
-      return {
-        bookingId: payment.bookingId,
-        bookingStatus: BookingStatus.REFUNDED,
-        paymentStatus: PaymentStatus.REFUNDED,
-        alreadyRefunded: true,
-      };
-    }
-
-    if (payment.status !== PaymentStatus.COMPLETED) {
-      throw new ConflictError(
-        `Cannot refund payment in ${payment.status} status. Only COMPLETED payments can be refunded.`,
-        "PAYMENT_NOT_COMPLETED"
-      );
-    }
-
-    const expectedMinor = toMinorUnits(payment.amount.toString());
-    const adapter = getPaymentGatewayAdapter(
-      payment.provider as SupportedGatewayProvider
+  }): Promise<never> {
+    void _input;
+    throw new BadRequestError(
+      "JMBTickets does not offer refunds. All ticket sales are final.",
+      "REFUNDS_NOT_SUPPORTED"
     );
-
-    const refundRes = input.providerRefundReference
-      ? await adapter.verifyRefund(input.providerRefundReference)
-      : await adapter.initiateRefund({
-          reference: payment.providerReference || input.paymentReference,
-          providerTransactionId: payment.providerTransactionId,
-          amountMinorUnits: expectedMinor,
-          currency: payment.currency,
-          reason: input.reason,
-        });
-
-    if (
-      refundRes.currency.toUpperCase() !== payment.currency.toUpperCase() ||
-      (refundRes.amountMinorUnits > 0 &&
-        refundRes.amountMinorUnits !== expectedMinor)
-    ) {
-      throw new BadRequestError(
-        `Provider refund amount/currency mismatch: expected ${expectedMinor} ${payment.currency}, got ${refundRes.amountMinorUnits} ${refundRes.currency}.`,
-        "REFUND_VERIFICATION_MISMATCH"
-      );
-    }
-
-    if (refundRes.status === "failed") {
-      await prisma.auditLog.create({
-        data: {
-          userId: input.actorUserId,
-          action: "REFUND_FAILED",
-          entityType: "Booking",
-          entityId: payment.bookingId,
-          metadata: {
-            paymentId: payment.id,
-            refundReference: refundRes.refundReference,
-            reason: refundRes.failureReason || input.reason || null,
-          },
-        },
-      });
-      throw new BadRequestError(
-        `Provider refund failed: ${refundRes.failureReason || "Unknown provider error"}`,
-        "PROVIDER_REFUND_FAILED"
-      );
-    }
-
-    if (refundRes.status === "pending") {
-      await prisma.$transaction(async (tx) => {
-        await tx.payment.update({
-          where: { id: payment.id },
-          data: {
-            metadata: {
-              ...((payment.metadata as Record<string, unknown>) || {}),
-              pendingRefundReference: refundRes.refundReference,
-              refundInitiatedAt: new Date().toISOString(),
-            },
-          },
-        });
-        await tx.auditLog.create({
-          data: {
-            userId: input.actorUserId,
-            action: "REFUND_PENDING_VERIFICATION",
-            entityType: "Booking",
-            entityId: payment.bookingId,
-            metadata: {
-              paymentId: payment.id,
-              refundReference: refundRes.refundReference,
-              reason: input.reason || null,
-            },
-          },
-        });
-      });
-
-      return {
-        bookingId: payment.bookingId,
-        bookingStatus: payment.booking.status,
-        paymentStatus: payment.status,
-        refundStatus: "PENDING_PROVIDER_VERIFICATION" as const,
-        refundReference: refundRes.refundReference,
-        inventoryRestored: false,
-      };
-    }
-
-    // Provider confirmed refund is "processed" -> apply DB refund and restore inventory atomically
-    return this.confirmVerifiedRefund({
-      bookingId: payment.bookingId,
-      paymentReference: payment.providerReference || input.paymentReference,
-      providerRefundReference: refundRes.refundReference,
-      actorUserId: input.actorUserId,
-      reason: input.reason || "Provider refund verified as processed",
-    });
   }
 
   /**
-   * Processes a verified refund completion:
-   * - Updates Payment -> REFUNDED, Booking -> REFUNDED, and IndividualTickets -> REFUNDED.
-   * - Restores ticket inventory to `availableCapacity` if booking was CONFIRMED.
+   * RETIRED: JMBTickets does not offer refunds.
+   * Active refund completion and refund-based inventory restoration are permanently disabled.
    */
-  static async confirmVerifiedRefund(input: {
+  static async confirmVerifiedRefund(_input: {
     bookingId: string;
     paymentReference: string;
     providerRefundReference: string;
     actorUserId?: string;
     reason?: string;
-  }) {
-    const now = new Date();
-
-    return prisma.$transaction(async (tx) => {
-      const booking = await tx.booking.findUnique({
-        where: { id: input.bookingId },
-        include: {
-          items: true,
-          payments: true,
-        },
-      });
-
-      if (!booking) {
-        throw new NotFoundError("Booking not found for refund.");
-      }
-
-      const payment = booking.payments.find(
-        (p) =>
-          p.providerReference === input.paymentReference ||
-          p.providerTransactionId === input.paymentReference
-      );
-
-      if (!payment) {
-        throw new NotFoundError("Matching payment record not found for refund.");
-      }
-
-      if (payment.status === PaymentStatus.REFUNDED && booking.status === BookingStatus.REFUNDED) {
-        return {
-          bookingId: booking.id,
-          bookingStatus: BookingStatus.REFUNDED,
-          paymentStatus: PaymentStatus.REFUNDED,
-          alreadyRefunded: true,
-        };
-      }
-
-      if (payment.status !== PaymentStatus.COMPLETED) {
-        throw new ConflictError(
-          `Cannot refund payment in ${payment.status} status. Only COMPLETED payments can be refunded.`,
-          "PAYMENT_NOT_COMPLETED"
-        );
-      }
-
-      const paymentUpdated = await tx.payment.updateMany({
-        where: {
-          id: payment.id,
-          status: PaymentStatus.COMPLETED,
-        },
-        data: {
-          status: PaymentStatus.REFUNDED,
-          refundedAt: now,
-          failureReason: input.reason || "Refund verified and completed",
-        },
-      });
-
-      if (paymentUpdated.count !== 1) {
-        throw new ConflictError("Payment refund state changed concurrently.");
-      }
-
-      const wasConfirmed = booking.status === BookingStatus.CONFIRMED;
-
-      const bookingUpdated = await tx.booking.updateMany({
-        where: {
-          id: booking.id,
-          status: { in: [BookingStatus.CONFIRMED, BookingStatus.EXPIRED] },
-        },
-        data: {
-          status: BookingStatus.REFUNDED,
-          refundedAt: now,
-          requiresManualReview: false,
-        },
-      });
-
-      if (bookingUpdated.count !== 1) {
-        throw new ConflictError(
-          `Cannot refund booking in ${booking.status} status.`
-        );
-      }
-
-      // Invalidate all tickets belonging to this booking
-      await tx.individualTicket.updateMany({
-        where: { bookingId: booking.id },
-        data: { status: TicketStatus.REFUNDED },
-      });
-
-      // Restore inventory only if booking was CONFIRMED (EXPIRED bookings already released capacity)
-      if (wasConfirmed && booking.items.length > 0) {
-        await restoreRefundedInventory(
-          tx,
-          booking.items.map((item) => ({
-            ticketTypeId: item.ticketTypeId,
-            quantity: item.quantity,
-          }))
-        );
-      }
-
-      await tx.auditLog.create({
-        data: {
-          userId: input.actorUserId || booking.userId,
-          action: "BOOKING_REFUNDED",
-          entityType: "Booking",
-          entityId: booking.id,
-          metadata: {
-            paymentId: payment.id,
-            providerRefundReference: input.providerRefundReference,
-            reason: input.reason || null,
-            inventoryRestored: wasConfirmed,
-          },
-        },
-      });
-
-      return {
-        bookingId: booking.id,
-        bookingStatus: BookingStatus.REFUNDED,
-        paymentStatus: PaymentStatus.REFUNDED,
-        inventoryRestored: wasConfirmed,
-      };
-    }, { maxWait: 10000, timeout: 15000 });
+  }): Promise<never> {
+    void _input;
+    throw new BadRequestError(
+      "JMBTickets does not offer refunds. All ticket sales are final.",
+      "REFUNDS_NOT_SUPPORTED"
+    );
   }
 }

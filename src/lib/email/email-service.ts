@@ -28,6 +28,7 @@ export interface IssuedTicketEmailItem {
 export interface TicketConfirmationEmailPayload {
   bookingId: string;
   bookingReference: string;
+  guestAccessToken?: string | null;
   customerName: string;
   customerEmail: string;
   eventTitle: string;
@@ -52,7 +53,9 @@ function buildTicketEmailContent(payload: TicketConfirmationEmailPayload): {
   htmlBody: string;
 } {
   const appUrl = getTrustedAppBaseUrl();
-  const bookingUrl = `${appUrl}/bookings/${payload.bookingId}`;
+  const bookingUrl = payload.guestAccessToken
+    ? `${appUrl}/bookings/guest?token=${payload.guestAccessToken}`
+    : `${appUrl}/bookings/${payload.bookingId}`;
   const formattedDate = new Date(payload.eventStartsAt).toUTCString();
 
   const ticketLines = payload.tickets

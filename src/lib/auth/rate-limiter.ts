@@ -285,6 +285,7 @@ export type AuthRateLimitType =
   | "reset-password"
   | "verify-email"
   | "booking-create"
+  | "booking-lookup"
   | "retry-email-booking"
   | "retry-email-user"
   | "payment-init"
@@ -305,6 +306,7 @@ export const AUTH_RATE_LIMIT_RULES: Record<
   "reset-password": { maxRequests: 5, windowSeconds: 900 }, // 5 attempts per 15 minutes
   "verify-email": { maxRequests: 15, windowSeconds: 900 }, // 15 verification probes per 15 minutes per IP
   "booking-create": { maxRequests: 15, windowSeconds: 300 }, // 15 bookings per 5 minutes
+  "booking-lookup": { maxRequests: 10, windowSeconds: 600 }, // 10 lookup requests per 10 minutes
   "retry-email-booking": { maxRequests: 3, windowSeconds: 900 }, // 3 retries per 15 minutes per user+booking
   "retry-email-user": { maxRequests: 10, windowSeconds: 900 }, // 10 retries per 15 minutes per user across all bookings
   "payment-init": { maxRequests: 10, windowSeconds: 300 }, // 10 payment initializations per 5 minutes

@@ -341,6 +341,7 @@ export class EventService {
             id: true,
             organizationName: true,
             slug: true,
+            isVerified: true,
             isSuspended: true,
             suspendedReason: true,
           },
@@ -437,21 +438,30 @@ export class EventService {
     }
   }
 
-  private static async assertOrganizerNotSuspended(
+  static async assertOrganizerVerifiedAndNotSuspended(
     organizerId: string,
     isSuperAdmin = false
   ) {
     if (isSuperAdmin) return;
     const organizer = await prisma.organizerProfile.findUnique({
       where: { id: organizerId },
-      select: { isSuspended: true, suspendedReason: true },
+      select: { isVerified: true, isSuspended: true, suspendedReason: true },
     });
-    if (organizer?.isSuspended) {
+    if (!organizer) {
+      throw new NotFoundError("Organizer profile not found.");
+    }
+    if (organizer.isSuspended) {
       throw new ForbiddenError(
         organizer.suspendedReason
           ? `Organizer account is suspended: ${organizer.suspendedReason}`
           : "Your organizer account is suspended and cannot perform organizer operations.",
         "ORGANIZER_SUSPENDED"
+      );
+    }
+    if (!organizer.isVerified) {
+      throw new ForbiddenError(
+        "Your organizer account must be verified before you can create, publish, or manage events.",
+        "ORGANIZER_NOT_VERIFIED"
       );
     }
   }
@@ -529,7 +539,7 @@ export class EventService {
     input: Omit<CreateEventInput, "feePayer"> & { feePayer?: FeePayer },
     isAdmin = false
   ) {
-    await this.assertOrganizerNotSuspended(organizerId, isAdmin);
+    await this.assertOrganizerVerifiedAndNotSuspended(organizerId, isAdmin);
     const startsAtDate = new Date(input.startsAt);
     const endsAtDate = new Date(input.endsAt);
 
@@ -665,15 +675,7 @@ export class EventService {
     actorUserId?: string
   ) {
     const existing = await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
-    if (!isSuperAdmin && (existing as { organizer?: { isSuspended?: boolean; suspendedReason?: string | null } }).organizer?.isSuspended) {
-      const reason = (existing as { organizer?: { suspendedReason?: string | null } }).organizer?.suspendedReason;
-      throw new ForbiddenError(
-        reason
-          ? `Organizer account is suspended: ${reason}`
-          : "Your organizer account is suspended and cannot perform organizer operations.",
-        "ORGANIZER_SUSPENDED"
-      );
-    }
+    await this.assertOrganizerVerifiedAndNotSuspended(existing.organizerId, isSuperAdmin);
     this.assertEventNotAdminSuspended(existing.status, isSuperAdmin, input.status);
 
     if (
@@ -822,15 +824,7 @@ export class EventService {
     actorUserId?: string
   ) {
     const event = await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
-    if (!isSuperAdmin && (event as { organizer?: { isSuspended?: boolean; suspendedReason?: string | null } }).organizer?.isSuspended) {
-      const reason = (event as { organizer?: { suspendedReason?: string | null } }).organizer?.suspendedReason;
-      throw new ForbiddenError(
-        reason
-          ? `Organizer account is suspended: ${reason}`
-          : "Your organizer account is suspended and cannot perform organizer operations.",
-        "ORGANIZER_SUSPENDED"
-      );
-    }
+    await this.assertOrganizerVerifiedAndNotSuspended(event.organizerId, isSuperAdmin);
     this.assertEventNotAdminSuspended(event.status, isSuperAdmin, status);
 
     // If publishing, ensure at least one active ticket type exists and all active tiers are valid
@@ -918,15 +912,7 @@ export class EventService {
   ) {
     // Enforce event ownership
     const event = await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
-    if (!isSuperAdmin && (event as { organizer?: { isSuspended?: boolean; suspendedReason?: string | null } }).organizer?.isSuspended) {
-      const reason = (event as { organizer?: { suspendedReason?: string | null } }).organizer?.suspendedReason;
-      throw new ForbiddenError(
-        reason
-          ? `Organizer account is suspended: ${reason}`
-          : "Your organizer account is suspended and cannot perform organizer operations.",
-        "ORGANIZER_SUSPENDED"
-      );
-    }
+    await this.assertOrganizerVerifiedAndNotSuspended(event.organizerId, isSuperAdmin);
     this.assertEventNotAdminSuspended(event.status, isSuperAdmin);
     const eventEndsAt = event.endsAt ? new Date(event.endsAt) : undefined;
 
@@ -1068,15 +1054,7 @@ export class EventService {
     isSuperAdmin = false
   ) {
     const event = await this.getOrganizerEventById(organizerId, eventId, isSuperAdmin);
-    if (!isSuperAdmin && (event as { organizer?: { isSuspended?: boolean; suspendedReason?: string | null } }).organizer?.isSuspended) {
-      const reason = (event as { organizer?: { suspendedReason?: string | null } }).organizer?.suspendedReason;
-      throw new ForbiddenError(
-        reason
-          ? `Organizer account is suspended: ${reason}`
-          : "Your organizer account is suspended and cannot perform organizer operations.",
-        "ORGANIZER_SUSPENDED"
-      );
-    }
+    await this.assertOrganizerVerifiedAndNotSuspended(event.organizerId, isSuperAdmin);
     this.assertEventNotAdminSuspended(event.status, isSuperAdmin);
 
     const ticketType = await prisma.ticketType.findFirst({

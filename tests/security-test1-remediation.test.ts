@@ -124,6 +124,7 @@ async function runSecurityTest1RemediationSuite() {
         organizationName: `Sec1 Org A ${runId}`,
         slug: `sec1-org-a-${runId}`,
         contactEmail: orgA.user.email,
+        isVerified: true,
       },
     });
     const profileB = await prisma.organizerProfile.create({
@@ -132,6 +133,7 @@ async function runSecurityTest1RemediationSuite() {
         organizationName: `Sec1 Org B ${runId}`,
         slug: `sec1-org-b-${runId}`,
         contactEmail: orgB.user.email,
+        isVerified: true,
       },
     });
 

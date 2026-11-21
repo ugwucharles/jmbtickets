@@ -67,7 +67,6 @@ export default function PublicEventDetailPage({
   const slug = resolvedParams.slug;
 
   const [event, setEvent] = useState<PublicEventDetail | null>(null);
-  const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
@@ -99,7 +98,6 @@ export default function PublicEventDetailPage({
 
         if (meJson?.success && meJson.data?.user) {
           const u = meJson.data.user as AuthenticatedUser;
-          setUser(u);
           setCustomerName(`${u.firstName} ${u.lastName}`.trim());
           setCustomerEmail(u.email);
           setCustomerPhone(u.phone || "");
@@ -174,13 +172,21 @@ export default function PublicEventDetailPage({
     if (!event) return;
     setBookingError(null);
 
-    if (!user) {
-      router.push(`/login?redirect=${encodeURIComponent(`/events/${event.slug}`)}`);
+    if (selectedItems.length === 0) {
+      setBookingError("Please select at least one ticket.");
       return;
     }
 
-    if (selectedItems.length === 0) {
-      setBookingError("Please select at least one ticket.");
+    if (!customerName.trim() || customerName.trim().length < 2) {
+      setBookingError("Please enter your full name.");
+      return;
+    }
+    if (!customerEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
+      setBookingError("Please enter a valid email address for ticket delivery.");
+      return;
+    }
+    if (!customerPhone.trim() || customerPhone.trim().length < 7) {
+      setBookingError("Please enter a valid Nigerian phone number.");
       return;
     }
 
@@ -191,9 +197,9 @@ export default function PublicEventDetailPage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           eventId: event.id,
-          customerName: customerName.trim() || undefined,
-          customerEmail: customerEmail.trim() || undefined,
-          customerPhone: customerPhone.trim() || undefined,
+          customerName: customerName.trim(),
+          customerEmail: customerEmail.trim(),
+          customerPhone: customerPhone.trim(),
           notes: notes.trim() || undefined,
           items: selectedItems.map((item) => ({
             ticketTypeId: item.tier.id,
@@ -207,7 +213,11 @@ export default function PublicEventDetailPage({
         throw new Error(json.error?.message || "Unable to reserve tickets.");
       }
 
-      router.push(`/bookings/${json.data.id}`);
+      if (json.data?.guestAccessToken) {
+        router.push(`/bookings/guest?token=${encodeURIComponent(json.data.guestAccessToken)}`);
+      } else {
+        router.push(`/bookings/${json.data.id}`);
+      }
     } catch (err) {
       setBookingError(
         err instanceof Error ? err.message : "Booking creation failed."
@@ -582,23 +592,14 @@ export default function PublicEventDetailPage({
                     )}
                   </div>
 
-                  {user ? (
-                    <button
-                      type="button"
-                      disabled={selectedItems.length === 0}
-                      onClick={handleProceedToReview}
-                      className="btn-v2 btn-v2--primary w-full"
-                    >
-                      Review & Checkout →
-                    </button>
-                  ) : (
-                    <Link
-                      href={`/login?redirect=${encodeURIComponent(`/events/${event.slug}`)}`}
-                      className="btn-v2 btn-v2--ink w-full text-center"
-                    >
-                      Sign In to Reserve Tickets
-                    </Link>
-                  )}
+                  <button
+                    type="button"
+                    disabled={selectedItems.length === 0}
+                    onClick={handleProceedToReview}
+                    className="btn-v2 btn-v2--primary w-full"
+                  >
+                    Review & Checkout →
+                  </button>
                 </>
               ) : (
                 <form onSubmit={handleCreateBooking} className="space-y-4">
@@ -659,14 +660,15 @@ export default function PublicEventDetailPage({
                     </div>
                     <div>
                       <label htmlFor="customerPhone" className="label-v2 text-xs">
-                        Phone Number (Optional)
+                        Phone Number *
                       </label>
                       <input
                         id="customerPhone"
                         type="tel"
+                        required
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="+234..."
+                        placeholder="+234 801 234 5678"
                         className="field-v2 bg-paper text-xs py-2"
                       />
                     </div>

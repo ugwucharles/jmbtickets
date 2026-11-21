@@ -101,9 +101,7 @@ export default function AdminFinancialsPage() {
   >("overview");
   const [data, setData] = useState<AdminFinancialOverview | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -130,49 +128,6 @@ export default function AdminFinancialsPage() {
     }
   }, [authLoading, isSuperAdmin, loadOverview]);
 
-  const handleRefundAction = async (
-    refundId: string,
-    payload:
-      | { action: "REVIEW"; decision: "APPROVED" | "REJECTED"; reviewNote?: string }
-      | { action: "VERIFY_EXECUTION" }
-  ) => {
-    setBusyId(refundId);
-    setError(null);
-    setFeedback(null);
-    try {
-      const res = await fetch(`/api/admin/refunds/${encodeURIComponent(refundId)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error?.message || "Refund action failed.");
-      }
-      if (payload.action === "VERIFY_EXECUTION") {
-        const gwStatus = json.data?.gatewayStatus;
-        if (gwStatus === "pending") {
-          setFeedback(
-            `Paystack status verified: Refund is still actively processing at the gateway (Ref #${json.data?.refund?.providerRefundReference || ""}). Awaiting bank reversal settlement.`
-          );
-        } else if (gwStatus === "failed") {
-          setError(
-            `Paystack refund failed at gateway: ${json.data?.refund?.failureReason || "Declined by processor"}`
-          );
-        } else {
-          setFeedback("Paystack refund completed and verified successfully!");
-        }
-      } else {
-        setFeedback("Refund review updated successfully.");
-      }
-      await loadOverview();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Request failed");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <AdminShell
       title="Platform Financial Management"
@@ -187,11 +142,6 @@ export default function AdminFinancialsPage() {
           {error && (
             <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
               {error}
-            </div>
-          )}
-          {feedback && (
-            <div className="p-4 rounded-sm bg-positive/10 border border-positive/30 text-sm text-positive">
-              {feedback}
             </div>
           )}
 
@@ -421,11 +371,6 @@ export default function AdminFinancialsPage() {
 
               {tab === "refunds" && (
                 <div className="space-y-3">
-                  {feedback && (
-                    <div className="p-3.5 rounded-sm bg-positive/10 border border-positive/30 text-xs text-positive font-medium">
-                      {feedback}
-                    </div>
-                  )}
                   {error && (
                     <div className="p-3.5 rounded-sm bg-critical/10 border border-critical/30 text-xs text-critical font-medium">
                       {error}
@@ -468,68 +413,16 @@ export default function AdminFinancialsPage() {
                           </div>
                         )}
                       </div>
-                      <div className="flex gap-2">
-                        {r.status === "REQUESTED" && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={busyId === r.id}
-                              onClick={() =>
-                                handleRefundAction(r.id, {
-                                  action: "REVIEW",
-                                  decision: "APPROVED",
-                                })
-                              }
-                              className="btn-v2 btn-v2--primary btn-v2--sm"
-                            >
-                              {busyId === r.id ? "Approving..." : "Approve & Refund"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyId === r.id}
-                              onClick={() =>
-                                handleRefundAction(r.id, {
-                                  action: "REVIEW",
-                                  decision: "REJECTED",
-                                })
-                              }
-                              className="btn-v2 btn-v2--outline btn-v2--sm text-critical"
-                            >
-                              {busyId === r.id ? "Rejecting..." : "Reject"}
-                            </button>
-                          </>
-                        )}
-                        {(r.status === "APPROVED" ||
-                          r.status === "PROCESSING" ||
-                          r.status === "FAILED") && (
-                          <button
-                            type="button"
-                            disabled={busyId === r.id}
-                            onClick={() =>
-                              handleRefundAction(r.id, {
-                                action: "VERIFY_EXECUTION",
-                              })
-                            }
-                            className="btn-v2 btn-v2--outline btn-v2--sm"
-                          >
-                            {busyId === r.id ? (
-                              <span className="flex items-center gap-1.5">
-                                <span className="w-2.5 h-2.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                                Checking Paystack...
-                              </span>
-                            ) : r.status === "FAILED" ? (
-                              "Retry Paystack Refund"
-                            ) : (
-                              "Verify Paystack Refund"
-                            )}
-                          </button>
-                        )}
+                      <div className="flex items-center">
+                        <span className="badge-v2 badge-v2--neutral text-[11px]">
+                          Historical Record (Refunds Disabled)
+                        </span>
                       </div>
                     </div>
                   ))}
                   {data.refunds.length === 0 && (
                     <div className="card-v2 p-6 bg-paper text-center text-xs text-ink-muted">
-                      No refund requests found.
+                      No historical refund records found. Active refunds are disabled on JMBTickets.
                     </div>
                   )}
                 </div>

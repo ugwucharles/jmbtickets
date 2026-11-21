@@ -98,6 +98,23 @@ export function Navbar() {
 
           {/* Desktop Navigation Links */}
           <nav className="hidden md:flex items-center gap-1.5" aria-label="Main Navigation">
+            {!user && (
+              <Link
+                href="/bookings/lookup"
+                className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
+                  isActive("/bookings/lookup")
+                    ? isWhiteBg
+                      ? "bg-ink text-white"
+                      : "bg-white/20 text-white"
+                    : isWhiteBg
+                    ? "text-ink-soft hover:text-ink hover:bg-paper-deep"
+                    : "text-white/80 hover:text-white hover:bg-white/10"
+                }`}
+              >
+                Find My Tickets
+              </Link>
+            )}
+
             {user && !isStaffScanner && (
               <Link
                 href="/bookings"

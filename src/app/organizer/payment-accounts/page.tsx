@@ -19,11 +19,19 @@ interface PaymentAccountItem {
   isVerified: boolean;
   isPayoutEligible: boolean;
   isDefault: boolean;
-  providerVerification?: {
-    checked: boolean;
-    verified: boolean;
-    message?: string;
-  };
+}
+
+interface NigerianBank {
+  name: string;
+  code: string;
+  slug: string;
+}
+
+interface ResolvedAccount {
+  accountNumber: string;
+  accountName: string;
+  bankCode: string;
+  bankName: string;
 }
 
 export default function OrganizerPaymentAccountsPage() {
@@ -31,35 +39,45 @@ export default function OrganizerPaymentAccountsPage() {
   const canManage = canUserManageEvents(user?.role);
 
   const [accounts, setAccounts] = useState<PaymentAccountItem[]>([]);
+  const [banks, setBanks] = useState<NigerianBank[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const [provider, setProvider] = useState<"PAYSTACK">("PAYSTACK");
-  const [providerAccountId, setProviderAccountId] = useState("");
-  const [accountName, setAccountName] = useState("");
-  const [bankName, setBankName] = useState("");
-  const [accountNumberLast4, setAccountNumberLast4] = useState("");
+  // Bank verification wizard state
+  const [selectedBankCode, setSelectedBankCode] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [resolved, setResolved] = useState<ResolvedAccount | null>(null);
   const [isDefault, setIsDefault] = useState(true);
-  const [verifyWithProvider, setVerifyWithProvider] = useState(true);
 
-  const loadAccounts = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/organizer/payment-accounts", {
-        credentials: "include",
-      });
-      if (res.status === 401) {
+      const [accRes, banksRes] = await Promise.all([
+        fetch("/api/organizer/payment-accounts", { credentials: "include" }),
+        fetch("/api/organizer/bank-accounts/banks", { credentials: "include" }),
+      ]);
+
+      if (accRes.status === 401) {
         window.location.href = "/login?redirect=/organizer/payment-accounts";
         return;
       }
-      const json = await res.json();
-      if (json.success) {
-        setAccounts(json.data);
+
+      const accJson = await accRes.json();
+      if (accJson.success) {
+        setAccounts(accJson.data);
       } else {
-        setError(json.error?.message || "Failed to load payment accounts.");
+        setError(accJson.error?.message || "Failed to load payment accounts.");
+      }
+
+      if (banksRes.ok) {
+        const banksJson = await banksRes.json();
+        if (banksJson.success && Array.isArray(banksJson.data?.banks)) {
+          setBanks(banksJson.data.banks);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
@@ -78,48 +96,95 @@ export default function OrganizerPaymentAccountsPage() {
       setLoading(false);
       return;
     }
-    void loadAccounts();
-  }, [authLoading, user, canManage, loadAccounts]);
+    void loadData();
+  }, [authLoading, user, canManage, loadData]);
 
-  const handleAddAccount = async (e: React.FormEvent) => {
+  const handleVerifyAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setError(null);
     setSuccessMsg(null);
+    setResolved(null);
+
+    const bank = banks.find((b) => b.code === selectedBankCode);
+    if (!bank) {
+      setError("Please select a Nigerian bank.");
+      return;
+    }
+
+    const cleanedAcct = accountNumber.replace(/\D/g, "");
+    if (!/^\d{10}$/.test(cleanedAcct)) {
+      setError("Account number must be exactly 10 digits.");
+      return;
+    }
+
+    setResolving(true);
     try {
-      const res = await fetch("/api/organizer/payment-accounts", {
+      const res = await fetch("/api/organizer/bank-accounts/resolve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          provider,
-          providerAccountId: providerAccountId.trim(),
-          ...(accountName.trim() ? { accountName: accountName.trim() } : {}),
-          ...(bankName.trim() ? { bankName: bankName.trim() } : {}),
-          ...(accountNumberLast4.trim()
-            ? { accountNumberLast4: accountNumberLast4.trim() }
-            : {}),
-          currency: "NGN",
-          isDefault,
-          verifyWithProvider,
+          bankCode: bank.code,
+          accountNumber: cleanedAcct,
         }),
       });
       const json = await res.json();
-      if (!json.success) {
-        setError(json.error?.message || "Unable to add payment account.");
-        return;
+      if (!res.ok || !json.success) {
+        throw new Error(
+          json.error?.message || "Unable to verify bank account with Paystack."
+        );
       }
-      setSuccessMsg(
-        json.data?.providerVerification?.message ||
-          "Payment account configuration saved."
-      );
-      setProviderAccountId("");
-      setAccountName("");
-      setBankName("");
-      setAccountNumberLast4("");
-      await loadAccounts();
+
+      setResolved({
+        accountNumber: json.data.accountNumber,
+        accountName: json.data.accountName,
+        bankCode: bank.code,
+        bankName: bank.name,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      setError(
+        err instanceof Error ? err.message : "Bank account verification failed."
+      );
+    } finally {
+      setResolving(false);
+    }
+  };
+
+  const handleConfirmAccount = async () => {
+    if (!resolved) return;
+    setBusy(true);
+    setError(null);
+    setSuccessMsg(null);
+
+    try {
+      const res = await fetch("/api/organizer/bank-accounts/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          bankCode: resolved.bankCode,
+          bankName: resolved.bankName,
+          accountNumber: resolved.accountNumber,
+          accountName: resolved.accountName,
+          isDefault,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(
+          json.error?.message || "Failed to link bank account."
+        );
+      }
+
+      setSuccessMsg(
+        `Bank account verified and linked (${resolved.accountName} — ${resolved.bankName}).`
+      );
+      setResolved(null);
+      setSelectedBankCode("");
+      setAccountNumber("");
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save account.");
     } finally {
       setBusy(false);
     }
@@ -127,7 +192,7 @@ export default function OrganizerPaymentAccountsPage() {
 
   const handleUpdate = async (
     accountId: string,
-    payload: { isDefault?: boolean; verifyWithProvider?: boolean }
+    payload: Record<string, unknown>
   ) => {
     setBusy(true);
     setError(null);
@@ -141,13 +206,11 @@ export default function OrganizerPaymentAccountsPage() {
       });
       const json = await res.json();
       if (!json.success) {
-        setError(json.error?.message || "Failed to update payment account.");
+        setError(json.error?.message || "Failed to update account.");
         return;
       }
-      setSuccessMsg(
-        json.data?.providerVerification?.message || "Payment account updated."
-      );
-      await loadAccounts();
+      setSuccessMsg("Payment account updated.");
+      await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
     } finally {
@@ -156,6 +219,7 @@ export default function OrganizerPaymentAccountsPage() {
   };
 
   const handleRemove = async (accountId: string) => {
+    if (!confirm("Remove this payout bank account?")) return;
     setBusy(true);
     setError(null);
     setSuccessMsg(null);
@@ -166,11 +230,11 @@ export default function OrganizerPaymentAccountsPage() {
       });
       const json = await res.json();
       if (!json.success) {
-        setError(json.error?.message || "Unable to remove payment account.");
+        setError(json.error?.message || "Failed to remove account.");
         return;
       }
       setSuccessMsg("Payment account removed.");
-      await loadAccounts();
+      await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
     } finally {
@@ -200,19 +264,13 @@ export default function OrganizerPaymentAccountsPage() {
               Organizer Access Required
             </h1>
             <p className="text-sm text-ink-muted">
-              Payment account configuration is only available to event organizers
-              and administrators.
+              Payout bank account configuration is only available to event
+              organizers and administrators.
             </p>
             <div className="flex justify-center gap-3 pt-2">
-              {user.role === "STAFF_SCANNER" ? (
-                <Link href="/scanner" className="btn-v2 btn-v2--primary btn-v2--sm">
-                  Go to QR Scanner
-                </Link>
-              ) : (
-                <Link href="/events" className="btn-v2 btn-v2--primary btn-v2--sm">
-                  Browse Events
-                </Link>
-              )}
+              <Link href="/events" className="btn-v2 btn-v2--primary btn-v2--sm">
+                Browse Events
+              </Link>
             </div>
           </div>
         </main>
@@ -227,10 +285,10 @@ export default function OrganizerPaymentAccountsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-line">
           <div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
-              Payment Accounts
+              Payout Bank Accounts
             </h1>
             <p className="text-sm text-ink-muted mt-1">
-              Manage your NGN Paystack subaccount configurations.
+              Verify your Nigerian bank account to receive ticket sales payouts automatically via Paystack.
             </p>
           </div>
           <Link
@@ -252,121 +310,136 @@ export default function OrganizerPaymentAccountsPage() {
           </div>
         )}
 
-        <form
-          onSubmit={handleAddAccount}
-          className="card-v2 p-5 bg-paper space-y-4"
-        >
-          <h2 className="font-display text-lg font-bold text-ink">
-            Connect Payment Account
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-ink block mb-1">
-                Provider
-              </label>
-              <select
-                value={provider}
-                onChange={(e) =>
-                  setProvider(e.target.value as "PAYSTACK")
-                }
-                className="input-v2 w-full"
+        {/* Step-by-step Nigerian Bank Account Verification */}
+        <div className="card-v2 p-6 bg-paper space-y-5">
+          <div>
+            <h2 className="font-display text-lg font-bold text-ink">
+              Add Nigerian Bank Account
+            </h2>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Select your bank and enter your 10-digit NUBAN account number. We will verify the account holder name via Paystack before linking.
+            </p>
+          </div>
+
+          <form onSubmit={handleVerifyAccount} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="bankSelect"
+                  className="text-xs font-semibold text-ink block mb-1"
+                >
+                  1. Select Nigerian Bank *
+                </label>
+                <select
+                  id="bankSelect"
+                  value={selectedBankCode}
+                  onChange={(e) => {
+                    setSelectedBankCode(e.target.value);
+                    setResolved(null);
+                  }}
+                  required
+                  className="input-v2 w-full"
+                >
+                  <option value="">-- Choose Bank --</option>
+                  {banks.map((bank) => (
+                    <option key={bank.code} value={bank.code}>
+                      {bank.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="accountNumberInput"
+                  className="text-xs font-semibold text-ink block mb-1"
+                >
+                  2. Account Number (10 digits) *
+                </label>
+                <input
+                  id="accountNumberInput"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={accountNumber}
+                  onChange={(e) => {
+                    setAccountNumber(e.target.value.replace(/\D/g, ""));
+                    setResolved(null);
+                  }}
+                  placeholder="0123456789"
+                  className="input-v2 w-full font-mono"
+                  required
+                />
+              </div>
+            </div>
+
+            {!resolved && (
+              <button
+                type="submit"
+                disabled={resolving || !selectedBankCode || accountNumber.length !== 10}
+                className="btn-v2 btn-v2--ink btn-v2--sm"
               >
-                <option value="PAYSTACK">Paystack (NGN)</option>
-              </select>
-            </div>
+                {resolving ? "Verifying with Paystack..." : "Verify Account"}
+              </button>
+            )}
+          </form>
 
-            <div>
-              <label className="text-xs font-semibold text-ink block mb-1">
-                Subaccount Code / ID
+          {/* Account Holder Confirmation Box */}
+          {resolved && (
+            <div className="p-4 rounded-sm bg-positive/10 border border-positive/30 space-y-4">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-positive uppercase tracking-wider">
+                  Account Holder Verified
+                </p>
+                <p className="font-display text-lg font-bold text-ink">
+                  {resolved.accountName}
+                </p>
+                <p className="text-xs text-ink-soft">
+                  {resolved.bankName} · •••• {resolved.accountNumber.slice(-4)} (NGN)
+                </p>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-ink cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isDefault}
+                  onChange={(e) => setIsDefault(e.target.checked)}
+                />
+                Set as default payout account for my events
               </label>
-              <input
-                type="text"
-                value={providerAccountId}
-                onChange={(e) => setProviderAccountId(e.target.value)}
-                placeholder="ACCT_xxxx"
-                className="input-v2 w-full"
-                required
-              />
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleConfirmAccount()}
+                  className="btn-v2 btn-v2--primary btn-v2--sm"
+                >
+                  {busy ? "Linking Account..." : "Confirm & Link Bank Account"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setResolved(null)}
+                  className="btn-v2 btn-v2--outline btn-v2--sm"
+                >
+                  Change Details
+                </button>
+              </div>
             </div>
+          )}
+        </div>
 
-            <div>
-              <label className="text-xs font-semibold text-ink block mb-1">
-                Account Name
-              </label>
-              <input
-                type="text"
-                value={accountName}
-                onChange={(e) => setAccountName(e.target.value)}
-                placeholder="Business Settlement Account"
-                className="input-v2 w-full"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-ink block mb-1">
-                Bank Name
-              </label>
-              <input
-                type="text"
-                value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
-                placeholder="Access Bank"
-                className="input-v2 w-full"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-ink block mb-1">
-                Last 4 Digits
-              </label>
-              <input
-                type="text"
-                maxLength={4}
-                value={accountNumberLast4}
-                onChange={(e) => setAccountNumberLast4(e.target.value)}
-                placeholder="1234"
-                className="input-v2 w-full"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-5 text-xs text-ink">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isDefault}
-                onChange={(e) => setIsDefault(e.target.checked)}
-              />
-              Set as default payment account
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={verifyWithProvider}
-                onChange={(e) => setVerifyWithProvider(e.target.checked)}
-              />
-              Verify subaccount with payment provider
-            </label>
-          </div>
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="btn-v2 btn-v2--primary btn-v2--sm"
-          >
-            {busy ? "Connecting..." : "Save Payment Account"}
-          </button>
-        </form>
-
+        {/* Connected Accounts List */}
         <div className="card-v2 p-5 bg-paper space-y-3">
           <h2 className="font-display text-lg font-bold text-ink">
-            Connected Accounts ({accounts.length})
+            Connected Payout Accounts ({accounts.length})
           </h2>
           {loading ? (
             <div className="h-24 bg-paper-deep rounded-sm animate-pulse" />
           ) : accounts.length === 0 ? (
             <p className="text-sm text-ink-muted">
-              No payment accounts configured yet.
+              No bank accounts linked yet. Verify your Nigerian bank account above to get started.
             </p>
           ) : (
             <div className="divide-y divide-line">
@@ -377,9 +450,8 @@ export default function OrganizerPaymentAccountsPage() {
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-ink">{acc.provider}</span>
-                      <span className="font-mono text-xs bg-paper-alt px-2 py-0.5 border border-line rounded-sm">
-                        {acc.providerAccountId}
+                      <span className="font-bold text-ink">
+                        {acc.accountName || "Verified Account"}
                       </span>
                       {acc.isDefault && (
                         <span className="badge-v2 badge-v2--notice">Default</span>
@@ -393,18 +465,13 @@ export default function OrganizerPaymentAccountsPage() {
                           Pending Verification
                         </span>
                       )}
-                      {acc.isPayoutEligible ? (
+                      {acc.isPayoutEligible && (
                         <span className="badge-v2 badge-v2--positive">
-                          Payout Eligible
-                        </span>
-                      ) : (
-                        <span className="badge-v2 badge-v2--neutral">
-                          Not Payout Eligible
+                          Payout Ready
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-ink-muted mt-1">
-                      {acc.accountName || "Unnamed Account"} ·{" "}
                       {acc.bankName || "Bank N/A"}{" "}
                       {acc.accountNumberLast4
                         ? `•••• ${acc.accountNumberLast4}`

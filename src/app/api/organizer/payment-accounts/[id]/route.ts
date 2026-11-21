@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
+import { UserRole } from "@prisma/client";
 import { requireOrganizerRole } from "@/lib/auth/authorization";
 import { requireValidOrigin } from "@/lib/auth/csrf";
-import { getOrCreateOrganizerProfile } from "@/lib/events/event-service";
+import { EventService, getOrCreateOrganizerProfile } from "@/lib/events/event-service";
 import { organizerPaymentAccountUpdateSchema } from "@/lib/validations/admin.schema";
 import { PaymentAccountService } from "@/lib/payments/payment-account-service";
 import { apiSuccess } from "@/lib/api/api-response";
@@ -26,6 +27,9 @@ export const PATCH = withErrorHandler(
     requireValidOrigin(req);
     const user = await requireOrganizerRole(extractBearerToken(req));
     const profile = await getOrCreateOrganizerProfile(user.id);
+    const isAdmin =
+      user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+    await EventService.assertOrganizerVerifiedAndNotSuspended(profile.id, isAdmin);
     const { id } = await context.params;
 
     const body = await req.json();
@@ -55,6 +59,9 @@ export const DELETE = withErrorHandler(
     requireValidOrigin(req);
     const user = await requireOrganizerRole(extractBearerToken(req));
     const profile = await getOrCreateOrganizerProfile(user.id);
+    const isAdmin =
+      user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+    await EventService.assertOrganizerVerifiedAndNotSuspended(profile.id, isAdmin);
     const { id } = await context.params;
 
     const result = await PaymentAccountService.removeOrganizerAccount(

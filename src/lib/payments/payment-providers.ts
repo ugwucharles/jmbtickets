@@ -348,121 +348,20 @@ export class PaystackGatewayAdapter implements PaymentGatewayAdapter {
     };
   }
 
-  async initiateRefund(input: GatewayRefundInput): Promise<GatewayRefundResult> {
-    const secretKey = this.getSecretKey();
-
-    const res = await this.fetchImpl(`${this.baseUrl}/refund`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${secretKey}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        transaction: input.providerTransactionId || input.reference,
-        amount: input.amountMinorUnits,
-        currency: input.currency.toUpperCase(),
-        customer_note: input.reason || "JMBTicket booking refund",
-        merchant_note: input.reason || "JMBTicket booking refund",
-      }),
-    });
-
-    const json = (await res.json().catch(() => null)) as {
-      status?: boolean;
-      message?: string;
-      data?: {
-        id?: number | string;
-        status?: string;
-        amount?: number;
-        fees?: number | null;
-        currency?: string;
-      };
-    } | null;
-
-    if (!res.ok || !json?.status || !json.data) {
-      throw new BadRequestError(
-        `Paystack refund request failed: ${json?.message || `HTTP ${res.status}`}`,
-        "PAYMENT_REFUND_FAILED"
-      );
-    }
-
-    const rawStatus = String(json.data.status || "pending").toLowerCase();
-    const status: GatewayRefundResult["status"] =
-      rawStatus === "processed"
-        ? "processed"
-        : rawStatus === "failed"
-        ? "failed"
-        : "pending";
-
-    return {
-      provider: "PAYSTACK",
-      refundReference: String(json.data.id ?? input.reference),
-      status,
-      amountMinorUnits: Number(json.data.amount ?? input.amountMinorUnits),
-      currency: String(json.data.currency || input.currency).toUpperCase(),
-      rawResponse: {
-        id: json.data.id,
-        status: json.data.status,
-        amount: json.data.amount,
-        currency: json.data.currency,
-      },
-    };
+  async initiateRefund(_input: GatewayRefundInput): Promise<GatewayRefundResult> {
+    void _input;
+    throw new BadRequestError(
+      "JMBTickets does not offer refunds. Paystack refund initiation is disabled.",
+      "REFUNDS_NOT_SUPPORTED"
+    );
   }
 
-  async verifyRefund(refundReference: string): Promise<GatewayRefundResult> {
-    const secretKey = this.getSecretKey();
-
-    const res = await this.fetchImpl(
-      `${this.baseUrl}/refund/${encodeURIComponent(refundReference)}`,
-      {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${secretKey}`,
-          Accept: "application/json",
-        },
-      }
+  async verifyRefund(_refundReference: string): Promise<GatewayRefundResult> {
+    void _refundReference;
+    throw new BadRequestError(
+      "JMBTickets does not offer refunds. Paystack refund verification is disabled.",
+      "REFUNDS_NOT_SUPPORTED"
     );
-
-    const json = (await res.json().catch(() => null)) as {
-      status?: boolean;
-      message?: string;
-      data?: {
-        id?: number | string;
-        status?: string;
-        amount?: number;
-        fees?: number | null;
-        currency?: string;
-      };
-    } | null;
-
-    if (!res.ok || !json?.status || !json.data) {
-      throw new BadRequestError(
-        `Paystack refund verification failed: ${json?.message || `HTTP ${res.status}`}`,
-        "PAYMENT_REFUND_VERIFICATION_FAILED"
-      );
-    }
-
-    const rawStatus = String(json.data.status || "pending").toLowerCase();
-    const status: GatewayRefundResult["status"] =
-      rawStatus === "processed"
-        ? "processed"
-        : rawStatus === "failed"
-        ? "failed"
-        : "pending";
-
-    return {
-      provider: "PAYSTACK",
-      refundReference: String(json.data.id ?? refundReference),
-      status,
-      amountMinorUnits: Number(json.data.amount ?? 0),
-      currency: String(json.data.currency || "NGN").toUpperCase(),
-      rawResponse: {
-        id: json.data.id,
-        status: json.data.status,
-        amount: json.data.amount,
-        currency: json.data.currency,
-      },
-    };
   }
 
   verifyWebhookSignature(rawBody: string, headers: Headers): boolean {

@@ -247,28 +247,17 @@ export async function releaseReservedInventory(
 }
 
 /**
- * Restores capacity when a confirmed booking is refunded or revoked.
+ * RETIRED: JMBTickets does not offer refunds.
+ * Inventory must never be restored due to a refund event.
  */
 export async function restoreRefundedInventory(
-  tx: PrismaTransactionClient,
-  items: InventoryReservationItem[]
-): Promise<void> {
-  validateReservationItems(items);
-
-  for (const item of items) {
-    const rowsAffected = await tx.$executeRaw`
-      UPDATE "TicketType"
-      SET "availableCapacity" = "availableCapacity" + ${item.quantity}
-      WHERE "id" = ${item.ticketTypeId}
-        AND ("availableCapacity" + "reservedCapacity" + ${item.quantity}) <= "totalCapacity"
-    `;
-
-    if (rowsAffected === 0) {
-      throw new BadRequestError(
-        `Cannot restore refunded inventory for ticket tier ${item.ticketTypeId}: would exceed total capacity.`,
-        "CAPACITY_OVERFLOW",
-        { ticketTypeId: item.ticketTypeId, quantity: item.quantity }
-      );
-    }
-  }
+  _tx: PrismaTransactionClient,
+  _items: InventoryReservationItem[]
+): Promise<never> {
+  void _tx;
+  void _items;
+  throw new BadRequestError(
+    "JMBTickets does not offer refunds. Refund-based inventory restoration is disabled.",
+    "REFUNDS_NOT_SUPPORTED"
+  );
 }

@@ -3,7 +3,7 @@ import { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireOrganizerRole } from "@/lib/auth/authorization";
 import { requireValidOrigin } from "@/lib/auth/csrf";
-import { getOrCreateOrganizerProfile } from "@/lib/events/event-service";
+import { EventService, getOrCreateOrganizerProfile } from "@/lib/events/event-service";
 import { StaffManagementService } from "@/lib/staff/staff-service";
 import { staffAssignmentCreateSchema } from "@/lib/validations/admin.schema";
 import { ForbiddenError } from "@/lib/api/api-error";
@@ -62,6 +62,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   requireValidOrigin(req);
   const user = await requireOrganizerRole(extractBearerToken(req));
   const profile = await getOrCreateOrganizerProfile(user.id);
+  const isAdmin =
+    user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+  await EventService.assertOrganizerVerifiedAndNotSuspended(profile.id, isAdmin);
 
   const body = await req.json();
   const input = staffAssignmentCreateSchema.parse(body);

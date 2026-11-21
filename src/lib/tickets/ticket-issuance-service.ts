@@ -322,6 +322,7 @@ export class TicketIssuanceService {
           {
             bookingId: issuedResult.booking.id,
             bookingReference: issuedResult.booking.bookingReference,
+            guestAccessToken: issuedResult.booking.guestAccessToken,
             customerName:
               issuedResult.booking.customerName || "Valued Attendee",
             customerEmail: issuedResult.booking.customerEmail,

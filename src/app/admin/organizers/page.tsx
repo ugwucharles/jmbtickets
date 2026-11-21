@@ -257,36 +257,7 @@ export default function AdminOrganizersPage() {
                   Inspect
                 </Link>
 
-                {org.isVerified ? (
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleAction(org.id, "UNVERIFY")}
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Unverify
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleAction(org.id, "VERIFY")}
-                    className="btn-v2 btn-v2--primary btn-v2--sm"
-                  >
-                    Verify
-                  </button>
-                )}
-
-                {org.isSuspended ? (
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleAction(org.id, "REACTIVATE")}
-                    className="btn-v2 btn-v2--ink btn-v2--sm"
-                  >
-                    Reactivate
-                  </button>
-                ) : (
+                {!org.isSuspended && (
                   <button
                     type="button"
                     disabled={busyId === org.id}

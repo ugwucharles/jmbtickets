@@ -26,8 +26,20 @@ export const POST = withErrorHandler(
       throw new BadRequestError("Booking ID is required.");
     }
 
+    const guestToken =
+      req.nextUrl.searchParams.get("token") || req.headers.get("x-guest-token");
+
+    if (guestToken) {
+      const result = await PaymentService.confirmFreeBooking(id.trim(), {
+        guestAccessToken: guestToken,
+      });
+      return apiSuccess(result);
+    }
+
     const user = await requirePermission("bookings:create", extractBearerToken(req));
-    const result = await PaymentService.confirmFreeBooking(id.trim(), user.id);
+    const result = await PaymentService.confirmFreeBooking(id.trim(), {
+      userId: user.id,
+    });
     return apiSuccess(result);
   }
 );

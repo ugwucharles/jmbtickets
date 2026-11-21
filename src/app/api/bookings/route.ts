@@ -7,6 +7,7 @@ import { createBookingSchema } from "@/lib/validations/booking.schema";
 import { BookingService } from "@/lib/bookings/booking-service";
 import { apiError, apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
+import { ForbiddenError } from "@/lib/api/api-error";
 
 export const dynamic = "force-dynamic";
 
@@ -28,15 +29,27 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
 /**
  * POST /api/bookings
  * Creates a PENDING booking with authoritative server-side pricing and atomic inventory reservation.
- * Strictly enforces bookings:create permission (CUSTOMER, ADMIN, SUPER_ADMIN).
+ * Supports both authenticated users and unauthenticated guest checkouts.
  */
 export const POST = withErrorHandler(async (req: NextRequest) => {
   requireValidOrigin(req);
 
-  const user = await requirePermission("bookings:create", extractBearerToken(req));
-  const ip = getClientIp(req);
+  const token = extractBearerToken(req);
+  let userId: string | null = null;
+  try {
+    const user = await requirePermission("bookings:create", token);
+    userId = user.id;
+  } catch (err) {
+    if (err instanceof ForbiddenError) {
+      throw err;
+    }
+    // Unauthenticated caller -> proceed as guest checkout
+  }
 
-  const rateLimit = await rateLimitAuth("booking-create", `${ip}:${user.id}`);
+  const ip = getClientIp(req);
+  const rateLimitKey = userId ? `${ip}:${userId}` : `${ip}:guest-booking`;
+
+  const rateLimit = await rateLimitAuth("booking-create", rateLimitKey);
   if (!rateLimit.success) {
     const res = apiError(
       `Too many booking attempts. Please try again in ${rateLimit.resetInSeconds} seconds.`,
@@ -51,6 +64,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   const body = await req.json();
   const validated = createBookingSchema.parse(body);
 
-  const booking = await BookingService.createBooking(user.id, validated);
+  const booking = await BookingService.createBooking(userId, validated);
   return apiSuccess(booking, undefined, 201);
 });

@@ -12,6 +12,7 @@ export const activeGatewayProviderSchema = z.enum(["PAYSTACK"], {
 export const initializePaymentSchema = z
   .object({
     bookingId: z.string().trim().min(1, "Booking ID is required"),
+    guestAccessToken: z.string().trim().optional(),
     provider: activeGatewayProviderSchema.default("PAYSTACK"),
   })
   .strict();
@@ -22,6 +23,7 @@ export const verifyPaymentSchema = z
     reference: z.string().trim().min(1, "Transaction reference is required"),
     transactionId: z.string().trim().optional(),
     bookingId: z.string().trim().optional(),
+    guestAccessToken: z.string().trim().optional(),
   })
   .strict();
 

@@ -129,6 +129,13 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       },
     });
 
+    // Approved business rule: organizer verification is email verification.
+    // Atomically mark any associated OrganizerProfile as verified alongside User.emailVerified.
+    await tx.organizerProfile.updateMany({
+      where: { userId: verificationRecord.userId },
+      data: { isVerified: true },
+    });
+
     return updatedUser;
   });
 

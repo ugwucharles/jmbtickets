@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
+import { UserRole } from "@prisma/client";
 import { requireOrganizerRole } from "@/lib/auth/authorization";
-import { getOrCreateOrganizerProfile } from "@/lib/events/event-service";
+import { EventService, getOrCreateOrganizerProfile } from "@/lib/events/event-service";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { getClientIp } from "@/lib/auth/client-ip";
 import { rateLimitAuth } from "@/lib/auth/rate-limiter";
@@ -28,7 +29,10 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     : undefined;
 
   const user = await requireOrganizerRole(bearerToken);
-  await getOrCreateOrganizerProfile(user.id);
+  const profile = await getOrCreateOrganizerProfile(user.id);
+  const isAdmin =
+    user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+  await EventService.assertOrganizerVerifiedAndNotSuspended(profile.id, isAdmin);
 
   // 1. Trusted-IP rate limit (30 banner uploads / 15 min per IP across organizer accounts)
   const ip = getClientIp(req);

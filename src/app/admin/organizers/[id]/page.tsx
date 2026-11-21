@@ -203,39 +203,6 @@ export default function AdminOrganizerDetailPage() {
                   <span className="badge-v2 badge-v2--positive">Active Account</span>
                 )}
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {org.isVerified ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void performOrgAction("UNVERIFY")}
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Unverify Organizer
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void performOrgAction("VERIFY")}
-                    className="btn-v2 btn-v2--primary btn-v2--sm"
-                  >
-                    Verify Organizer
-                  </button>
-                )}
-
-                {org.isSuspended && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void performOrgAction("REACTIVATE")}
-                    className="btn-v2 btn-v2--ink btn-v2--sm"
-                  >
-                    Reactivate Account
-                  </button>
-                )}
-              </div>
             </div>
 
             {!org.isSuspended ? (

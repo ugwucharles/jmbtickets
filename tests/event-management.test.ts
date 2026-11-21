@@ -51,6 +51,15 @@ function assert(condition: boolean, message: string) {
 }
 
 async function runAllEventTests() {
+  // Phase 2: EventService enforces organizer verification; mock verified organizer for unit tests
+  const originalOrgProfileFindUnique = prisma.organizerProfile.findUnique;
+  (prisma.organizerProfile.findUnique as unknown) = async () => ({
+    id: "org_alpha",
+    isVerified: true,
+    isSuspended: false,
+    suspendedReason: null,
+  });
+
   console.log("\n=======================================================");
   console.log("  JMBTicket Phase 3: Event Management Test Suite       ");
   console.log("=======================================================\n");
@@ -729,13 +738,18 @@ async function runAllEventTests() {
     };
 
     (prisma.organizerProfile.findUnique as unknown) = async (args: {
-      where: { userId?: string };
+      where: { userId?: string; id?: string };
     }) => {
       for (const u of Object.values(usersByTokenHash) as Array<{
         id: string;
-        organizerProfile: unknown;
+        organizerProfile: { id: string; isVerified?: boolean; isSuspended?: boolean } | null;
       }>) {
-        if (u.id === args.where.userId) return u.organizerProfile;
+        if (args.where.userId && u.id === args.where.userId && u.organizerProfile) {
+          return { isVerified: true, isSuspended: false, ...u.organizerProfile };
+        }
+        if (args.where.id && u.organizerProfile?.id === args.where.id) {
+          return { isVerified: true, isSuspended: false, ...u.organizerProfile };
+        }
       }
       return null;
     };
@@ -1107,6 +1121,7 @@ async function runAllEventTests() {
     prisma.ticketType.update = origTtUpdate;
     prisma.paymentAccount.findFirst = originalPaymentFindFirst;
   }
+  prisma.organizerProfile.findUnique = originalOrgProfileFindUnique;
 
   console.log("\n=======================================================");
   console.log(`  ALL ${passedCount} EVENT MANAGEMENT TESTS PASSED (0 FAILURES)`);

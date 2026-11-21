@@ -1277,75 +1277,33 @@ async function runPhase4Tests() {
       retiredRefundRes.status === 410,
       "Retired legacy admin booking refund endpoint returns HTTP 410 Gone"
     );
-    const pendingReq = await RefundService.requestRefund(
-      { id: adminUser.id, role: UserRole.SUPER_ADMIN },
-      {
-        bookingId: refundTestBooking.id,
-        reason: "Pending refund verification test",
-      }
-    );
-    const pendingReview = await RefundService.reviewRefund(
-      adminUser.id,
-      pendingReq.refund.id,
-      { decision: "APPROVED", allowStartedEventOverride: true }
-    );
+    let refundRejectedCode: string | null = null;
+    try {
+      await RefundService.requestRefund(
+        { id: adminUser.id, role: UserRole.SUPER_ADMIN },
+        {
+          bookingId: refundTestBooking.id,
+          reason: "Refund disabled verification test",
+        }
+      );
+    } catch (err: unknown) {
+      refundRejectedCode = (err as { code?: string })?.code ?? "ERROR";
+    }
     assert(
-      pendingReview.refund.status === "PROCESSING" && mockPsRefundApiCalls >= 1,
-      "RefundService called Paystack refund API and kept refund PROCESSING when pending"
+      refundRejectedCode === "REFUNDS_NOT_SUPPORTED",
+      "RefundService.requestRefund rejects all refund attempts with REFUNDS_NOT_SUPPORTED"
     );
-    const bookingAfterPendingRefund = await prisma.booking.findUniqueOrThrow({
+    const bookingAfterRejectedRefund = await prisma.booking.findUniqueOrThrow({
       where: { id: refundTestBooking.id },
     });
-    const regAfterPendingRefund = await prisma.ticketType.findUniqueOrThrow({
+    const regAfterRejectedRefund = await prisma.ticketType.findUniqueOrThrow({
       where: { id: regularTier.id },
     });
     assert(
-      bookingAfterPendingRefund.status === BookingStatus.CONFIRMED &&
-        regAfterPendingRefund.availableCapacity === regBeforePendingRefund.availableCapacity,
-      "Pending provider refund did NOT mark booking REFUNDED or restore inventory prematurely"
+      bookingAfterRejectedRefund.status === BookingStatus.CONFIRMED &&
+        regAfterRejectedRefund.availableCapacity === regBeforePendingRefund.availableCapacity,
+      "Rejected refund left booking CONFIRMED and did not alter ticket inventory"
     );
-
-    // Now simulate organizer deactivating ticket tier + changing price + cancelling event,
-    // followed by Paystack `refund.processed` webhook!
-    await prisma.ticketType.update({
-      where: { id: regularTier.id },
-      data: { price: 99999, isActive: false },
-    });
-    mockPsRefundStatus = "processed";
-    mockPsVerifyStatus = "refunded";
-    const psRefundWhBody = JSON.stringify({
-      event: "refund.processed",
-      data: { id: 444555, reference: refundTestInit.reference, status: "processed", amount: 500000, currency: "NGN" },
-    });
-    const psRefundWhSig = crypto
-      .createHmac("sha512", "sk_test_mock_secret")
-      .update(psRefundWhBody)
-      .digest("hex");
-    const psRefundWhRes = await paystackWebhookRoute(
-      new NextRequest("http://localhost:3000/api/webhooks/paystack", {
-        method: "POST",
-        headers: { "x-paystack-signature": psRefundWhSig, "content-type": "application/json" },
-        body: psRefundWhBody,
-      })
-    );
-    const psRefundWhJson = await psRefundWhRes.json();
-    if (psRefundWhJson.data?.webhookEventId) createdWebhookIds.push(psRefundWhJson.data.webhookEventId);
-    assert(
-      psRefundWhRes.status === 200 && psRefundWhJson.data?.result?.outcome === "REFUNDED",
-      "Verified Paystack refund.processed webhook bypassed confirmation fast-path and processed refund"
-    );
-    const regAfterModifiedRefund = await prisma.ticketType.findUniqueOrThrow({
-      where: { id: regularTier.id },
-    });
-    assert(
-      regAfterModifiedRefund.availableCapacity === regBeforePendingRefund.availableCapacity + 1,
-      "Refund restored inventory cleanly even after TicketType price change and deactivation"
-    );
-    // Restore regularTier active state for remaining tests
-    await prisma.ticketType.update({
-      where: { id: regularTier.id },
-      data: { price: 5000, isActive: true },
-    });
     mockPsVerifyStatus = "success";
 
     // 6.5.6 Payment confirmation racing against booking expiration & cancellation (live DB FOR UPDATE)

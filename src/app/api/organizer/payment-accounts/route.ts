@@ -1,8 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { requireOrganizerRole } from "@/lib/auth/authorization";
-import { requireValidOrigin } from "@/lib/auth/csrf";
 import { getOrCreateOrganizerProfile } from "@/lib/events/event-service";
-import { createPaymentAccountSchema } from "@/lib/validations/payment.schema";
 import { PaymentAccountService } from "@/lib/payments/payment-account-service";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
@@ -28,31 +26,24 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
 
 /**
  * POST /api/organizer/payment-accounts
- * Registers a Paystack or Flutterwave subaccount for the organizer.
- * Verification/payout eligibility can only come from server-side gateway verification or Super Admin approval.
+ * RETIRED: Organizers must never manually supply Paystack subaccount codes.
+ * Use the approved Nigerian bank account verification flow instead.
  */
-export const POST = withErrorHandler(async (req: NextRequest) => {
-  requireValidOrigin(req);
-
-  const user = await requireOrganizerRole(extractBearerToken(req));
-  const profile = await getOrCreateOrganizerProfile(user.id);
-
-  const body = await req.json();
-  const validated = createPaymentAccountSchema.parse(body);
-
-  const created = await PaymentAccountService.createOrganizerAccount({
-    organizerId: profile.id,
-    actorUserId: user.id,
-    provider: validated.provider,
-    providerAccountId: validated.providerAccountId,
-    accountName: validated.accountName,
-    accountNumberLast4: validated.accountNumberLast4,
-    bankName: validated.bankName,
-    bankCode: validated.bankCode,
-    currency: validated.currency,
-    isDefault: validated.isDefault,
-    verifyWithProvider: validated.verifyWithProvider,
-  });
-
-  return apiSuccess(created, undefined, 201);
-});
+export async function POST() {
+  return NextResponse.json(
+    {
+      success: false,
+      error: {
+        code: "ENDPOINT_RETIRED",
+        message:
+          "Manual subaccount registration has been retired. Use the Nigerian bank account verification flow to link a payout account.",
+        supportedEndpoints: {
+          listBanks: "GET /api/organizer/bank-accounts/banks",
+          resolveAccount: "POST /api/organizer/bank-accounts/resolve",
+          confirmAndCreateSubaccount: "POST /api/organizer/bank-accounts/confirm",
+        },
+      },
+    },
+    { status: 410 }
+  );
+}

@@ -11,19 +11,18 @@ export const adminOrganizerListQuerySchema = z.object({
 
 export const adminOrganizerActionSchema = z
   .object({
-    action: z.enum(["VERIFY", "UNVERIFY", "SUSPEND", "REACTIVATE"]),
-    reason: z.string().trim().max(500).optional(),
+    action: z.enum(["SUSPEND"], {
+      errorMap: () => ({
+        message: "Only SUSPEND is supported as an organizer account-control action.",
+      }),
+    }),
+    reason: z
+      .string()
+      .trim()
+      .min(3, "A suspension reason (at least 3 characters) is required when suspending an organizer.")
+      .max(500),
   })
-  .strict()
-  .refine(
-    (data) =>
-      data.action !== "SUSPEND" ||
-      Boolean(data.reason && data.reason.trim().length >= 3),
-    {
-      message: "A suspension reason (at least 3 characters) is required when suspending an organizer.",
-      path: ["reason"],
-    }
-  );
+  .strict();
 
 export const adminAnalyticsQuerySchema = z.object({
   range: z.enum(["7d", "30d", "90d", "all"]).default("30d"),

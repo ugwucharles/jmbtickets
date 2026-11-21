@@ -7,6 +7,7 @@ import { initializePaymentSchema } from "@/lib/validations/payment.schema";
 import { PaymentService } from "@/lib/payments/payment-service";
 import { apiError, apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
+import { ForbiddenError } from "@/lib/api/api-error";
 
 export const dynamic = "force-dynamic";
 
@@ -17,15 +18,33 @@ function extractBearerToken(req: NextRequest): string | undefined {
 
 /**
  * POST /api/payments/initialize
- * Initializes a Paystack or Flutterwave checkout session using server-computed booking totals.
+ * Initializes a Paystack checkout session using server-computed booking totals.
+ * Supports authenticated customers and guest checkouts via guestAccessToken.
  */
 export const POST = withErrorHandler(async (req: NextRequest) => {
   requireValidOrigin(req);
 
-  const user = await requirePermission("bookings:create", extractBearerToken(req));
-  const ip = getClientIp(req);
+  const token = extractBearerToken(req);
+  let userId: string | null = null;
+  try {
+    const user = await requirePermission("bookings:create", token);
+    userId = user.id;
+  } catch (err) {
+    if (err instanceof ForbiddenError) {
+      throw err;
+    }
+    // Unauthenticated or guest checkout
+  }
 
-  const rateLimit = await rateLimitAuth("payment-init", `${ip}:${user.id}`);
+  const body = await req.json();
+  const validated = initializePaymentSchema.parse(body);
+
+  const ip = getClientIp(req);
+  const rateLimitKey = userId
+    ? `${ip}:${userId}`
+    : `${ip}:${validated.guestAccessToken || "guest-pay"}`;
+
+  const rateLimit = await rateLimitAuth("payment-init", rateLimitKey);
   if (!rateLimit.success) {
     const res = apiError(
       `Too many payment initialization attempts. Please try again in ${rateLimit.resetInSeconds} seconds.`,
@@ -37,14 +56,11 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     return res;
   }
 
-  const body = await req.json();
-  const validated = initializePaymentSchema.parse(body);
-
   // Derive callback base URL strictly from trusted server-side configuration (never request Host/Origin)
   const appBaseUrl = getTrustedAppBaseUrl();
 
   const result = await PaymentService.initializePayment(
-    user.id,
+    userId,
     validated,
     appBaseUrl
   );

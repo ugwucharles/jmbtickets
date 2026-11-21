@@ -34,6 +34,7 @@ import {
   majorToKoboBigInt,
 } from "@/lib/finance/fee-calculator";
 import { PlatformSettingsService } from "@/lib/finance/platform-settings-service";
+import { getActiveEmailProvider } from "@/lib/email/email-service";
 
 export class BookingService {
   /**
@@ -41,24 +42,58 @@ export class BookingService {
    * All ticket prices, currency, limits, sales windows, and totals are enforced strictly on the server.
    */
   static async createBooking(
-    userId: string,
+    userId: string | null,
     input: CreateBookingInput,
     now: Date = new Date()
   ) {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        phone: true,
-        isActive: true,
-      },
-    });
+    let user: {
+      id: string;
+      email: string;
+      firstName: string;
+      lastName: string;
+      phone: string | null;
+      isActive: boolean;
+    } | null = null;
 
-    if (!user || !user.isActive) {
-      throw new NotFoundError("Active user account not found.");
+    if (userId) {
+      user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          isActive: true,
+        },
+      });
+
+      if (!user || !user.isActive) {
+        throw new NotFoundError("Active user account not found.");
+      }
+    } else {
+      // Guest booking validation
+      if (!input.customerName || input.customerName.trim().length < 2) {
+        throw new BadRequestError(
+          "Customer full name is required for ticket delivery.",
+          "MISSING_CUSTOMER_NAME"
+        );
+      }
+      if (
+        !input.customerEmail ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.customerEmail.trim())
+      ) {
+        throw new BadRequestError(
+          "A valid email address is required for ticket delivery.",
+          "INVALID_CUSTOMER_EMAIL"
+        );
+      }
+      if (!input.customerPhone || input.customerPhone.trim().length < 7) {
+        throw new BadRequestError(
+          "A valid phone number is required for booking confirmation.",
+          "INVALID_CUSTOMER_PHONE"
+        );
+      }
     }
 
     const event = await prisma.event.findFirst({
@@ -218,9 +253,13 @@ export class BookingService {
 
     const customerName =
       input.customerName?.trim() ||
-      `${user.firstName} ${user.lastName}`.trim();
-    const customerEmail = input.customerEmail?.trim().toLowerCase() || user.email;
-    const customerPhone = input.customerPhone?.trim() || user.phone || null;
+      (user ? `${user.firstName} ${user.lastName}`.trim() : "Valued Customer");
+    const customerEmail =
+      input.customerEmail?.trim().toLowerCase() || (user ? user.email : "");
+    const customerPhone =
+      input.customerPhone?.trim() || (user ? user.phone : null);
+
+    const guestAccessToken = !user ? crypto.randomBytes(32).toString("hex") : null;
 
     // Generate unique booking reference
     let bookingReference = generateBookingReference();
@@ -247,7 +286,8 @@ export class BookingService {
         const created = await tx.booking.create({
           data: {
             bookingReference,
-            userId: user.id,
+            guestAccessToken,
+            userId: user ? user.id : null,
             eventId: event.id,
             customerName,
             customerEmail,
@@ -549,6 +589,249 @@ export class BookingService {
   }
 
   /**
+   * Retrieves a guest booking strictly by its cryptographically secure access token.
+   * Completely immune to IDOR: predictable IDs or references cannot access this endpoint.
+   */
+  static async getBookingByGuestAccessToken(token: string) {
+    if (!token || typeof token !== "string" || token.trim().length < 32) {
+      throw new NotFoundError("Booking not found.");
+    }
+
+    const booking = await prisma.booking.findUnique({
+      where: { guestAccessToken: token.trim() },
+      include: {
+        event: {
+          select: {
+            id: true,
+            organizerId: true,
+            title: true,
+            slug: true,
+            startsAt: true,
+            endsAt: true,
+            venue: true,
+            address: true,
+            city: true,
+            country: true,
+            isOnline: true,
+            bannerUrl: true,
+            currency: true,
+            organizer: {
+              select: {
+                id: true,
+                organizationName: true,
+                slug: true,
+                contactEmail: true,
+              },
+            },
+          },
+        },
+        items: {
+          include: {
+            ticketType: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                price: true,
+                currency: true,
+              },
+            },
+          },
+        },
+        payments: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            provider: true,
+            providerReference: true,
+            providerTransactionId: true,
+            amount: true,
+            currency: true,
+            status: true,
+            paymentMethod: true,
+            failureReason: true,
+            verifiedAt: true,
+            refundedAt: true,
+            createdAt: true,
+          },
+        },
+        tickets: {
+          orderBy: { createdAt: "asc" },
+          include: {
+            ticketType: {
+              select: { id: true, name: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!booking) {
+      throw new NotFoundError("Booking not found.");
+    }
+
+    return {
+      ...booking,
+      tickets: booking.tickets.map((t) => ({
+        ...t,
+        qrPayload:
+          booking.status === BookingStatus.CONFIRMED &&
+          t.status !== TicketStatus.REFUNDED &&
+          t.status !== TicketStatus.CANCELLED
+            ? buildTicketQrPayload(t)
+            : null,
+      })),
+    };
+  }
+
+  /**
+   * Secure booking recovery:
+   * Accepts customer email and optional bookingReference. Finds matching confirmed or pending bookings.
+   * Queues an email outbox message with secure access links for each booking.
+   * Dispatches the recovery email via the active email provider and updates outbox status.
+   * Always returns a generic success response to prevent email enumeration attacks.
+   */
+  static async requestGuestBookingRecovery(email: string, bookingReference?: string) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      throw new BadRequestError("Valid email address is required.", "INVALID_EMAIL");
+    }
+
+    const whereClause: {
+      customerEmail: { equals: string; mode: "insensitive" };
+      status: { in: BookingStatus[] };
+      bookingReference?: string;
+    } = {
+      customerEmail: { equals: normalizedEmail, mode: "insensitive" },
+      status: { in: [BookingStatus.CONFIRMED, BookingStatus.PENDING] },
+    };
+
+    if (bookingReference && bookingReference.trim()) {
+      whereClause.bookingReference = bookingReference.trim().toUpperCase();
+    }
+
+    const bookings = await prisma.booking.findMany({
+      where: whereClause,
+      select: {
+        id: true,
+        bookingReference: true,
+        guestAccessToken: true,
+        customerName: true,
+        customerEmail: true,
+        totalAmount: true,
+        currency: true,
+        status: true,
+        event: { select: { title: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    });
+
+    const emailProvider = getActiveEmailProvider();
+
+    for (const b of bookings) {
+      if (!b.guestAccessToken) continue;
+      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+      const accessUrl = `${appUrl}/bookings/guest?token=${b.guestAccessToken}`;
+      const idempotencyKey = `recovery:${b.id}:${Date.now()}`;
+      const subject = `Your JMBTickets Access Link: ${b.event.title} (${b.bookingReference})`;
+      const textBody = [
+        `Hello ${b.customerName || "Customer"},`,
+        "",
+        `You requested a secure access link for your ticket booking for "${b.event.title}".`,
+        "",
+        `Booking Reference: ${b.bookingReference}`,
+        `Status: ${b.status}`,
+        "",
+        `Access your booking and tickets securely online:`,
+        accessUrl,
+        "",
+        `If you did not request this link, you can safely ignore this email.`,
+      ].join("\n");
+
+      const htmlBody = `
+        <div style="font-family:sans-serif;color:#0f0e0c;max-width:600px;">
+          <h2>JMBTickets Booking Access</h2>
+          <p>Hello <strong>${b.customerName || "Customer"}</strong>,</p>
+          <p>You requested access to your booking for <strong>${b.event.title}</strong>.</p>
+          <p><strong>Booking Reference:</strong> ${b.bookingReference}<br/><strong>Status:</strong> ${b.status}</p>
+          <p><a href="${accessUrl}" style="display:inline-block;padding:10px 18px;background:#f5b93c;color:#0f0e0c;text-decoration:none;font-weight:bold;border-radius:4px;">Access Your Tickets</a></p>
+          <p><small>Or copy this link: <a href="${accessUrl}">${accessUrl}</a></small></p>
+          <p><small>If you did not request this link, you can safely ignore this email.</small></p>
+        </div>
+      `.trim();
+
+      const outbox = await prisma.emailOutbox.create({
+        data: {
+          idempotencyKey,
+          bookingId: b.id,
+          recipientEmail: normalizedEmail,
+          recipientName: b.customerName || "Customer",
+          subject,
+          emailType: "BOOKING_RECOVERY",
+          payload: {
+            bookingReference: b.bookingReference,
+            eventTitle: b.event.title,
+            accessUrl,
+            status: b.status,
+          },
+          status: "PENDING",
+          attempts: 0,
+          maxAttempts: 3,
+        },
+      });
+
+      try {
+        await emailProvider.sendEmail({
+          to: normalizedEmail,
+          subject,
+          body: textBody,
+          htmlBody,
+        });
+
+        await prisma.emailOutbox.update({
+          where: { id: outbox.id },
+          data: {
+            status: "SENT",
+            attempts: 1,
+            sentAt: new Date(),
+            lastError: null,
+          },
+        });
+      } catch (sendErr: unknown) {
+        const errorMsg = sendErr instanceof Error ? sendErr.message : "Email recovery dispatch failed";
+        console.error(`[Booking Recovery Email Failed] Booking ${b.id}:`, errorMsg);
+        await prisma.emailOutbox.update({
+          where: { id: outbox.id },
+          data: {
+            status: "FAILED",
+            attempts: 1,
+            lastError: errorMsg,
+          },
+        });
+      }
+    }
+
+    return {
+      success: true,
+      message:
+        "If any tickets or bookings match that email address, an access link has been sent to your inbox.",
+    };
+  }
+
+  /**
+   * Retired/Disabled: Direct token lookup by reference and email is retired to prevent
+   * enumeration and token exposure over HTTP. All recovery tokens must be delivered to
+   * the customer's email inbox via `requestGuestBookingRecovery`.
+   */
+  static async getGuestTokenByReferenceAndEmail(
+    _bookingReference: string,
+    _email: string
+  ): Promise<{ guestAccessToken: string; bookingId: string } | null> {
+    return null;
+  }
+
+  /**
    * Atomically expires a PENDING booking (PENDING -> EXPIRED) and releases its reserved inventory.
    * Conditional `updateMany({ where: { id, status: PENDING } })` guarantees inventory is released at most once.
    */
@@ -611,13 +894,18 @@ export class BookingService {
   }
 
   /**
-   * Cancels an unpaid PENDING booking on customer request and releases reserved inventory.
+   * Cancels an unpaid PENDING booking on customer or guest request and releases reserved inventory.
    */
   static async cancelPendingBooking(
     bookingId: string,
-    userId: string,
+    actorOrUserId: string | { userId?: string; guestAccessToken?: string },
     now: Date = new Date()
   ) {
+    const actor =
+      typeof actorOrUserId === "string"
+        ? { userId: actorOrUserId }
+        : actorOrUserId;
+
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
 
@@ -630,7 +918,11 @@ export class BookingService {
         throw new NotFoundError("Booking not found.");
       }
 
-      if (booking.userId !== userId) {
+      if (actor.userId && booking.userId !== actor.userId) {
+        throw new NotFoundError("Booking not found.");
+      }
+
+      if (actor.guestAccessToken && booking.guestAccessToken !== actor.guestAccessToken) {
         throw new NotFoundError("Booking not found.");
       }
 
