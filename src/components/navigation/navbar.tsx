@@ -34,7 +34,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-line/80 bg-paper/85 backdrop-blur-xl transition-colors">
-      <div className="v2-container h-18 lg:h-20 flex items-center justify-between">
+      <div className="v2-container h-[6.75rem] md:h-18 lg:h-20 flex items-center justify-between">
         {/* Brand Logo */}
         <div className="flex items-center gap-8">
           <Link href="/" className="inline-block relative z-10 py-1" aria-label="JMBTicket">
@@ -43,7 +43,7 @@ export function Navbar() {
               alt="JMBTicket"
               width={145}
               height={32}
-              className="h-8 lg:h-9 w-auto"
+              className="h-12 md:h-8 lg:h-9 w-auto"
               priority
             />
           </Link>
@@ -209,14 +209,6 @@ export function Navbar() {
 
         {/* Mobile Hamburger Toggle */}
         <div className="md:hidden flex items-center gap-2">
-          {(!user || canManageEvents) && (
-            <Link
-              href="/organizer/events/new"
-              className="btn-v2 btn-v2--primary btn-v2--sm py-1.5 px-3 text-xs"
-            >
-              + Create
-            </Link>
-          )}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
