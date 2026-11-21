@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   canUserAccessScanner,
   canUserAccessSuperAdmin,
@@ -16,6 +16,27 @@ export function Navbar() {
   const pathname = usePathname();
   const { user } = useAuthSession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 20);
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  // Lock body scroll when mobile menu is open
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [mobileMenuOpen]);
 
   const isActive = (path: string) => {
     if (path === "/" && pathname === "/") return true;
@@ -33,17 +54,29 @@ export function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-line/80 bg-paper/85 backdrop-blur-xl transition-colors">
+    <header
+      className={`sticky top-0 z-50 w-full transition-all duration-300 ${
+        mobileMenuOpen
+          ? "bg-plate/95 backdrop-blur-2xl border-b border-white/10"
+          : scrolled
+          ? "bg-plate/80 backdrop-blur-xl border-b border-white/10 shadow-lg"
+          : "bg-transparent border-b border-transparent"
+      }`}
+    >
       <div className="v2-container h-16 md:h-18 lg:h-20 flex items-center justify-between">
         {/* Brand Logo */}
         <div className="flex items-center gap-8">
-          <Link href="/" className="flex items-center relative z-10 -mt-1.5 md:mt-0 md:py-1" aria-label="JMBTicket">
+          <Link
+            href="/"
+            className="flex items-center relative z-10 -mt-0.5 md:mt-0 md:py-1"
+            aria-label="JMBTicket"
+          >
             <Image
-              src="/brand/logo.png"
+              src="/brand/logo-light.png"
               alt="JMBTicket"
               width={145}
               height={32}
-              className="h-12 md:h-8 lg:h-9 w-auto"
+              className="h-9 sm:h-9.5 md:h-8 lg:h-9 w-auto"
               priority
             />
           </Link>
@@ -55,8 +88,8 @@ export function Navbar() {
                 href="/events"
                 className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
                   isActive("/events")
-                    ? "bg-ink text-white rounded-lg"
-                    : "text-ink-soft hover:text-ink hover:bg-paper-deep rounded-lg"
+                    ? "bg-white/15 text-white rounded-lg"
+                    : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
                 }`}
               >
                 Explore Events
@@ -68,8 +101,8 @@ export function Navbar() {
                 href="/bookings"
                 className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
                   isActive("/bookings") || isActive("/tickets")
-                    ? "bg-ink text-white rounded-lg"
-                    : "text-ink-soft hover:text-ink hover:bg-paper-deep rounded-lg"
+                    ? "bg-white/15 text-white rounded-lg"
+                    : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
                 }`}
               >
                 My Tickets
@@ -82,8 +115,8 @@ export function Navbar() {
                   href="/organizer/dashboard"
                   className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
                     isActive("/organizer/dashboard")
-                      ? "bg-ink text-white rounded-lg"
-                      : "text-ink-soft hover:text-ink hover:bg-paper-deep rounded-lg"
+                      ? "bg-white/15 text-white rounded-lg"
+                      : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
                   }`}
                 >
                   Dashboard
@@ -92,8 +125,8 @@ export function Navbar() {
                   href="/organizer/events"
                   className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
                     isActive("/organizer/events") && !pathname.endsWith("/new")
-                      ? "bg-ink text-white rounded-lg"
-                      : "text-ink-soft hover:text-ink hover:bg-paper-deep rounded-lg"
+                      ? "bg-white/15 text-white rounded-lg"
+                      : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
                   }`}
                 >
                   My Events
@@ -102,8 +135,8 @@ export function Navbar() {
                   href="/organizer/staff"
                   className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
                     isActive("/organizer/staff")
-                      ? "bg-paper-alt text-ink border border-line"
-                      : "text-ink-soft hover:text-ink hover:bg-paper-alt"
+                      ? "bg-white/10 text-white border border-white/15 rounded-lg"
+                      : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
                   }`}
                 >
                   Staff
@@ -112,8 +145,8 @@ export function Navbar() {
                   href="/organizer/payment-accounts"
                   className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
                     isActive("/organizer/payment-accounts")
-                      ? "bg-paper-alt text-ink border border-line"
-                      : "text-ink-soft hover:text-ink hover:bg-paper-alt"
+                      ? "bg-white/10 text-white border border-white/15 rounded-lg"
+                      : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
                   }`}
                 >
                   Payouts
@@ -127,7 +160,7 @@ export function Navbar() {
                 className={`px-3.5 py-2 rounded-sm text-sm font-bold transition-colors ${
                   isActive("/admin")
                     ? "bg-plate text-amber border border-plate"
-                    : "text-ink hover:text-plate hover:bg-amber/20"
+                    : "text-amber hover:bg-amber/15 rounded-lg"
                 }`}
               >
                 Super Admin
@@ -139,8 +172,8 @@ export function Navbar() {
                 href="/scanner"
                 className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
                   isActive("/scanner")
-                    ? "bg-paper-alt text-ink border border-line"
-                    : "text-ink-soft hover:text-ink hover:bg-paper-alt"
+                    ? "bg-white/10 text-white border border-white/15 rounded-lg"
+                    : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
                 }`}
               >
                 QR Scanner
@@ -170,21 +203,21 @@ export function Navbar() {
           )}
 
           {user ? (
-            <div className="flex items-center gap-3 pl-2 border-l border-line">
+            <div className="flex items-center gap-3 pl-2 border-l border-white/15">
               <Link
                 href="/profile"
-                className="flex items-center gap-2 text-sm text-ink-soft hover:text-ink"
+                className="flex items-center gap-2 text-sm text-white/80 hover:text-white"
               >
-                <div className="w-8 h-8 rounded-full bg-paper-deep border border-line-strong flex items-center justify-center font-bold text-xs text-ink uppercase">
+                <div className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center font-bold text-xs text-white uppercase">
                   {user.firstName ? user.firstName.charAt(0) : "U"}
                 </div>
-                <span className="font-semibold text-xs text-ink max-w-[120px] truncate">
+                <span className="font-semibold text-xs text-white max-w-[120px] truncate">
                   {user.firstName || user.email}
                 </span>
               </Link>
               <button
                 onClick={handleSignOut}
-                className="px-2.5 py-1 text-xs text-ink-muted hover:text-critical font-medium transition-colors"
+                className="px-2.5 py-1 text-xs text-white/60 hover:text-critical font-medium transition-colors"
               >
                 Sign out
               </button>
@@ -193,13 +226,13 @@ export function Navbar() {
             <div className="flex items-center gap-2">
               <Link
                 href="/login"
-                className="btn-v2 btn-v2--ghost btn-v2--sm"
+                className="btn-v2 btn-v2--ghost btn-v2--sm !text-white hover:!bg-white/10"
               >
                 Sign In
               </Link>
               <Link
                 href="/register"
-                className="btn-v2 btn-v2--ink btn-v2--sm"
+                className="btn-v2 btn-v2--primary btn-v2--sm"
               >
                 Register
               </Link>
@@ -212,7 +245,7 @@ export function Navbar() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="relative w-11 h-11 rounded-full border border-line bg-paper-alt/60 text-ink hover:bg-paper-deep active:scale-95 transition-all flex items-center justify-center"
+            className="relative w-11 h-11 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 backdrop-blur-sm active:scale-95 transition-all flex items-center justify-center"
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
           >
@@ -232,19 +265,33 @@ export function Navbar() {
         </div>
       </div>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Backdrop Blur: Deep blur on entire background page when nav opens */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-line bg-paper px-4 pt-3 pb-6 space-y-3">
-          <nav className="flex flex-col space-y-1">
+        <div
+          className="fixed inset-0 top-16 md:hidden z-40 bg-black/80 backdrop-blur-2xl transition-all duration-300"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Mobile Drawer Content */}
+      {mobileMenuOpen && (
+        <div className="relative z-50 md:hidden border-t border-white/10 bg-plate/95 text-white backdrop-blur-2xl px-5 pt-3 pb-8 space-y-4 shadow-2xl">
+          <nav className="flex flex-col space-y-1.5">
             {!isStaffScanner && (
               <Link
                 href="/events"
                 onClick={() => setMobileMenuOpen(false)}
-                className={`px-3 py-2 rounded-sm text-sm font-semibold ${
-                  isActive("/events") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                  isActive("/events")
+                    ? "bg-amber text-ink font-bold shadow-sm"
+                    : "text-white/85 hover:text-white hover:bg-white/10"
                 }`}
               >
-                Explore Events
+                <span>Explore Events</span>
+                <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
               </Link>
             )}
             {user ? (
@@ -253,13 +300,16 @@ export function Navbar() {
                   <Link
                     href="/bookings"
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`px-3 py-2 rounded-sm text-sm font-semibold ${
+                    className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
                       isActive("/bookings") || isActive("/tickets")
-                        ? "bg-paper-alt text-ink border border-line"
-                        : "text-ink-soft"
+                        ? "bg-amber text-ink font-bold shadow-sm"
+                        : "text-white/85 hover:text-white hover:bg-white/10"
                     }`}
                   >
-                    My Tickets
+                    <span>My Tickets</span>
+                    <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
                   </Link>
                 )}
                 {canManageEvents && (
@@ -267,38 +317,58 @@ export function Navbar() {
                     <Link
                       href="/organizer/dashboard"
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`px-3 py-2 rounded-sm text-sm font-semibold ${
-                        isActive("/organizer/dashboard") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                      className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                        isActive("/organizer/dashboard")
+                          ? "bg-amber text-ink font-bold shadow-sm"
+                          : "text-white/85 hover:text-white hover:bg-white/10"
                       }`}
                     >
-                      Organizer Dashboard
+                      <span>Organizer Dashboard</span>
+                      <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
                     </Link>
                     <Link
                       href="/organizer/events"
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`px-3 py-2 rounded-sm text-sm font-semibold ${
-                        isActive("/organizer/events") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                      className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                        isActive("/organizer/events")
+                          ? "bg-amber text-ink font-bold shadow-sm"
+                          : "text-white/85 hover:text-white hover:bg-white/10"
                       }`}
                     >
-                      My Events
+                      <span>My Events</span>
+                      <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
                     </Link>
                     <Link
                       href="/organizer/staff"
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`px-3 py-2 rounded-sm text-sm font-semibold ${
-                        isActive("/organizer/staff") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                      className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                        isActive("/organizer/staff")
+                          ? "bg-amber text-ink font-bold shadow-sm"
+                          : "text-white/85 hover:text-white hover:bg-white/10"
                       }`}
                     >
-                      Team & Staff
+                      <span>Team & Staff</span>
+                      <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
                     </Link>
                     <Link
                       href="/organizer/payment-accounts"
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`px-3 py-2 rounded-sm text-sm font-semibold ${
-                        isActive("/organizer/payment-accounts") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                      className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                        isActive("/organizer/payment-accounts")
+                          ? "bg-amber text-ink font-bold shadow-sm"
+                          : "text-white/85 hover:text-white hover:bg-white/10"
                       }`}
                     >
-                      Payment Accounts
+                      <span>Payment Accounts</span>
+                      <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
                     </Link>
                   </>
                 )}
@@ -306,54 +376,69 @@ export function Navbar() {
                   <Link
                     href="/admin"
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`px-3 py-2 rounded-sm text-sm font-bold ${
-                      isActive("/admin") ? "bg-plate text-amber" : "text-ink"
+                    className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-bold transition-all ${
+                      isActive("/admin") ? "bg-amber text-ink shadow-sm" : "text-amber hover:bg-amber/15"
                     }`}
                   >
-                    Super Admin Console
+                    <span>Super Admin Console</span>
+                    <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
                   </Link>
                 )}
                 {canScanTickets && (
                   <Link
                     href="/scanner"
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`px-3 py-2 rounded-sm text-sm font-semibold ${
-                      isActive("/scanner") ? "bg-paper-alt text-ink border border-line" : "text-ink-soft"
+                    className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                      isActive("/scanner")
+                        ? "bg-amber text-ink font-bold shadow-sm"
+                        : "text-white/85 hover:text-white hover:bg-white/10"
                     }`}
                   >
-                    QR Ticket Scanner
+                    <span>QR Ticket Scanner</span>
+                    <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
                   </Link>
                 )}
-                <Link
-                  href="/profile"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="px-3 py-2 rounded-sm text-sm font-semibold text-ink-soft"
-                >
-                  My Account ({user.email})
-                </Link>
-                <button
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    handleSignOut();
-                  }}
-                  className="text-left px-3 py-2 text-sm text-critical font-semibold"
-                >
-                  Sign Out
-                </button>
+                <div className="pt-2 border-t border-white/10 flex items-center justify-between px-2">
+                  <Link
+                    href="/profile"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 text-sm text-white/80 hover:text-white"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-white/15 border border-white/20 flex items-center justify-center font-bold text-xs text-white uppercase">
+                      {user.firstName ? user.firstName.charAt(0) : "U"}
+                    </div>
+                    <span className="font-semibold text-sm text-white max-w-[150px] truncate">
+                      {user.firstName || user.email}
+                    </span>
+                  </Link>
+                  <button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      handleSignOut();
+                    }}
+                    className="px-3 py-1.5 text-xs text-critical hover:bg-critical/10 rounded-lg font-semibold transition-colors"
+                  >
+                    Sign Out
+                  </button>
+                </div>
               </>
             ) : (
-              <div className="pt-2 border-t border-line flex flex-col gap-2">
+              <div className="pt-3 border-t border-white/10 flex flex-col gap-2.5">
                 <Link
                   href="/login"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="btn-v2 btn-v2--outline w-full text-center"
+                  className="btn-v2 btn-v2--outline w-full text-center !bg-white/10 !text-white !border-white/25 py-3 rounded-xl font-semibold"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/register"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="btn-v2 btn-v2--ink w-full text-center"
+                  className="btn-v2 btn-v2--primary w-full text-center py-3 rounded-xl font-semibold"
                 >
                   Create Account
                 </Link>

@@ -7,26 +7,40 @@ export default function HomePage() {
     <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
       <Navbar />
 
-      <main className="flex-1 flex flex-col">
-        {/* Hero: Apple Minimalism + Samsung Bold Imagery + JMBTickets Black & Gold */}
-        <section className="relative overflow-hidden border-b border-line bg-paper py-16 sm:py-24 lg:py-32">
-          <div className="v2-container">
+      <main className="flex-1 flex flex-col -mt-16 md:-mt-18 lg:-mt-20">
+        {/* Hero: Stage Image Background + Dark Overlay + Apple/Samsung Bold Imagery */}
+        <section className="relative overflow-hidden border-b border-white/10 bg-plate text-white pt-24 sm:pt-32 lg:pt-36 pb-16 sm:pb-24 lg:pb-32">
+          {/* Background image & dark overlay covering both header and hero */}
+          <div className="absolute inset-0 z-0">
+            <Image
+              src="/images/hero-bg.jpg"
+              alt="JMBTicket Live Concert Stage"
+              fill
+              className="object-cover object-center scale-105"
+              priority
+            />
+            {/* Dark overlay above it */}
+            <div className="absolute inset-0 bg-black/75 backdrop-blur-[1px]" />
+            <div className="absolute inset-0 bg-gradient-to-t from-plate via-plate/50 to-black/70" />
+          </div>
+
+          <div className="v2-container relative z-10">
             <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
               {/* Left Column */}
               <div className="lg:col-span-7 space-y-7 animate-fade-up">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 text-[11px] font-bold tracking-wider uppercase text-ink bg-amber-tint border border-amber/40 rounded-full">
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 text-[11px] font-bold tracking-wider uppercase text-amber bg-amber/15 border border-amber/40 rounded-full backdrop-blur-sm">
                   <span className="w-2 h-2 rounded-full bg-amber animate-pulse" />
                   Live Ticketing &amp; Event Platform
                 </div>
 
-                <h1 className="font-display text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-ink leading-[1.03]">
+                <h1 className="font-display text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-white leading-[1.03]">
                   Discover live events.
-                  <span className="block text-ink-muted font-bold mt-1">
+                  <span className="block text-amber font-bold mt-1">
                     Own every moment.
                   </span>
                 </h1>
 
-                <p className="text-base sm:text-lg text-ink-soft max-w-xl leading-relaxed">
+                <p className="text-base sm:text-lg text-white/85 max-w-xl leading-relaxed">
                   Browse concerts, conferences, festivals, and curated experiences—or launch your own event with verified Paystack payouts and instant QR check-ins.
                 </p>
 
@@ -53,27 +67,27 @@ export default function HomePage() {
 
                   <Link
                     href="/organizer/dashboard"
-                    className="btn-v2 btn-v2--ink btn-v2--lg"
+                    className="btn-v2 btn-v2--outline btn-v2--lg !bg-white/10 !text-white !border-white/25 hover:!bg-white/20 hover:!border-white/40 backdrop-blur-sm"
                   >
                     Host an Event
                   </Link>
                 </div>
 
-                <div className="pt-6 flex flex-wrap items-center gap-x-8 gap-y-2 text-xs font-medium text-ink-muted border-t border-line">
+                <div className="pt-6 flex flex-wrap items-center gap-x-8 gap-y-2 text-xs font-medium text-white/80 border-t border-white/15">
                   <div className="flex items-center gap-2">
-                    <span className="w-4 h-4 rounded-full bg-amber-tint text-accent flex items-center justify-center font-bold text-[10px]">
+                    <span className="w-4 h-4 rounded-full bg-amber/20 text-amber flex items-center justify-center font-bold text-[10px]">
                       ✓
                     </span>
                     Cryptographic QR Passes
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="w-4 h-4 rounded-full bg-amber-tint text-accent flex items-center justify-center font-bold text-[10px]">
+                    <span className="w-4 h-4 rounded-full bg-amber/20 text-amber flex items-center justify-center font-bold text-[10px]">
                       ✓
                     </span>
                     Verified Paystack Subaccounts
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="w-4 h-4 rounded-full bg-amber-tint text-accent flex items-center justify-center font-bold text-[10px]">
+                    <span className="w-4 h-4 rounded-full bg-amber/20 text-amber flex items-center justify-center font-bold text-[10px]">
                       ✓
                     </span>
                     Transparent Fee Breakdown
@@ -81,9 +95,9 @@ export default function HomePage() {
                 </div>
               </div>
 
-              {/* Right Column: Samsung-style Bold Photography + Black/Glass Overlay */}
+              {/* Right Column: Featured Event Card with glassmorphism */}
               <div className="lg:col-span-5 relative">
-                <div className="relative rounded-2xl overflow-hidden bg-plate border border-line-strong shadow-over aspect-[4/3] sm:aspect-[5/4] lg:aspect-[4/5] group">
+                <div className="relative rounded-2xl overflow-hidden bg-plate/90 border border-white/20 shadow-2xl aspect-[4/3] sm:aspect-[5/4] lg:aspect-[4/5] group backdrop-blur-sm">
                   <Image
                     src="/images/hero-1.jpg"
                     alt="JMBTicket Live Events"
@@ -93,10 +107,10 @@ export default function HomePage() {
                     sizes="(max-width: 1024px) 100vw, 40vw"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-plate via-plate/25 to-transparent pointer-events-none" />
-                  <div className="absolute bottom-5 left-5 right-5 p-4 rounded-xl event-card-glass text-white pointer-events-none">
+                  <div className="absolute bottom-5 left-5 right-5 p-4 rounded-xl bg-black/60 backdrop-blur-md border border-white/15 text-white pointer-events-none">
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <span className="badge-v2 badge-v2--amber">Featured</span>
-                      <span className="text-[11px] font-semibold text-amber-on-dark uppercase tracking-wider">
+                      <span className="text-[11px] font-semibold text-amber uppercase tracking-wider">
                         Instant Entry
                       </span>
                     </div>
