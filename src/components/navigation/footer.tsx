@@ -27,7 +27,7 @@ export function Footer() {
           <div className="md:col-span-5 space-y-4">
             <Link href="/" className="inline-block">
               <Image
-                src="/brand/logo-light.png"
+                src="/brand/logo.png"
                 alt="JMBTicket"
                 width={145}
                 height={32}
