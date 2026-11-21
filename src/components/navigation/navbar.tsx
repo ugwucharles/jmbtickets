@@ -18,9 +18,12 @@ export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
+  const isHome = pathname === "/";
+  const isWhiteBg = !isHome || scrolled;
+
   useEffect(() => {
     const handleScroll = () => {
-      setScrolled(window.scrollY > 20);
+      setScrolled(window.scrollY > 80);
     };
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
@@ -58,23 +61,27 @@ export function Navbar() {
       className={`sticky top-0 z-50 w-full transition-all duration-200 ${
         mobileMenuOpen
           ? "bg-plate border-b border-white/10"
+          : isWhiteBg
+          ? "bg-paper/95 border-b border-line shadow-sm"
           : "bg-transparent border-b border-transparent"
       }`}
     >
       <div className="v2-container h-16 md:h-18 lg:h-20 flex items-center justify-between">
-        {/* Brand Logo */}
+        {/* Brand Logo with Adaptive Color & Flip Effect */}
         <div className="flex items-center gap-8">
           <Link
             href="/"
-            className="flex items-center relative z-10 -mt-0.5 md:mt-0 md:py-1"
+            className="flex items-center relative z-10 -mt-0.5 md:mt-0 md:py-1 transition-transform duration-300 hover:scale-105 active:scale-95"
             aria-label="JMBTicket"
           >
             <Image
-              src="/brand/logo.png"
+              src={isWhiteBg ? "/brand/logo-dark.png" : "/brand/logo.png"}
               alt="JMBTicket"
               width={145}
               height={32}
-              className="h-9 sm:h-9.5 md:h-8 lg:h-9 w-auto"
+              className={`h-9 sm:h-9.5 md:h-8 lg:h-9 w-auto transition-all duration-300 ${
+                scrolled ? "scale-[0.98]" : "scale-100"
+              }`}
               priority
             />
           </Link>
@@ -84,10 +91,14 @@ export function Navbar() {
             {!isStaffScanner && (
               <Link
                 href="/events"
-                className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
                   isActive("/events")
-                    ? "bg-white/15 text-white rounded-lg"
-                    : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
+                    ? isWhiteBg
+                      ? "bg-ink text-white"
+                      : "bg-white/20 text-white"
+                    : isWhiteBg
+                    ? "text-ink-soft hover:text-ink hover:bg-paper-deep"
+                    : "text-white/80 hover:text-white hover:bg-white/10"
                 }`}
               >
                 Explore Events
@@ -97,10 +108,14 @@ export function Navbar() {
             {user && !isStaffScanner && (
               <Link
                 href="/bookings"
-                className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
                   isActive("/bookings") || isActive("/tickets")
-                    ? "bg-white/15 text-white rounded-lg"
-                    : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
+                    ? isWhiteBg
+                      ? "bg-ink text-white"
+                      : "bg-white/20 text-white"
+                    : isWhiteBg
+                    ? "text-ink-soft hover:text-ink hover:bg-paper-deep"
+                    : "text-white/80 hover:text-white hover:bg-white/10"
                 }`}
               >
                 My Tickets
@@ -111,40 +126,56 @@ export function Navbar() {
               <>
                 <Link
                   href="/organizer/dashboard"
-                  className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                  className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
                     isActive("/organizer/dashboard")
-                      ? "bg-white/15 text-white rounded-lg"
-                      : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
+                      ? isWhiteBg
+                        ? "bg-ink text-white"
+                        : "bg-white/20 text-white"
+                      : isWhiteBg
+                      ? "text-ink-soft hover:text-ink hover:bg-paper-deep"
+                      : "text-white/80 hover:text-white hover:bg-white/10"
                   }`}
                 >
                   Dashboard
                 </Link>
                 <Link
                   href="/organizer/events"
-                  className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                  className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
                     isActive("/organizer/events") && !pathname.endsWith("/new")
-                      ? "bg-white/15 text-white rounded-lg"
-                      : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
+                      ? isWhiteBg
+                        ? "bg-ink text-white"
+                        : "bg-white/20 text-white"
+                      : isWhiteBg
+                      ? "text-ink-soft hover:text-ink hover:bg-paper-deep"
+                      : "text-white/80 hover:text-white hover:bg-white/10"
                   }`}
                 >
                   My Events
                 </Link>
                 <Link
                   href="/organizer/staff"
-                  className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                  className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
                     isActive("/organizer/staff")
-                      ? "bg-white/10 text-white border border-white/15 rounded-lg"
-                      : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
+                      ? isWhiteBg
+                        ? "bg-paper-deep text-ink border border-line"
+                        : "bg-white/10 text-white border border-white/15"
+                      : isWhiteBg
+                      ? "text-ink-soft hover:text-ink hover:bg-paper-deep"
+                      : "text-white/80 hover:text-white hover:bg-white/10"
                   }`}
                 >
                   Staff
                 </Link>
                 <Link
                   href="/organizer/payment-accounts"
-                  className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                  className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
                     isActive("/organizer/payment-accounts")
-                      ? "bg-white/10 text-white border border-white/15 rounded-lg"
-                      : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
+                      ? isWhiteBg
+                        ? "bg-paper-deep text-ink border border-line"
+                        : "bg-white/10 text-white border border-white/15"
+                      : isWhiteBg
+                      ? "text-ink-soft hover:text-ink hover:bg-paper-deep"
+                      : "text-white/80 hover:text-white hover:bg-white/10"
                   }`}
                 >
                   Payouts
@@ -155,10 +186,12 @@ export function Navbar() {
             {isSuperAdmin && (
               <Link
                 href="/admin"
-                className={`px-3.5 py-2 rounded-sm text-sm font-bold transition-colors ${
+                className={`px-3.5 py-2 rounded-lg text-sm font-bold transition-colors ${
                   isActive("/admin")
                     ? "bg-plate text-amber border border-plate"
-                    : "text-amber hover:bg-amber/15 rounded-lg"
+                    : isWhiteBg
+                    ? "text-ink hover:text-amber"
+                    : "text-amber hover:bg-amber/15"
                 }`}
               >
                 Super Admin
@@ -168,10 +201,14 @@ export function Navbar() {
             {canScanTickets && (
               <Link
                 href="/scanner"
-                className={`px-3.5 py-2 rounded-sm text-sm font-semibold transition-colors ${
+                className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
                   isActive("/scanner")
-                    ? "bg-white/10 text-white border border-white/15 rounded-lg"
-                    : "text-white/75 hover:text-white hover:bg-white/10 rounded-lg"
+                    ? isWhiteBg
+                      ? "bg-paper-deep text-ink border border-line"
+                      : "bg-white/10 text-white border border-white/15"
+                    : isWhiteBg
+                    ? "text-ink-soft hover:text-ink hover:bg-paper-deep"
+                    : "text-white/80 hover:text-white hover:bg-white/10"
                 }`}
               >
                 QR Scanner
@@ -185,7 +222,7 @@ export function Navbar() {
           {(!user || canManageEvents) && (
             <Link
               href="/organizer/events/new"
-              className="btn-v2 btn-v2--primary btn-v2--sm text-xs uppercase tracking-wider"
+              className="btn-v2 btn-v2--primary btn-v2--sm rounded-full text-xs uppercase tracking-wider"
             >
               <svg
                 className="w-4 h-4"
@@ -201,21 +238,25 @@ export function Navbar() {
           )}
 
           {user ? (
-            <div className="flex items-center gap-3 pl-2 border-l border-white/15">
+            <div className={`flex items-center gap-3 pl-2 border-l ${isWhiteBg ? "border-line" : "border-white/15"}`}>
               <Link
                 href="/profile"
-                className="flex items-center gap-2 text-sm text-white/80 hover:text-white"
+                className={`flex items-center gap-2 text-sm ${isWhiteBg ? "text-ink-soft hover:text-ink" : "text-white/80 hover:text-white"}`}
               >
-                <div className="w-8 h-8 rounded-full bg-white/10 border border-white/20 flex items-center justify-center font-bold text-xs text-white uppercase">
+                <div className={`w-8 h-8 rounded-full border flex items-center justify-center font-bold text-xs uppercase ${
+                  isWhiteBg
+                    ? "bg-paper-deep border-line-strong text-ink"
+                    : "bg-white/10 border-white/20 text-white"
+                }`}>
                   {user.firstName ? user.firstName.charAt(0) : "U"}
                 </div>
-                <span className="font-semibold text-xs text-white max-w-[120px] truncate">
+                <span className={`font-semibold text-xs max-w-[120px] truncate ${isWhiteBg ? "text-ink" : "text-white"}`}>
                   {user.firstName || user.email}
                 </span>
               </Link>
               <button
                 onClick={handleSignOut}
-                className="px-2.5 py-1 text-xs text-white/60 hover:text-critical font-medium transition-colors"
+                className="px-2.5 py-1 text-xs text-ink-muted hover:text-critical font-medium transition-colors"
               >
                 Sign out
               </button>
@@ -224,13 +265,13 @@ export function Navbar() {
             <div className="flex items-center gap-2">
               <Link
                 href="/login"
-                className="btn-v2 btn-v2--ghost btn-v2--sm !text-white hover:!bg-white/10"
+                className={`btn-v2 btn-v2--ghost btn-v2--sm rounded-full ${isWhiteBg ? "" : "!text-white hover:!bg-white/10"}`}
               >
                 Sign In
               </Link>
               <Link
                 href="/register"
-                className="btn-v2 btn-v2--primary btn-v2--sm"
+                className="btn-v2 btn-v2--primary btn-v2--sm rounded-full"
               >
                 Register
               </Link>
@@ -238,24 +279,29 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Mobile Hamburger Toggle */}
+        {/* Mobile Hamburger Toggle: 2 dashes (top Black, bottom Gold) */}
         <div className="md:hidden flex items-center gap-2">
           <button
             type="button"
             onClick={() => setMobileMenuOpen((open) => !open)}
-            className="relative z-50 w-11 h-11 rounded-full border border-white/20 bg-black/40 text-white hover:bg-white/10 active:scale-95 transition-all flex items-center justify-center focus:outline-none"
+            className="relative z-50 w-11 h-11 rounded-full border border-line bg-paper text-ink hover:bg-paper-deep shadow-sm active:scale-95 transition-all flex items-center justify-center focus:outline-none"
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
           >
-            {mobileMenuOpen ? (
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            ) : (
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            )}
+            <span className="relative block w-5 h-3.5">
+              {/* Top Dash - Black */}
+              <span
+                className={`absolute right-0 h-[2.5px] rounded-full bg-ink transition-all duration-300 ease-out ${
+                  mobileMenuOpen ? "top-1/2 -translate-y-1/2 w-5 rotate-45" : "top-0 w-5"
+                }`}
+              />
+              {/* Bottom Dash - Gold */}
+              <span
+                className={`absolute right-0 h-[2.5px] rounded-full bg-amber transition-all duration-300 ease-out ${
+                  mobileMenuOpen ? "top-1/2 -translate-y-1/2 w-5 -rotate-45" : "top-2.5 w-3"
+                }`}
+              />
+            </span>
           </button>
         </div>
       </div>
