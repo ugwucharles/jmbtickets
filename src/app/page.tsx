@@ -28,11 +28,6 @@ export default function HomePage() {
             <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
               {/* Left Column */}
               <div className="lg:col-span-7 space-y-7 animate-fade-up">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 text-[11px] font-bold tracking-wider uppercase text-amber bg-amber/15 border border-amber/40 rounded-full backdrop-blur-sm">
-                  <span className="w-2 h-2 rounded-full bg-amber animate-pulse" />
-                  Live Ticketing &amp; Event Platform
-                </div>
-
                 <h1 className="font-display text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-white leading-[1.03]">
                   Discover live events.
                   <span className="block text-amber font-bold mt-1">
