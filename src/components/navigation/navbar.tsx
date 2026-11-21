@@ -86,23 +86,6 @@ export function Navbar() {
 
           {/* Desktop Navigation Links */}
           <nav className="hidden md:flex items-center gap-1.5" aria-label="Main Navigation">
-            {!isStaffScanner && (
-              <Link
-                href="/events"
-                className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
-                  isActive("/events")
-                    ? isWhiteBg
-                      ? "bg-ink text-white"
-                      : "bg-white/20 text-white"
-                    : isWhiteBg
-                    ? "text-ink-soft hover:text-ink hover:bg-paper-deep"
-                    : "text-white/80 hover:text-white hover:bg-white/10"
-                }`}
-              >
-                Explore Events
-              </Link>
-            )}
-
             {user && !isStaffScanner && (
               <Link
                 href="/bookings"
@@ -217,24 +200,6 @@ export function Navbar() {
 
         {/* Right Actions */}
         <div className="hidden md:flex items-center gap-3">
-          {(!user || canManageEvents) && (
-            <Link
-              href="/organizer/events/new"
-              className="btn-v2 btn-v2--primary btn-v2--sm rounded-full text-xs uppercase tracking-wider"
-            >
-              <svg
-                className="w-4 h-4"
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path d="M10 4v12M4 10h12" strokeLinecap="round" />
-              </svg>
-              Create Event
-            </Link>
-          )}
-
           {user ? (
             <div className={`flex items-center gap-3 pl-2 border-l ${isWhiteBg ? "border-line" : "border-white/15"}`}>
               <Link
@@ -266,12 +231,6 @@ export function Navbar() {
                 className={`btn-v2 btn-v2--ghost btn-v2--sm rounded-full ${isWhiteBg ? "" : "!text-white hover:!bg-white/10"}`}
               >
                 Sign In
-              </Link>
-              <Link
-                href="/register"
-                className="btn-v2 btn-v2--primary btn-v2--sm rounded-full"
-              >
-                Register
               </Link>
             </div>
           )}
