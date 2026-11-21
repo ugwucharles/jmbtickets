@@ -85,8 +85,8 @@ export default async function HomePage() {
       <Navbar />
 
       <main className="flex-1 flex flex-col -mt-16 md:-mt-18 lg:-mt-20">
-        {/* Hero: Stage Image Background + Gentle Overlay */}
-        <section className="relative overflow-hidden border-b border-white/10 bg-plate text-white pt-24 sm:pt-32 lg:pt-36 pb-16 sm:pb-24 lg:pb-32">
+        {/* Hero: Stage Image Background + Dark Overlay */}
+        <section className="relative overflow-hidden border-b border-white/10 bg-plate text-white pt-28 sm:pt-36 lg:pt-44 pb-20 sm:pb-28 lg:pb-36">
           {/* Background image & dark overlay covering both header and hero */}
           <div className="absolute inset-0 z-0">
             <Image
@@ -96,115 +96,64 @@ export default async function HomePage() {
               className="object-cover object-top sm:object-center"
               priority
             />
-            {/* Gentle dark overlay so stage lights and colors are vibrant */}
-            <div className="absolute inset-0 bg-black/35" />
-            <div className="absolute inset-0 bg-gradient-to-t from-plate/90 via-transparent to-black/35" />
+            {/* Balanced dark overlay so stage lights are visible and text is crystal clear */}
+            <div className="absolute inset-0 bg-black/55" />
+            <div className="absolute inset-0 bg-gradient-to-t from-plate via-black/35 to-black/55" />
           </div>
 
           <div className="v2-container relative z-10">
-            <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
-              {/* Left Column */}
-              <div className="lg:col-span-7 space-y-7 animate-fade-up">
-                <h1 className="font-display text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-white leading-[1.03] drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
-                  Discover live events.
-                  <span className="block text-amber font-bold mt-1">
-                    Own every moment.
-                  </span>
-                </h1>
+            <div className="max-w-3xl space-y-7 animate-fade-up">
+              <h1 className="font-display text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white leading-[1.05] drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]">
+                Discover live events.
+                <span className="block text-amber font-bold mt-2">
+                  Own every moment.
+                </span>
+              </h1>
 
-                <p className="text-base sm:text-lg text-white/90 max-w-xl leading-relaxed drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]">
-                  Browse concerts, conferences, festivals, and curated experiences—or launch your own event with verified Paystack payouts and instant QR check-ins.
-                </p>
+              <p className="text-lg sm:text-xl text-white/90 max-w-2xl leading-relaxed drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
+                Browse concerts, conferences, festivals, and curated experiences—or launch your own event with verified Paystack payouts and instant QR check-ins.
+              </p>
 
-                <div className="flex flex-wrap items-center gap-3.5 pt-1">
-                  <Link
-                    href="/events"
-                    className="btn-v2 btn-v2--primary btn-v2--lg rounded-full shadow-lg"
+              <div className="flex flex-wrap items-center gap-4 pt-2">
+                <Link
+                  href="/events"
+                  className="btn-v2 btn-v2--primary btn-v2--lg rounded-full shadow-gold hover:scale-[1.02] transition-all"
+                >
+                  <span>Explore Events</span>
+                  <svg
+                    className="w-4 h-4"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
                   >
-                    <span>Explore Events</span>
-                    <svg
-                      className="w-4 h-4"
-                      viewBox="0 0 20 20"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                    >
-                      <path
-                        d="M4 10h12M10 4l6 6-6 6"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </Link>
+                    <path
+                      d="M4 10h12M10 4l6 6-6 6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </Link>
 
-                  <Link
-                    href="/organizer/dashboard"
-                    className="btn-v2 btn-v2--outline btn-v2--lg rounded-full !bg-black/35 !text-white !border-white/30 hover:!bg-black/55 hover:!border-white/50 backdrop-blur-md shadow-lg"
-                  >
-                    Host an Event
-                  </Link>
-                </div>
-
-                <div className="pt-6 flex flex-wrap items-center gap-x-8 gap-y-2 text-xs font-medium text-white/90 border-t border-white/20">
-                  <div className="flex items-center gap-2">
-                    <span className="w-4 h-4 rounded-full bg-amber/30 text-amber flex items-center justify-center font-bold text-[10px]">
-                      ✓
-                    </span>
-                    Cryptographic QR Passes
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-4 h-4 rounded-full bg-amber/30 text-amber flex items-center justify-center font-bold text-[10px]">
-                      ✓
-                    </span>
-                    Verified Paystack Subaccounts
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-4 h-4 rounded-full bg-amber/30 text-amber flex items-center justify-center font-bold text-[10px]">
-                      ✓
-                    </span>
-                    Transparent Fee Breakdown
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Column: Featured Event Card with glassmorphism */}
-              <div className="lg:col-span-5 relative">
-                <div className="relative rounded-2xl overflow-hidden bg-plate/90 border border-white/20 shadow-2xl aspect-[4/3] sm:aspect-[5/4] lg:aspect-[4/5] group backdrop-blur-sm">
-                  <Image
-                    src="/images/hero-1.jpg"
-                    alt="JMBTicket Live Events"
-                    fill
-                    className="object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
-                    priority
-                    sizes="(max-width: 1024px) 100vw, 40vw"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-plate via-plate/25 to-transparent pointer-events-none" />
-                  <div className="absolute bottom-5 left-5 right-5 p-4 rounded-xl bg-black/60 backdrop-blur-md border border-white/15 text-white pointer-events-none">
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <span className="badge-v2 badge-v2--amber rounded-full">Featured</span>
-                      <span className="text-[11px] font-semibold text-amber uppercase tracking-wider">
-                        Instant Entry
-                      </span>
-                    </div>
-                    <p className="font-display font-bold text-lg leading-tight text-white">
-                      Unforgettable live experiences.
-                    </p>
-                    <p className="text-xs text-white/75 mt-1">
-                      Curated concerts, summits, and cultural nights powered by JMBTickets.
-                    </p>
-                  </div>
-                </div>
+                <Link
+                  href="/organizer/dashboard"
+                  className="btn-v2 btn-v2--outline btn-v2--lg rounded-full !bg-black/40 !text-white !border-white/35 hover:!bg-black/60 hover:!border-white/60 backdrop-blur-md shadow-lg"
+                >
+                  Host an Event
+                </Link>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Top Upcoming Events: Tix Africa Full-Bleed Card Style */}
-        <section className="py-16 sm:py-24 bg-paper border-b border-line">
-          <div className="v2-container space-y-10">
+        {/* Top Upcoming Events: Horizontal Sideways Scroll */}
+        <section className="py-16 sm:py-24 bg-paper border-b border-line overflow-hidden">
+          <div className="v2-container space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2 max-w-xl">
-                <span className="badge-v2 badge-v2--amber rounded-full">Curated Selection</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-accent underline underline-offset-4 decoration-amber">
+                  Curated Selection
+                </span>
                 <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
                   Top Upcoming Events
                 </h2>
@@ -224,8 +173,8 @@ export default async function HomePage() {
               </Link>
             </div>
 
-            {/* Top 3 Cards Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {/* Horizontal Scrollable Carousel Container */}
+            <div className="flex gap-6 overflow-x-auto pb-4 pt-1 snap-x snap-mandatory scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
               {displayEvents.map((event) => {
                 const prices =
                   event.ticketTypes?.map((t) =>
@@ -240,7 +189,7 @@ export default async function HomePage() {
                   <Link
                     key={event.id}
                     href={`/events/${event.slug}`}
-                    className="group relative rounded-2xl overflow-hidden aspect-[4/5] bg-plate border border-line-strong shadow-subtle hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-end"
+                    className="group relative rounded-2xl overflow-hidden w-[290px] sm:w-[320px] md:w-[350px] aspect-[4/5] flex-shrink-0 snap-start bg-plate border border-line-strong shadow-subtle hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-end"
                   >
                     {/* Full Card Banner Image */}
                     {event.bannerUrl ? (
@@ -256,17 +205,17 @@ export default async function HomePage() {
                       </div>
                     )}
 
-                    {/* Top Badges */}
+                    {/* Top Labels: Underlined text instead of pill badges */}
                     <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
-                      <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-black/50 backdrop-blur-md text-white border border-white/15">
+                      <span className="text-xs font-bold uppercase tracking-wider text-white underline underline-offset-4 decoration-amber drop-shadow-md">
                         {event.category}
                       </span>
                       {isSoldOut ? (
-                        <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-critical text-white backdrop-blur-md shadow-sm">
+                        <span className="text-xs font-bold uppercase tracking-wider text-critical underline underline-offset-4 decoration-critical drop-shadow-md">
                           Sold Out
                         </span>
                       ) : (
-                        <span className="px-3 py-1 rounded-full text-[11px] font-bold tracking-wider bg-amber text-ink backdrop-blur-md shadow-sm">
+                        <span className="text-xs font-bold tracking-wider text-amber underline underline-offset-4 decoration-amber drop-shadow-md">
                           Selling Fast
                         </span>
                       )}
@@ -284,7 +233,7 @@ export default async function HomePage() {
                             d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
                           />
                         </svg>
-                        <span>
+                        <span className="underline underline-offset-2 decoration-amber/50">
                           {new Date(event.startsAt).toLocaleDateString("en-US", {
                             weekday: "short",
                             month: "short",
@@ -370,7 +319,9 @@ export default async function HomePage() {
         <section className="py-16 sm:py-24 bg-paper-alt border-b border-line">
           <div className="v2-container">
             <div className="max-w-2xl mx-auto text-center space-y-3 mb-14">
-              <span className="badge-v2 badge-v2--neutral">Platform Architecture</span>
+              <span className="text-xs font-bold uppercase tracking-wider text-ink-muted underline underline-offset-4 decoration-amber">
+                Platform Architecture
+              </span>
               <h2 className="font-display text-3xl sm:text-4xl font-bold text-ink">
                 Engineered for precision, designed for impact.
               </h2>
@@ -422,7 +373,9 @@ export default async function HomePage() {
         {/* High-Contrast Black & Gold CTA */}
         <section className="py-20 bg-plate text-white relative overflow-hidden">
           <div className="v2-container text-center space-y-6 max-w-3xl mx-auto relative z-10">
-            <span className="badge-v2 badge-v2--amber">For Organizers</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-amber underline underline-offset-4 decoration-amber/70">
+              For Organizers
+            </span>
             <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-white leading-tight">
               Ready to launch your next sold-out event?
             </h2>

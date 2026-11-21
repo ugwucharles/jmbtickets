@@ -98,7 +98,9 @@ function PublicEventsContent() {
         {/* Editorial Search Header */}
         <div className="card-v2 bg-paper-alt p-6 sm:p-10 space-y-4">
           <div className="max-w-2xl space-y-2">
-            <span className="badge-v2 badge-v2--amber">Event Catalog</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-accent underline underline-offset-4 decoration-amber">
+              Event Catalog
+            </span>
             <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-ink leading-tight">
               Explore Live Experiences
             </h1>
@@ -185,17 +187,17 @@ function PublicEventsContent() {
                     </div>
                   )}
 
-                  {/* Top Badges */}
+                  {/* Top Labels: Underlined text instead of pill badges */}
                   <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
-                    <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-black/50 backdrop-blur-md text-white border border-white/15">
+                    <span className="text-xs font-bold uppercase tracking-wider text-white underline underline-offset-4 decoration-amber drop-shadow-md">
                       {event.category}
                     </span>
                     {isSoldOut ? (
-                      <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-critical text-white backdrop-blur-md shadow-sm">
+                      <span className="text-xs font-bold uppercase tracking-wider text-critical underline underline-offset-4 decoration-critical drop-shadow-md">
                         Sold Out
                       </span>
                     ) : (
-                      <span className="px-3 py-1 rounded-full text-[11px] font-bold tracking-wider bg-amber text-ink backdrop-blur-md shadow-sm">
+                      <span className="text-xs font-bold tracking-wider text-amber underline underline-offset-4 decoration-amber drop-shadow-md">
                         Selling Fast
                       </span>
                     )}

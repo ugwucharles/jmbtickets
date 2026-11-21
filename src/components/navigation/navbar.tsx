@@ -244,207 +244,197 @@ export function Navbar() {
         <div className="md:hidden flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="relative w-11 h-11 rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 backdrop-blur-sm active:scale-95 transition-all flex items-center justify-center"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            className="relative z-50 w-11 h-11 rounded-full border border-white/20 bg-black/40 text-white hover:bg-white/10 active:scale-95 transition-all flex items-center justify-center focus:outline-none"
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
           >
-            <span className="relative block w-5 h-3.5">
-              <span
-                className={`absolute right-0 h-[2px] rounded-full bg-current transition-all duration-300 ease-out ${
-                  mobileMenuOpen ? "top-1/2 -translate-y-1/2 w-5 rotate-45" : "top-0 w-5"
-                }`}
-              />
-              <span
-                className={`absolute right-0 h-[2px] rounded-full bg-current transition-all duration-300 ease-out ${
-                  mobileMenuOpen ? "top-1/2 -translate-y-1/2 w-5 -rotate-45" : "top-3 w-3"
-                }`}
-              />
-            </span>
+            {mobileMenuOpen ? (
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            ) : (
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            )}
           </button>
         </div>
       </div>
 
-      {/* Mobile Backdrop Blur: Deep blur on entire background page when nav opens */}
+      {/* Restructured Mobile Drawer: Fixed Full-Height Viewport with Scrollable Content */}
       {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 top-16 md:hidden z-40 bg-black/80 backdrop-blur-2xl transition-all duration-300"
-          onClick={() => setMobileMenuOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Mobile Drawer Content */}
-      {mobileMenuOpen && (
-        <div className="relative z-50 md:hidden border-t border-white/10 bg-plate/95 text-white backdrop-blur-2xl px-5 pt-3 pb-8 space-y-4 shadow-2xl">
-          <nav className="flex flex-col space-y-1.5">
-            {!isStaffScanner && (
-              <Link
-                href="/events"
-                onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
-                  isActive("/events")
-                    ? "bg-amber text-ink font-bold shadow-sm"
-                    : "text-white/85 hover:text-white hover:bg-white/10"
-                }`}
-              >
-                <span>Explore Events</span>
-                <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </Link>
-            )}
-            {user ? (
-              <>
-                {!isStaffScanner && (
-                  <Link
-                    href="/bookings"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
-                      isActive("/bookings") || isActive("/tickets")
-                        ? "bg-amber text-ink font-bold shadow-sm"
-                        : "text-white/85 hover:text-white hover:bg-white/10"
-                    }`}
-                  >
-                    <span>My Tickets</span>
-                    <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                    </svg>
-                  </Link>
-                )}
-                {canManageEvents && (
-                  <>
+        <div className="fixed inset-x-0 top-16 md:hidden bottom-0 z-50 flex flex-col bg-plate/95 backdrop-blur-2xl border-t border-white/10 animate-in fade-in duration-200">
+          <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+            <nav className="flex flex-col space-y-1.5">
+              {!isStaffScanner && (
+                <Link
+                  href="/events"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                    isActive("/events")
+                      ? "bg-amber text-ink font-bold shadow-sm"
+                      : "text-white/85 hover:text-white hover:bg-white/10"
+                  }`}
+                >
+                  <span>Explore Events</span>
+                  <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  </svg>
+                </Link>
+              )}
+              {user ? (
+                <>
+                  {!isStaffScanner && (
                     <Link
-                      href="/organizer/dashboard"
+                      href="/bookings"
                       onClick={() => setMobileMenuOpen(false)}
                       className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
-                        isActive("/organizer/dashboard")
+                        isActive("/bookings") || isActive("/tickets")
                           ? "bg-amber text-ink font-bold shadow-sm"
                           : "text-white/85 hover:text-white hover:bg-white/10"
                       }`}
                     >
-                      <span>Organizer Dashboard</span>
+                      <span>My Tickets</span>
                       <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                       </svg>
                     </Link>
+                  )}
+                  {canManageEvents && (
+                    <>
+                      <Link
+                        href="/organizer/dashboard"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                          isActive("/organizer/dashboard")
+                            ? "bg-amber text-ink font-bold shadow-sm"
+                            : "text-white/85 hover:text-white hover:bg-white/10"
+                        }`}
+                      >
+                        <span>Organizer Dashboard</span>
+                        <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                      </Link>
+                      <Link
+                        href="/organizer/events"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                          isActive("/organizer/events")
+                            ? "bg-amber text-ink font-bold shadow-sm"
+                            : "text-white/85 hover:text-white hover:bg-white/10"
+                        }`}
+                      >
+                        <span>My Events</span>
+                        <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                      </Link>
+                      <Link
+                        href="/organizer/staff"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                          isActive("/organizer/staff")
+                            ? "bg-amber text-ink font-bold shadow-sm"
+                            : "text-white/85 hover:text-white hover:bg-white/10"
+                        }`}
+                      >
+                        <span>Team & Staff</span>
+                        <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                      </Link>
+                      <Link
+                        href="/organizer/payment-accounts"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                          isActive("/organizer/payment-accounts")
+                            ? "bg-amber text-ink font-bold shadow-sm"
+                            : "text-white/85 hover:text-white hover:bg-white/10"
+                        }`}
+                      >
+                        <span>Payment Accounts</span>
+                        <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                      </Link>
+                    </>
+                  )}
+                  {isSuperAdmin && (
                     <Link
-                      href="/organizer/events"
+                      href="/admin"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-bold transition-all ${
+                        isActive("/admin") ? "bg-amber text-ink shadow-sm" : "text-amber hover:bg-amber/15"
+                      }`}
+                    >
+                      <span>Super Admin Console</span>
+                      <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
+                    </Link>
+                  )}
+                  {canScanTickets && (
+                    <Link
+                      href="/scanner"
                       onClick={() => setMobileMenuOpen(false)}
                       className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
-                        isActive("/organizer/events")
+                        isActive("/scanner")
                           ? "bg-amber text-ink font-bold shadow-sm"
                           : "text-white/85 hover:text-white hover:bg-white/10"
                       }`}
                     >
-                      <span>My Events</span>
+                      <span>QR Ticket Scanner</span>
                       <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                       </svg>
                     </Link>
+                  )}
+                  <div className="pt-2 border-t border-white/10 flex items-center justify-between px-2">
                     <Link
-                      href="/organizer/staff"
+                      href="/profile"
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
-                        isActive("/organizer/staff")
-                          ? "bg-amber text-ink font-bold shadow-sm"
-                          : "text-white/85 hover:text-white hover:bg-white/10"
-                      }`}
+                      className="flex items-center gap-2 text-sm text-white/80 hover:text-white"
                     >
-                      <span>Team & Staff</span>
-                      <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                      </svg>
+                      <div className="w-8 h-8 rounded-full bg-white/15 border border-white/20 flex items-center justify-center font-bold text-xs text-white uppercase">
+                        {user.firstName ? user.firstName.charAt(0) : "U"}
+                      </div>
+                      <span className="font-semibold text-sm text-white max-w-[150px] truncate">
+                        {user.firstName || user.email}
+                      </span>
                     </Link>
-                    <Link
-                      href="/organizer/payment-accounts"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
-                        isActive("/organizer/payment-accounts")
-                          ? "bg-amber text-ink font-bold shadow-sm"
-                          : "text-white/85 hover:text-white hover:bg-white/10"
-                      }`}
+                    <button
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        handleSignOut();
+                      }}
+                      className="px-3 py-1.5 text-xs text-critical hover:bg-critical/10 rounded-full font-semibold transition-colors"
                     >
-                      <span>Payment Accounts</span>
-                      <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                      </svg>
-                    </Link>
-                  </>
-                )}
-                {isSuperAdmin && (
+                      Sign Out
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="pt-3 border-t border-white/10 flex flex-col gap-2.5">
                   <Link
-                    href="/admin"
+                    href="/login"
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-bold transition-all ${
-                      isActive("/admin") ? "bg-amber text-ink shadow-sm" : "text-amber hover:bg-amber/15"
-                    }`}
+                    className="btn-v2 btn-v2--outline w-full text-center !bg-white/10 !text-white !border-white/25 py-3 rounded-full font-semibold"
                   >
-                    <span>Super Admin Console</span>
-                    <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                    </svg>
+                    Sign In
                   </Link>
-                )}
-                {canScanTickets && (
                   <Link
-                    href="/scanner"
+                    href="/register"
                     onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
-                      isActive("/scanner")
-                        ? "bg-amber text-ink font-bold shadow-sm"
-                        : "text-white/85 hover:text-white hover:bg-white/10"
-                    }`}
+                    className="btn-v2 btn-v2--primary w-full text-center py-3 rounded-full font-semibold"
                   >
-                    <span>QR Ticket Scanner</span>
-                    <svg className="w-4 h-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                    </svg>
+                    Create Account
                   </Link>
-                )}
-                <div className="pt-2 border-t border-white/10 flex items-center justify-between px-2">
-                  <Link
-                    href="/profile"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 text-sm text-white/80 hover:text-white"
-                  >
-                    <div className="w-8 h-8 rounded-full bg-white/15 border border-white/20 flex items-center justify-center font-bold text-xs text-white uppercase">
-                      {user.firstName ? user.firstName.charAt(0) : "U"}
-                    </div>
-                    <span className="font-semibold text-sm text-white max-w-[150px] truncate">
-                      {user.firstName || user.email}
-                    </span>
-                  </Link>
-                  <button
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      handleSignOut();
-                    }}
-                    className="px-3 py-1.5 text-xs text-critical hover:bg-critical/10 rounded-lg font-semibold transition-colors"
-                  >
-                    Sign Out
-                  </button>
                 </div>
-              </>
-            ) : (
-              <div className="pt-3 border-t border-white/10 flex flex-col gap-2.5">
-                <Link
-                  href="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="btn-v2 btn-v2--outline w-full text-center !bg-white/10 !text-white !border-white/25 py-3 rounded-full font-semibold"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  href="/register"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="btn-v2 btn-v2--primary w-full text-center py-3 rounded-full font-semibold"
-                >
-                  Create Account
-                </Link>
-              </div>
-            )}
-          </nav>
+              )}
+            </nav>
+          </div>
         </div>
       )}
     </header>
