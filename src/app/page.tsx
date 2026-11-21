@@ -1,9 +1,94 @@
 import Link from "next/link";
 import Image from "next/image";
 import { Navbar } from "@/components/navigation/navbar";
+import { RebrandModal } from "@/components/announcement/rebrand-modal";
 import { EventService } from "@/lib/events/event-service";
 
 export const dynamic = "force-dynamic";
+
+const RECENT_CONCLUDED_EVENTS = [
+  {
+    id: "recent-1",
+    title: "Lagos Countdown 2025: Live Stage",
+    category: "Concerts",
+    date: "Dec 31, 2025",
+    venue: "Landmark Beach, VI, Lagos",
+    image: "/images/portfolio/event-1.jpg",
+    stats: "3,500+ Checked In",
+  },
+  {
+    id: "recent-2",
+    title: "Afrobeat Live Sessions with Fireboy",
+    category: "Music",
+    date: "Jan 18, 2026",
+    venue: "Hard Rock Cafe, Oniru",
+    image: "/images/portfolio/event-2.jpg",
+    stats: "1,800+ Attendees",
+  },
+  {
+    id: "recent-3",
+    title: "Phase 4 Stadium Experience",
+    category: "Festivals",
+    date: "Feb 08, 2026",
+    venue: "Eko Convention Centre, Lagos",
+    image: "/images/portfolio/event-3.jpg",
+    stats: "Sold Out Arena",
+  },
+  {
+    id: "recent-4",
+    title: "Mainland Street Beats & Rave",
+    category: "Rave",
+    date: "Feb 22, 2026",
+    venue: "Muri Okunola Park, VI",
+    image: "/images/portfolio/event-4.jpg",
+    stats: "2,200+ Checked In",
+  },
+];
+
+const PORTFOLIO_MOMENTS = [
+  {
+    id: "moment-1",
+    title: "Main Stage Light Show & Pyrotechnics",
+    event: "Lagos Live Fest",
+    venue: "Landmark Beach, VI",
+    image: "/images/portfolio/event-1.jpg",
+  },
+  {
+    id: "moment-2",
+    title: "Acoustic Solo Performance",
+    event: "Afrobeat Sessions",
+    venue: "Hard Rock Cafe, Lagos",
+    image: "/images/portfolio/event-2.jpg",
+  },
+  {
+    id: "moment-3",
+    title: "Arena Stage Setup & Lighting",
+    event: "Phase 4 Tour",
+    venue: "Eko Convention Centre",
+    image: "/images/portfolio/event-3.jpg",
+  },
+  {
+    id: "moment-4",
+    title: "Crowd Energy & Live Fan Zone",
+    event: "Mainland Rave",
+    venue: "Muri Okunola Park, Lagos",
+    image: "/images/portfolio/event-4.jpg",
+  },
+  {
+    id: "moment-5",
+    title: "VIP Backstage & Soundcheck",
+    event: "After Dark Nights",
+    venue: "Lagos Waterfront",
+    image: "/images/portfolio/event-5.jpg",
+  },
+  {
+    id: "moment-6",
+    title: "Headline Artist Performance",
+    event: "Sound & Style Live",
+    venue: "Balmoral Hall, Lagos",
+    image: "/images/portfolio/event-6.jpg",
+  },
+];
 
 export default async function HomePage() {
   let topEvents: Array<{
@@ -83,6 +168,7 @@ export default async function HomePage() {
   return (
     <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
       <Navbar />
+      <RebrandModal />
 
       <main className="flex-1 flex flex-col -mt-16 md:-mt-18 lg:-mt-20">
         {/* Hero: Stage Image Background + Dark Overlay */}
@@ -391,6 +477,160 @@ export default async function HomePage() {
               >
                 Browse Marketplace
               </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* Recent Events Showcase: Concluded Experiences (Exhibition Only - Cannot be booked) */}
+        <section className="py-16 sm:py-24 bg-paper border-b border-line overflow-hidden">
+          <div className="v2-container space-y-8">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-2 max-w-xl">
+                <span className="text-xs font-bold uppercase tracking-wider text-accent">
+                  Event Archive
+                </span>
+                <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
+                  Recent Events
+                </h2>
+                <p className="text-sm sm:text-base text-ink-muted">
+                  A look back at recent concerts, showcases, and festivals powered by JMBTicket. These events are concluded and for exhibition only.
+                </p>
+              </div>
+
+              <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-ink-muted">
+                <span className="w-2 h-2 rounded-full bg-amber" />
+                <span>Exhibition Only</span>
+              </div>
+            </div>
+
+            {/* Horizontal Scrollable Concluded Cards Container */}
+            <div className="flex gap-6 overflow-x-auto pb-4 pt-1 snap-x snap-mandatory scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
+              {RECENT_CONCLUDED_EVENTS.map((event) => (
+                <div
+                  key={event.id}
+                  className="group relative rounded-2xl overflow-hidden w-[290px] sm:w-[320px] md:w-[350px] aspect-[4/5] flex-shrink-0 snap-start border border-line-strong shadow-subtle flex flex-col justify-end select-none cursor-default"
+                >
+                  {/* Card Image */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={event.image}
+                    alt={event.title}
+                    className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                  />
+
+                  {/* Top Labels: Category & Concluded Tag */}
+                  <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
+                    <span className="text-xs font-bold uppercase tracking-wider text-white drop-shadow-md">
+                      {event.category}
+                    </span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber bg-black/65 backdrop-blur-sm px-2.5 py-1 rounded-full border border-amber/35 shadow-sm">
+                      Concluded
+                    </span>
+                  </div>
+
+                  {/* Text Sitting Directly on Image with Feathered Gradient */}
+                  <div
+                    className="relative z-10 p-4 pt-14 space-y-1.5 text-white"
+                    style={{
+                      background:
+                        "linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.60) 45%, rgba(0,0,0,0.15) 75%, transparent 100%)",
+                    }}
+                  >
+                    {/* Date */}
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber">
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                        />
+                      </svg>
+                      <span>{event.date}</span>
+                    </div>
+
+                    {/* Title */}
+                    <h3 className="font-display font-bold text-white text-sm sm:text-base line-clamp-2 leading-snug drop-shadow-sm">
+                      {event.title}
+                    </h3>
+
+                    {/* Location */}
+                    <p className="text-xs text-white/75 flex items-center gap-1.5 truncate">
+                      <svg className="w-3.5 h-3.5 flex-shrink-0 text-white/50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                      </svg>
+                      <span className="truncate">{event.venue}</span>
+                    </p>
+
+                    {/* Exhibition Footer: Status info, no booking */}
+                    <div className="pt-2 border-t border-white/15 flex items-center justify-between text-xs">
+                      <span className="text-white/60">Turnout</span>
+                      <strong className="text-xs font-extrabold text-amber">
+                        {event.stats}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Portfolio Section: Past Event Photography & Moments */}
+        <section className="py-16 sm:py-24 bg-paper-alt border-b border-line">
+          <div className="v2-container space-y-10">
+            <div className="max-w-2xl space-y-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-accent">
+                Visual Portfolio
+              </span>
+              <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
+                Moments From The Stage &amp; Crowd
+              </h2>
+              <p className="text-sm sm:text-base text-ink-muted">
+                Unforgettable atmospheres, packed arenas, and high-energy festival productions brought to life across Nigeria.
+              </p>
+            </div>
+
+            {/* Photo Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {PORTFOLIO_MOMENTS.map((item) => (
+                <div
+                  key={item.id}
+                  className="group relative rounded-2xl overflow-hidden aspect-[4/3] bg-plate border border-line-strong shadow-subtle hover:shadow-xl transition-all duration-300"
+                >
+                  <Image
+                    src={item.image}
+                    alt={item.title}
+                    fill
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                    className="object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
+                  />
+
+                  {/* Gradient Overlay with Caption */}
+                  <div
+                    className="absolute inset-0 flex flex-col justify-end p-5 text-white"
+                    style={{
+                      background:
+                        "linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.40) 50%, transparent 100%)",
+                    }}
+                  >
+                    <span className="text-[11px] font-bold uppercase tracking-widest text-amber">
+                      {item.event}
+                    </span>
+                    <h4 className="font-display text-sm sm:text-base font-bold text-white drop-shadow-sm leading-snug mt-0.5">
+                      {item.title}
+                    </h4>
+                    <p className="text-xs text-white/70 flex items-center gap-1 mt-1">
+                      <svg className="w-3.5 h-3.5 flex-shrink-0 text-white/50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                      </svg>
+                      <span className="truncate">{item.venue}</span>
+                    </p>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </section>
