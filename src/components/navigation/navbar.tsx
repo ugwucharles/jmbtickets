@@ -34,10 +34,10 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-line/80 bg-paper/85 backdrop-blur-xl transition-colors">
-      <div className="v2-container h-[6.75rem] md:h-18 lg:h-20 flex items-center justify-between">
+      <div className="v2-container h-16 md:h-18 lg:h-20 flex items-center justify-between">
         {/* Brand Logo */}
         <div className="flex items-center gap-8">
-          <Link href="/" className="inline-block relative z-10 py-1" aria-label="JMBTicket">
+          <Link href="/" className="flex items-center relative z-10 -mt-1.5 md:mt-0 md:py-1" aria-label="JMBTicket">
             <Image
               src="/brand/logo.png"
               alt="JMBTicket"
@@ -212,16 +212,22 @@ export function Navbar() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 rounded-sm text-ink-soft hover:text-ink hover:bg-paper-alt transition-colors"
+            className="relative w-11 h-11 rounded-full border border-line bg-paper-alt/60 text-ink hover:bg-paper-deep active:scale-95 transition-all flex items-center justify-center"
             aria-label="Toggle navigation menu"
+            aria-expanded={mobileMenuOpen}
           >
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              {mobileMenuOpen ? (
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              ) : (
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              )}
-            </svg>
+            <span className="relative block w-5 h-3.5">
+              <span
+                className={`absolute right-0 h-[2px] rounded-full bg-current transition-all duration-300 ease-out ${
+                  mobileMenuOpen ? "top-1/2 -translate-y-1/2 w-5 rotate-45" : "top-0 w-5"
+                }`}
+              />
+              <span
+                className={`absolute right-0 h-[2px] rounded-full bg-current transition-all duration-300 ease-out ${
+                  mobileMenuOpen ? "top-1/2 -translate-y-1/2 w-5 -rotate-45" : "top-3 w-3"
+                }`}
+              />
+            </span>
           </button>
         </div>
       </div>
