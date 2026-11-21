@@ -228,7 +228,7 @@ export function Navbar() {
             <div className="flex items-center gap-2">
               <Link
                 href="/login"
-                className={`btn-v2 btn-v2--ghost btn-v2--sm rounded-full ${isWhiteBg ? "" : "!text-white hover:!bg-white/10"}`}
+                className={`btn-v2 btn-v2--ghost btn-v2--sm rounded-full ${isWhiteBg ? "" : "!text-white !border-white/40 hover:!bg-white/10"}`}
               >
                 Sign In
               </Link>
