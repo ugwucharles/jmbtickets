@@ -26,10 +26,11 @@ const serverEnvSchema = z.object({
   ZEPTO_MAIL_API_KEY: z.string().optional(),
   ZEPTO_MAIL_FROM_EMAIL: z.string().optional(),
   ZEPTO_MAIL_API_HOST: z.string().optional(),
+  DISABLE_OUTBOUND_EMAIL: z.enum(["true", "false"]).default("false"),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
 }).superRefine((data, ctx) => {
-  if (data.NODE_ENV === "production") {
+  if (data.NODE_ENV === "production" && data.DISABLE_OUTBOUND_EMAIL !== "true") {
     if (!data.ZEPTO_MAIL_API_KEY || !data.ZEPTO_MAIL_API_KEY.trim()) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

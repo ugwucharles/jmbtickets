@@ -272,10 +272,17 @@ export class EmailConfigurationError extends Error {
   }
 }
 
+export function isOutboundEmailDisabled(): boolean {
+  return process.env.DISABLE_OUTBOUND_EMAIL?.trim().toLowerCase() === "true";
+}
+
 /**
  * Validates required production email provider credentials without exposing secret values.
  */
 export function assertProductionEmailConfig(): void {
+  if (isOutboundEmailDisabled()) {
+    return;
+  }
   if (process.env.NODE_ENV === "production") {
     const zeptoKey = process.env.ZEPTO_MAIL_API_KEY?.trim();
     const zeptoFrom = process.env.ZEPTO_MAIL_FROM_EMAIL?.trim();
@@ -294,6 +301,9 @@ export function assertProductionEmailConfig(): void {
 }
 
 export function getActiveEmailProvider(): EmailProvider {
+  if (isOutboundEmailDisabled()) {
+    return mockEmailProvider;
+  }
   if (process.env.NODE_ENV === "production") {
     assertProductionEmailConfig();
     const zeptoKey = process.env.ZEPTO_MAIL_API_KEY!.trim();
@@ -306,7 +316,9 @@ export function getActiveEmailProvider(): EmailProvider {
 
 // Default singleton email service instance (lazy-safe at module load; fails closed on production send if unconfigured)
 export const emailService: EmailProvider =
-  process.env.NODE_ENV === "production" && process.env.ZEPTO_MAIL_API_KEY?.trim()
+  !isOutboundEmailDisabled() &&
+  process.env.NODE_ENV === "production" &&
+  process.env.ZEPTO_MAIL_API_KEY?.trim()
     ? new ZeptoMailEmailProvider(
         process.env.ZEPTO_MAIL_API_KEY.trim(),
         process.env.ZEPTO_MAIL_FROM_EMAIL?.trim() || "tickets@jmbticket.com",

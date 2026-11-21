@@ -16,6 +16,7 @@
     "test:security1": "tsx tests/security-test1-remediation.test.ts",
     "test:security2": "tsx tests/security-test2-remediation.test.ts",
     "test:phase6a": "tsx tests/phase6a-accounting-foundation.test.ts",
+    "test:phase6b": "tsx tests/phase6b-refunds-notifications-cancellation.test.ts",
     "test": "npm run test:auth && npm run test:events && npm run test:phase5",
     "superadmin:provision": "tsx scripts/provision-super-admin.ts",
     "postinstall": "prisma generate",
