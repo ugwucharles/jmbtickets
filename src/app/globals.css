@@ -280,36 +280,28 @@
     letter-spacing: 0.05em;
     text-transform: uppercase;
     line-height: 1.2;
-    text-decoration: underline;
-    text-underline-offset: 4px;
+    text-decoration: none;
   }
   .badge-v2--amber {
     color: var(--color-accent);
-    text-decoration-color: var(--color-amber);
   }
   .badge-v2--soft {
     color: var(--color-accent);
-    text-decoration-color: var(--color-amber);
   }
   .badge-v2--neutral {
     color: var(--color-ink-muted);
-    text-decoration-color: var(--color-line-strong);
   }
   .badge-v2--solid {
     color: var(--color-ink);
-    text-decoration-color: var(--color-ink);
   }
   .badge-v2--positive {
     color: var(--color-positive);
-    text-decoration-color: var(--color-positive);
   }
   .badge-v2--critical {
     color: var(--color-critical);
-    text-decoration-color: var(--color-critical);
   }
   .badge-v2--notice {
     color: var(--color-notice);
-    text-decoration-color: var(--color-notice);
   }
 
   /* Unified Form Fields (.field-v2 & .input-v2) */

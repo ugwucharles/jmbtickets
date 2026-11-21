@@ -19,7 +19,10 @@ export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
 
   const isHome = pathname === "/";
-  const isWhiteBg = !isHome || scrolled;
+  // Logo goes dark only on non-hero pages (not home) or when scrolled past hero on home
+  // On home at top = dark bg (hero) → white logo. Anywhere else or scrolled → dark logo
+  const isOnHero = isHome && !scrolled;
+  const isWhiteBg = !isOnHero;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -58,12 +61,12 @@ export function Navbar() {
 
   return (
     <header
-      className={`sticky top-0 z-50 w-full transition-all duration-200 ${
+      className={`sticky top-0 z-50 w-full transition-all duration-300 ${
         mobileMenuOpen
-          ? "bg-plate border-b border-white/10"
+          ? "bg-plate"
           : isWhiteBg
-          ? "bg-paper/95 border-b border-line shadow-sm"
-          : "bg-transparent border-b border-transparent"
+          ? "bg-paper/95 backdrop-blur-sm shadow-sm"
+          : "bg-transparent"
       }`}
     >
       <div className="v2-container h-16 md:h-18 lg:h-20 flex items-center justify-between">
@@ -280,12 +283,12 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Mobile Hamburger Toggle: 2 dashes (top Black, bottom Gold) */}
+        {/* Mobile Hamburger Toggle: 2 bare dashes, no circle wrapper */}
         <div className="md:hidden flex items-center gap-2">
           <button
             type="button"
             onClick={() => setMobileMenuOpen((open) => !open)}
-            className="relative z-50 w-11 h-11 rounded-full border border-line bg-paper text-ink hover:bg-paper-deep shadow-sm active:scale-95 transition-all flex items-center justify-center focus:outline-none"
+            className="relative z-50 w-10 h-10 flex items-center justify-center focus:outline-none active:scale-95 transition-transform"
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
           >

@@ -151,7 +151,7 @@ export default async function HomePage() {
           <div className="v2-container space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2 max-w-xl">
-                <span className="text-xs font-bold uppercase tracking-wider text-accent underline underline-offset-4 decoration-amber">
+                <span className="text-xs font-bold uppercase tracking-wider text-accent">
                   Curated Selection
                 </span>
                 <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
@@ -205,13 +205,13 @@ export default async function HomePage() {
                       </div>
                     )}
 
-                    {/* Top Labels: Underlined text instead of pill badges */}
+                    {/* Top Labels: category + sold out */}
                     <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
-                      <span className="text-xs font-bold uppercase tracking-wider text-white underline underline-offset-4 decoration-amber drop-shadow-md">
+                      <span className="text-xs font-bold uppercase tracking-wider text-white drop-shadow-md">
                         {event.category}
                       </span>
                       {isSoldOut && (
-                        <span className="text-xs font-bold uppercase tracking-wider text-critical underline underline-offset-4 decoration-critical drop-shadow-md">
+                        <span className="text-xs font-bold uppercase tracking-wider text-critical drop-shadow-md">
                           Sold Out
                         </span>
                       )}
@@ -229,7 +229,7 @@ export default async function HomePage() {
                             d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
                           />
                         </svg>
-                        <span className="underline underline-offset-2 decoration-amber/50">
+                        <span>
                           {new Date(event.startsAt).toLocaleDateString("en-US", {
                             weekday: "short",
                             month: "short",
@@ -315,7 +315,7 @@ export default async function HomePage() {
         <section className="py-16 sm:py-24 bg-paper-alt border-b border-line">
           <div className="v2-container">
             <div className="max-w-2xl mx-auto text-center space-y-3 mb-14">
-              <span className="text-xs font-bold uppercase tracking-wider text-ink-muted underline underline-offset-4 decoration-amber">
+              <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 Platform Architecture
               </span>
               <h2 className="font-display text-3xl sm:text-4xl font-bold text-ink">
@@ -369,7 +369,7 @@ export default async function HomePage() {
         {/* High-Contrast Black & Gold CTA */}
         <section className="py-20 bg-plate text-white relative overflow-hidden">
           <div className="v2-container text-center space-y-6 max-w-3xl mx-auto relative z-10">
-            <span className="text-xs font-bold uppercase tracking-wider text-amber underline underline-offset-4 decoration-amber/70">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber">
               For Organizers
             </span>
             <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-white leading-tight">

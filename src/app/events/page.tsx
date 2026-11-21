@@ -98,7 +98,7 @@ function PublicEventsContent() {
         {/* Editorial Search Header */}
         <div className="card-v2 bg-paper-alt p-6 sm:p-10 space-y-4">
           <div className="max-w-2xl space-y-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-accent underline underline-offset-4 decoration-amber">
+            <span className="text-xs font-bold uppercase tracking-wider text-accent">
               Event Catalog
             </span>
             <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-ink leading-tight">
@@ -187,13 +187,13 @@ function PublicEventsContent() {
                     </div>
                   )}
 
-                  {/* Top Labels: Underlined text instead of pill badges */}
+                  {/* Top Labels */}
                   <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
-                    <span className="text-xs font-bold uppercase tracking-wider text-white underline underline-offset-4 decoration-amber drop-shadow-md">
+                    <span className="text-xs font-bold uppercase tracking-wider text-white drop-shadow-md">
                       {event.category}
                     </span>
                     {isSoldOut && (
-                      <span className="text-xs font-bold uppercase tracking-wider text-critical underline underline-offset-4 decoration-critical drop-shadow-md">
+                      <span className="text-xs font-bold uppercase tracking-wider text-critical drop-shadow-md">
                         Sold Out
                       </span>
                     )}
