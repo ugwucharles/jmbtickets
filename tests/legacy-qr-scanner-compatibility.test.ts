@@ -18,7 +18,30 @@
  * 10. Existing duplicate-scan protection still works
  */
 
+import fs from "fs";
+import path from "path";
 import crypto from "crypto";
+
+// Ensure tests strictly target Staging (lfbuotxclwxmkqumsmhu) and never touch Production (tdpdwyaxamdfesxeesfh)
+const stagingEnvPath = path.resolve(process.cwd(), ".env.staging");
+if (fs.existsSync(stagingEnvPath)) {
+  const content = fs.readFileSync(stagingEnvPath, "utf-8");
+  for (const line of content.split("\n")) {
+    const match = line.trim().match(/^([A-Z_]+)\s*=\s*(.*)$/);
+    if (match) {
+      let val = match[2].trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      process.env[match[1]] = val;
+    }
+  }
+}
+
+if (process.env.DATABASE_URL?.includes("tdpdwyaxamdfesxeesfh")) {
+  throw new Error("FATAL: DATABASE_URL points to PRODUCTION (tdpdwyaxamdfesxeesfh). Aborting test suite to protect production.");
+}
+
 import {
   BookingStatus,
   EventStatus,

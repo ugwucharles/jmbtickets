@@ -60,7 +60,12 @@ export interface ScanCheckInSuccess {
 type ScannedTicketRecord = IndividualTicket & {
   ticketType: { id: string; name: string };
   event: { id: string; title: string };
-  booking: { id: string; bookingReference: string; status: BookingStatus };
+  booking: {
+    id: string;
+    bookingReference: string;
+    status: BookingStatus;
+    requiresManualReview?: boolean;
+  };
 };
 
 export const LEGACY_QR_REGEX = /^([A-Za-z0-9_-]+)__([0-9]+)$/;
@@ -405,7 +410,14 @@ export class TicketScanService {
             include: {
               ticketType: { select: { id: true, name: true } },
               event: { select: { id: true, title: true } },
-              booking: { select: { id: true, bookingReference: true, status: true } },
+              booking: {
+                select: {
+                  id: true,
+                  bookingReference: true,
+                  status: true,
+                  requiresManualReview: true,
+                },
+              },
             },
           },
           event: { select: { id: true, title: true } },
@@ -497,7 +509,14 @@ export class TicketScanService {
         include: {
           ticketType: { select: { id: true, name: true } },
           event: { select: { id: true, title: true } },
-          booking: { select: { id: true, bookingReference: true, status: true } },
+          booking: {
+            select: {
+              id: true,
+              bookingReference: true,
+              status: true,
+              requiresManualReview: true,
+            },
+          },
         },
       });
     }
@@ -599,7 +618,12 @@ export class TicketScanService {
           id: true,
           status: true,
           checkedInAt: true,
-          booking: { select: { status: true } },
+          booking: {
+            select: {
+              status: true,
+              requiresManualReview: true,
+            },
+          },
         },
       });
 
@@ -647,6 +671,26 @@ export class TicketScanService {
           checkedInAt: fresh.checkedInAt,
           attendeeName: ticketRecord.attendeeName,
           tierName: ticketRecord.ticketType.name,
+          bookingReference: ticketRecord.booking.bookingReference,
+        };
+      }
+
+      if (fresh.booking.requiresManualReview) {
+        await tx.ticketScan.create({
+          data: {
+            ticketId: fresh.id,
+            eventId: targetEvent.id,
+            scannedById: actor.id,
+            result: ScanResult.INVALID,
+            deviceId: input.deviceId?.trim() || null,
+            location: input.location?.trim() || null,
+            notes:
+              input.notes?.trim() ||
+              "Blocked: parent booking requires manual payment review",
+          },
+        });
+        return {
+          kind: "PAYMENT_REVIEW_REQUIRED" as const,
           bookingReference: ticketRecord.booking.bookingReference,
         };
       }
@@ -763,6 +807,18 @@ export class TicketScanService {
           attendeeName: txResult.attendeeName,
           tierName: txResult.tierName,
           bookingReference: txResult.bookingReference,
+        }
+      );
+    }
+
+    if (txResult.kind === "PAYMENT_REVIEW_REQUIRED") {
+      throw new ConflictError(
+        `Ticket check-in blocked: Booking "${txResult.bookingReference}" requires manual payment review before admission.`,
+        "PAYMENT_REVIEW_REQUIRED",
+        {
+          ticketNumber: ticketRecord.ticketNumber,
+          bookingReference: txResult.bookingReference,
+          requiresManualReview: true,
         }
       );
     }

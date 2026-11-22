@@ -144,6 +144,8 @@ function mapApiErrorToOutcome(
     heading:
       code === "TICKET_NOT_ACTIVE"
         ? "Cancelled or Unconfirmed Ticket"
+        : code === "PAYMENT_REVIEW_REQUIRED"
+        ? "Payment Review Required"
         : code === "TICKET_NOT_FOUND"
         ? "Ticket Not Found"
         : "Check-In Rejected",
