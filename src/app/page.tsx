@@ -1,7 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
 import { Navbar } from "@/components/navigation/navbar";
-import { RebrandModal } from "@/components/announcement/rebrand-modal";
 import { EventService } from "@/lib/events/event-service";
 
 export const dynamic = "force-dynamic";
@@ -204,7 +203,6 @@ export default async function HomePage() {
   return (
     <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
       <Navbar />
-      <RebrandModal />
 
       <main className="flex-1 flex flex-col -mt-16 md:-mt-18 lg:-mt-20">
         {/* Hero: Stage Image Background + Dark Overlay */}

@@ -22,8 +22,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   const validated = loginSchema.parse(body);
 
   const ip = getClientIp(req);
-  const normalizedEmail = validated.email.trim().toLowerCase();
-  const rateLimitKey = `${ip}:${normalizedEmail}`;
+  const identifier = validated.email.trim();
+  const normalizedIdentifier = identifier.toLowerCase();
+  const rateLimitKey = `${ip}:${normalizedIdentifier}`;
 
   // 1. Atomically reserve a slot in the IP-wide failed-attempt bucket BEFORE credential I/O.
   // Prevents concurrent TOCTOU bursts from bypassing the 25-attempt/15m IP cap;
@@ -41,7 +42,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     return res;
   }
 
-  // 2. Atomically reserve a slot in the account-specific bucket: 5 failed attempts / 5m per IP + email
+  // 2. Atomically reserve a slot in the account-specific bucket: 5 failed attempts / 5m per IP + identifier
   const rateLimit = await rateLimitAuth("login", rateLimitKey);
   if (!rateLimit.success) {
     // Release the IP-wide reservation since this request was rejected by the account-specific bucket
@@ -56,8 +57,17 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     return res;
   }
 
-  const user = await prisma.user.findUnique({
-    where: { email: normalizedEmail },
+  // Look up user by email (case-insensitive) OR by username (case-insensitive)
+  const isEmail = identifier.includes("@");
+  let user = await prisma.user.findFirst({
+    where: isEmail
+      ? { email: { equals: normalizedIdentifier, mode: "insensitive" } }
+      : {
+          OR: [
+            { username: { equals: identifier, mode: "insensitive" } },
+            { email: { equals: normalizedIdentifier, mode: "insensitive" } },
+          ],
+        },
     include: {
       organizerProfile: true,
     },
@@ -67,13 +77,13 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   if (!user || !user.passwordHash || !user.isActive) {
     const dummyHash = await hashPassword("dummy-password-for-timing-defense");
     await verifyPassword(validated.password, dummyHash);
-    throw new UnauthorizedError("Invalid email or password.");
+    throw new UnauthorizedError("Invalid email, username, or password.");
   }
 
   const isPasswordValid = await verifyPassword(validated.password, user.passwordHash);
 
   if (!isPasswordValid) {
-    throw new UnauthorizedError("Invalid email or password.");
+    throw new UnauthorizedError("Invalid email, username, or password.");
   }
 
   // Release IP-wide failure slot and clear per-account counter on successful authentication

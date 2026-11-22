@@ -83,6 +83,7 @@ export class TicketIssuanceService {
                 city: true,
                 country: true,
                 isOnline: true,
+                onlineStreamUrl: true,
               },
             },
             items: {
@@ -329,6 +330,10 @@ export class TicketIssuanceService {
             eventTitle: issuedResult.booking.event.title,
             eventStartsAt: issuedResult.booking.event.startsAt.toISOString(),
             eventVenue: venueDisplay,
+            meetingUrl: issuedResult.booking.event.isOnline
+              ? issuedResult.booking.event.onlineStreamUrl?.trim() || null
+              : null,
+            websiteTitle: "JMBTickets",
             totalAmount: fromMinorUnits(
               Math.round(Number(issuedResult.booking.totalAmount) * 100)
             ),

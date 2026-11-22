@@ -38,5 +38,6 @@ Thumbs.db
 # Database Dumps and Migration Exports
 legacy_prod_dump.sql
 *.sql
+!prisma/migrations/**/*.sql
 *.dump
 

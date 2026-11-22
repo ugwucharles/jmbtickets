@@ -34,6 +34,8 @@ export interface TicketConfirmationEmailPayload {
   eventTitle: string;
   eventStartsAt: string;
   eventVenue: string;
+  meetingUrl?: string | null;
+  websiteTitle?: string | null;
   totalAmount: string;
   currency: string;
   tickets: IssuedTicketEmailItem[];
@@ -47,69 +49,68 @@ export interface EmailProvider {
   sendTicketConfirmationEmail(payload: TicketConfirmationEmailPayload): Promise<void>;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function buildTicketEmailContent(payload: TicketConfirmationEmailPayload): {
   subject: string;
   body: string;
   htmlBody: string;
 } {
-  const appUrl = getTrustedAppBaseUrl();
-  const bookingUrl = payload.guestAccessToken
-    ? `${appUrl}/bookings/guest?token=${payload.guestAccessToken}`
-    : `${appUrl}/bookings/${payload.bookingId}`;
-  const formattedDate = new Date(payload.eventStartsAt).toUTCString();
+  const customerName = payload.customerName?.trim() || "Guest";
+  const orderId = payload.bookingReference;
+  const title = payload.eventTitle;
+  const websiteTitle = payload.websiteTitle?.trim() || "JMBTickets";
+  const meetingUrl = payload.meetingUrl?.trim() || null;
 
-  const ticketLines = payload.tickets
-    .map(
-      (t, idx) =>
-        `  #${idx + 1} [${t.ticketNumber}] ${t.tierName} — ${t.currency} ${t.pricePaid}\n     Attendee: ${t.attendeeName}\n     QR Payload: ${t.qrPayload}`
-    )
-    .join("\n\n");
+  const subject = `Your Tickets for ${title} (Order #${orderId})`;
 
-  const subject = `Your Tickets for ${payload.eventTitle} (${payload.bookingReference})`;
-  const body = [
-    `Hello ${payload.customerName},`,
+  const bodyLines = [
+    `Hi ${customerName},`,
     "",
-    `Your booking for "${payload.eventTitle}" is confirmed!`,
+    "You have successfully enrol in the following event.",
     "",
-    `Booking Reference: ${payload.bookingReference}`,
-    `Event Date: ${formattedDate}`,
-    `Venue / Location: ${payload.eventVenue}`,
-    `Tickets Purchased: ${payload.tickets.length}`,
-    `Total Paid: ${payload.currency} ${payload.totalAmount}`,
+    `Booking Id: #${orderId}`,
+    `Event: ${title}`,
     "",
-    "INDIVIDUAL TICKETS:",
-    ticketLines,
-    "",
-    `View and display your QR tickets online anytime at:`,
-    bookingUrl,
-  ].join("\n");
+    "Also, we have attached an invoice in this mail.",
+  ];
 
-  const htmlTickets = payload.tickets
-    .map(
-      (t) => `
-      <li style="margin-bottom:12px;padding:10px;border:1px solid #e8e1d1;border-radius:5px;">
-        <strong>${t.tierName}</strong> — <code>${t.ticketNumber}</code> (${t.currency} ${t.pricePaid})<br/>
-        <small>Attendee: ${t.attendeeName}</small><br/>
-        <small>Signed QR Payload: <code>${t.qrPayload}</code></small>
-      </li>`
-    )
-    .join("");
+  if (meetingUrl) {
+    bodyLines.push("", `Meeting Link: ${meetingUrl}`);
+  }
+
+  bodyLines.push("", "Best regards.", websiteTitle);
+
+  const body = bodyLines.join("\n");
+
+  const safeCustomerName = escapeHtml(customerName);
+  const safeOrderId = escapeHtml(orderId);
+  const safeTitle = escapeHtml(title);
+  const safeWebsiteTitle = escapeHtml(websiteTitle);
+
+  let meetingLinkHtml = "";
+  if (meetingUrl) {
+    const safeMeetingUrl = escapeHtml(meetingUrl);
+    const isSafeHttpUrl = /^https?:\/\//i.test(meetingUrl);
+    meetingLinkHtml = isSafeHttpUrl
+      ? `\n      <p style="margin:0 0 16px;word-break:break-word;">Meeting Link: <a href="${safeMeetingUrl}" target="_blank" rel="noopener noreferrer" style="color:#0f0e0c;text-decoration:underline;">${safeMeetingUrl}</a></p>`
+      : `\n      <p style="margin:0 0 16px;word-break:break-word;">Meeting Link: ${safeMeetingUrl}</p>`;
+  }
 
   const htmlBody = `
-    <div style="font-family:sans-serif;color:#0f0e0c;max-width:600px;">
-      <h2>Your JMBTicket Booking is Confirmed</h2>
-      <p>Hello <strong>${payload.customerName}</strong>,</p>
-      <p>Here are your confirmed tickets for <strong>${payload.eventTitle}</strong>.</p>
-      <ul>
-        <li><strong>Booking Reference:</strong> ${payload.bookingReference}</li>
-        <li><strong>Date & Time:</strong> ${formattedDate}</li>
-        <li><strong>Venue:</strong> ${payload.eventVenue}</li>
-        <li><strong>Tickets Purchased:</strong> ${payload.tickets.length}</li>
-        <li><strong>Total Paid:</strong> ${payload.currency} ${payload.totalAmount}</li>
-      </ul>
-      <h3>Individual Tickets (${payload.tickets.length})</h3>
-      <ul style="list-style:none;padding:0;">${htmlTickets}</ul>
-      <p><a href="${bookingUrl}" style="display:inline-block;padding:10px 18px;background:#f5b93c;color:#0f0e0c;text-decoration:none;font-weight:bold;border-radius:4px;">View Interactive QR Tickets</a></p>
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f0e0c;max-width:600px;width:100%;margin:0 auto;padding:20px;box-sizing:border-box;font-size:15px;line-height:1.6;">
+      <p style="margin:0 0 16px;">Hi <span style="font-weight:600;">${safeCustomerName}</span>,</p>
+      <p style="margin:0 0 16px;">You have successfully enrol in the following event.</p>
+      <p style="margin:0 0 16px;">Booking Id: #${safeOrderId}<br />Event: ${safeTitle}</p>
+      <p style="margin:0 0 16px;">Also, we have attached an invoice in this mail.</p>${meetingLinkHtml}
+      <p style="margin:0;">Best regards.<br />${safeWebsiteTitle}</p>
     </div>
   `.trim();
 

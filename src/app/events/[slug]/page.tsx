@@ -4,6 +4,7 @@ import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
+import { SafeHtmlDescription } from "@/components/events/safe-html-description";
 
 interface PublicTicketType {
   id: string;
@@ -213,11 +214,26 @@ export default function PublicEventDetailPage({
         throw new Error(json.error?.message || "Unable to reserve tickets.");
       }
 
-      if (json.data?.guestAccessToken) {
-        router.push(`/bookings/guest?token=${encodeURIComponent(json.data.guestAccessToken)}`);
-      } else {
-        router.push(`/bookings/${json.data.id}`);
+      const bookingId = json.data.id;
+      const guestToken = json.data.guestAccessToken;
+
+      // For free tickets, automatically confirm and issue tickets right away
+      if (totalAmountMinor === 0 && bookingId) {
+        try {
+          const confirmUrl = guestToken
+            ? `/api/bookings/${encodeURIComponent(bookingId)}/confirm-free?token=${encodeURIComponent(guestToken)}`
+            : `/api/bookings/${encodeURIComponent(bookingId)}/confirm-free`;
+          await fetch(confirmUrl, { method: "POST" });
+        } catch {
+          // If auto-confirm fails, user can still confirm on the booking page
+        }
       }
+
+      const targetUrl = guestToken
+        ? `/bookings/guest?token=${encodeURIComponent(guestToken)}${totalAmountMinor === 0 ? "&justConfirmed=1" : ""}`
+        : `/bookings/${bookingId}${totalAmountMinor === 0 ? "?justConfirmed=1" : ""}`;
+
+      router.push(targetUrl);
     } catch (err) {
       setBookingError(
         err instanceof Error ? err.message : "Booking creation failed."
@@ -382,9 +398,10 @@ export default function PublicEventDetailPage({
                 About This Event
               </h2>
               {event.description ? (
-                <div className="text-sm text-ink-soft leading-relaxed whitespace-pre-wrap">
-                  {event.description}
-                </div>
+                <SafeHtmlDescription
+                  html={event.description}
+                  className="text-sm text-ink-soft leading-relaxed"
+                />
               ) : (
                 <p className="text-sm text-ink-muted italic">
                   No description provided by the organizer.
@@ -696,7 +713,11 @@ export default function PublicEventDetailPage({
                     className="btn-v2 btn-v2--primary w-full"
                   >
                     {submitting
-                      ? "Reserving Tickets..."
+                      ? totalAmountMinor === 0
+                        ? "Issuing Free Tickets..."
+                        : "Reserving Tickets..."
+                      : totalAmountMinor === 0
+                      ? "Claim Free Tickets →"
                       : "Reserve Tickets & Proceed to Payment"}
                   </button>
                 </form>

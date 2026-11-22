@@ -8,7 +8,6 @@ import { notifyAuthChanged } from "@/lib/auth/use-auth-session";
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [accountType, setAccountType] = useState<"CUSTOMER" | "ORGANIZER">("CUSTOMER");
   const [organizationName, setOrganizationName] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -23,7 +22,7 @@ export default function RegisterPage() {
     e.preventDefault();
     setError(null);
 
-    if (accountType === "ORGANIZER" && organizationName.trim().length < 2) {
+    if (organizationName.trim().length < 2) {
       setError("Please enter your organization or brand name (at least 2 characters).");
       return;
     }
@@ -41,9 +40,8 @@ export default function RegisterPage() {
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          accountType,
-          organizationName:
-            accountType === "ORGANIZER" ? organizationName.trim() : undefined,
+          accountType: "ORGANIZER",
+          organizationName: organizationName.trim(),
           firstName,
           lastName,
           email,
@@ -60,9 +58,7 @@ export default function RegisterPage() {
       }
 
       notifyAuthChanged();
-      router.push(
-        accountType === "ORGANIZER" ? "/organizer/dashboard" : "/profile"
-      );
+      router.push("/organizer/dashboard");
       router.refresh();
     } catch (err) {
       setError(
@@ -88,10 +84,14 @@ export default function RegisterPage() {
             />
           </Link>
           <h1 className="font-display text-2xl font-bold text-ink">
-            Create an Account
+            Create an Organizer Account
           </h1>
           <p className="text-xs text-ink-muted">
-            Join JMBTicket to book tickets and manage your events
+            Sell tickets, host events, and manage payouts on JMBTicket.
+            <br />
+            <span className="text-ink/80 italic font-medium">
+              (Attendees can purchase tickets directly without an account)
+            </span>
           </p>
         </div>
 
@@ -106,53 +106,21 @@ export default function RegisterPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <span className="label-v2">Account Type *</span>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setAccountType("CUSTOMER")}
-                className={`p-3 rounded-sm border text-left transition-colors ${
-                  accountType === "CUSTOMER"
-                    ? "border-amber bg-amber/10 text-ink"
-                    : "border-line bg-paper text-ink-muted hover:text-ink"
-                }`}
-              >
-                <div className="text-xs font-bold">Attendee</div>
-                <div className="text-[11px] opacity-80">Buy & view tickets</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setAccountType("ORGANIZER")}
-                className={`p-3 rounded-sm border text-left transition-colors ${
-                  accountType === "ORGANIZER"
-                    ? "border-amber bg-amber/10 text-ink"
-                    : "border-line bg-paper text-ink-muted hover:text-ink"
-                }`}
-              >
-                <div className="text-xs font-bold">Event Organizer</div>
-                <div className="text-[11px] opacity-80">Create & sell tickets</div>
-              </button>
-            </div>
+            <label htmlFor="organizationName" className="label-v2">
+              Organization / Brand Name *
+            </label>
+            <input
+              id="organizationName"
+              type="text"
+              required
+              minLength={2}
+              maxLength={100}
+              value={organizationName}
+              onChange={(e) => setOrganizationName(e.target.value)}
+              placeholder="e.g. Lagos Live Events"
+              className="field-v2 bg-paper"
+            />
           </div>
-
-          {accountType === "ORGANIZER" && (
-            <div>
-              <label htmlFor="organizationName" className="label-v2">
-                Organization / Brand Name *
-              </label>
-              <input
-                id="organizationName"
-                type="text"
-                required
-                minLength={2}
-                maxLength={100}
-                value={organizationName}
-                onChange={(e) => setOrganizationName(e.target.value)}
-                placeholder="e.g. Lagos Live Events"
-                className="field-v2 bg-paper"
-              />
-            </div>
-          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -187,7 +155,7 @@ export default function RegisterPage() {
 
           <div>
             <label htmlFor="email" className="label-v2">
-              Email Address *
+              Official Email Address *
             </label>
             <input
               id="email"
@@ -210,7 +178,7 @@ export default function RegisterPage() {
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+1234567890"
+              placeholder="+234 800 000 0000"
               className="field-v2 bg-paper"
             />
           </div>
@@ -254,12 +222,12 @@ export default function RegisterPage() {
             disabled={loading}
             className="btn-v2 btn-v2--primary w-full mt-2"
           >
-            {loading ? "Creating account..." : "Create Account"}
+            {loading ? "Creating organizer account..." : "Register as Organizer"}
           </button>
         </form>
 
         <div className="pt-4 text-center border-t border-line text-xs text-ink-muted">
-          Already have an account?{" "}
+          Already an organizer or admin?{" "}
           <Link
             href="/login"
             className="font-bold text-accent hover:underline"

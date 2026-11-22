@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
+import { PurchaseSuccessAnimation } from "@/components/ui/purchase-success-animation";
 
 interface BookingTicket {
   id: string;
@@ -105,6 +106,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
 
   const [selectedProvider] = useState<"PAYSTACK">("PAYSTACK");
   const [actionLoading, setActionLoading] = useState(false);
+  const [showCelebration, setShowCelebration] = useState(false);
 
   const loadBooking = useCallback(() => {
     setLoading(true);
@@ -161,6 +163,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
             type: "success",
             message: "Payment verified! Your individual QR tickets have been issued.",
           });
+          setShowCelebration(true);
         } else if (outcome === "PENDING") {
           setFeedback({
             type: "info",
@@ -211,6 +214,18 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
       verifyPaymentReference(ref, providerParam, txId);
     }
   }, [searchParams, verifyPaymentReference]);
+
+  // Show celebration if arriving from checkout with justConfirmed/justBooked parameter
+  useEffect(() => {
+    if (booking && booking.status === "CONFIRMED" && booking.ticketsIssued) {
+      if (
+        searchParams.get("justConfirmed") === "1" ||
+        searchParams.get("justBooked") === "1"
+      ) {
+        setShowCelebration(true);
+      }
+    }
+  }, [booking, searchParams]);
 
   const handlePayNow = async () => {
     if (!booking) return;
@@ -266,6 +281,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
         type: "success",
         message: "Free tickets confirmed and issued!",
       });
+      setShowCelebration(true);
       loadBooking();
     } catch (err) {
       setFeedback({
@@ -633,7 +649,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
         {booking.status === "CONFIRMED" &&
           booking.ticketsIssued &&
           booking.tickets.length > 0 && (
-            <div className="space-y-4">
+            <div id="tickets-section" className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-xl font-bold text-ink">
@@ -808,6 +824,19 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
           </div>
         )}
       </main>
+
+      {booking && (
+        <PurchaseSuccessAnimation
+          show={showCelebration}
+          onClose={() => setShowCelebration(false)}
+          eventTitle={booking.event.title}
+          bookingReference={booking.bookingReference}
+          ticketCount={booking.tickets.length || booking.expectedTicketCount}
+          isFree={isFree}
+          customerEmail={booking.customerEmail || undefined}
+          targetScrollId="tickets-section"
+        />
+      )}
     </div>
   );
 }

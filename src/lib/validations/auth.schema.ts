@@ -43,8 +43,7 @@ export const loginSchema = z
     email: z
       .string()
       .trim()
-      .toLowerCase()
-      .email("Please provide a valid email address"),
+      .min(1, "Please provide your email address or username"),
     password: z.string().min(1, "Password is required"),
   })
   .strict();

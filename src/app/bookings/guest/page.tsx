@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
+import { PurchaseSuccessAnimation } from "@/components/ui/purchase-success-animation";
 
 interface GuestBookingTicket {
   id: string;
@@ -71,6 +72,7 @@ function GuestBookingContent() {
     type: "success" | "error" | "info";
     message: string;
   } | null>(null);
+  const [showCelebration, setShowCelebration] = useState(false);
 
   const loadBooking = useCallback(() => {
     if (!token) {
@@ -128,6 +130,7 @@ function GuestBookingContent() {
             type: "success",
             message: "Payment verified! Your tickets have been issued below and emailed to you.",
           });
+          setShowCelebration(true);
         } else if (outcome === "PENDING") {
           setFeedback({
             type: "info",
@@ -163,6 +166,17 @@ function GuestBookingContent() {
       void verifyPaymentReference(ref);
     }
   }, [searchParams, token, verifyPaymentReference]);
+
+  useEffect(() => {
+    if (booking && booking.status === "CONFIRMED" && booking.ticketsIssued) {
+      if (
+        searchParams.get("justConfirmed") === "1" ||
+        searchParams.get("justBooked") === "1"
+      ) {
+        setShowCelebration(true);
+      }
+    }
+  }, [booking, searchParams]);
 
   const handlePayWithPaystack = async () => {
     if (!booking || !token) return;
@@ -216,6 +230,7 @@ function GuestBookingContent() {
         type: "success",
         message: "Free tickets confirmed and issued!",
       });
+      setShowCelebration(true);
       loadBooking();
     } catch (err) {
       setFeedback({
@@ -419,7 +434,7 @@ function GuestBookingContent() {
 
         {/* Issued Tickets */}
         {booking.status === "CONFIRMED" && booking.tickets.length > 0 && (
-          <div className="space-y-4">
+          <div id="tickets-section" className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-xl font-bold text-ink">
                 Your Digital Tickets ({booking.tickets.length})
@@ -483,6 +498,19 @@ function GuestBookingContent() {
           </div>
         )}
       </main>
+
+      {booking && (
+        <PurchaseSuccessAnimation
+          show={showCelebration}
+          onClose={() => setShowCelebration(false)}
+          eventTitle={booking.event.title}
+          bookingReference={booking.bookingReference}
+          ticketCount={booking.tickets.length || booking.expectedTicketCount}
+          isFree={isFree}
+          customerEmail={booking.customerEmail || undefined}
+          targetScrollId="tickets-section"
+        />
+      )}
     </div>
   );
 }
