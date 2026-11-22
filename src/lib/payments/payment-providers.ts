@@ -129,14 +129,42 @@ function constantTimeHexOrStringEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+export interface PaymentKeyValidationEnv {
+  NODE_ENV?: string;
+  VERCEL_ENV?: string;
+  PAYSTACK_LIVE_MODE?: string;
+}
+
+export function isProductionPaystackEnvironment(
+  env: PaymentKeyValidationEnv = process.env
+): boolean {
+  if (env.NODE_ENV !== "production") {
+    return false;
+  }
+  if (env.VERCEL_ENV && env.VERCEL_ENV !== "production") {
+    return false;
+  }
+  return true;
+}
+
+export function isPaystackLiveModeEnabled(
+  env: PaymentKeyValidationEnv = process.env
+): boolean {
+  return env.PAYSTACK_LIVE_MODE?.trim().toLowerCase() === "true";
+}
+
 /**
- * Ensures live production payment keys are never used in development/testing
- * and enforces explicit sandbox/test key prefixes (`sk_test_*`, `FLWSECK_TEST*`).
+ * Validates gateway credentials based on provider and runtime environment.
+ * - Non-production / Preview: MUST use test credentials (`sk_test_*`). Live keys (`sk_live_*`) are STRICTLY FORBIDDEN.
+ * - Production: Live keys (`sk_live_*`) are permitted ONLY when NODE_ENV === 'production'.
+ *   When Live Mode is explicitly enabled (`PAYSTACK_LIVE_MODE=true`), test keys (`sk_test_*`) are STRICTLY REJECTED.
  */
 export function assertSandboxKeyOnly(
   provider: SupportedGatewayProvider,
-  secretKey: string
+  secretKey: string,
+  envOverride?: PaymentKeyValidationEnv
 ): void {
+  const env = envOverride ?? process.env;
   const trimmed = secretKey.trim();
   if (!trimmed) {
     throw new BadRequestError(
@@ -146,16 +174,48 @@ export function assertSandboxKeyOnly(
   }
 
   if (provider === "PAYSTACK") {
-    if (trimmed.startsWith("sk_live_")) {
-      throw new BadRequestError(
-        "SECURITY BLOCK: Live Paystack secret key (sk_live_*) detected. Only Paystack test keys (sk_test_*) are permitted in Phase 4 development/testing.",
-        "LIVE_PAYMENT_KEY_FORBIDDEN"
-      );
+    const isProd = isProductionPaystackEnvironment(env);
+    const isLiveMode = isPaystackLiveModeEnabled(env);
+
+    if (!isProd) {
+      if (trimmed.startsWith("sk_live_")) {
+        throw new BadRequestError(
+          "SECURITY BLOCK: Live Paystack secret key (sk_live_*) detected. Live Paystack keys are permitted ONLY when NODE_ENV === 'production' in a non-preview environment.",
+          "LIVE_PAYMENT_KEY_FORBIDDEN"
+        );
+      }
+      if (!trimmed.startsWith("sk_test_")) {
+        throw new BadRequestError(
+          "INVALID SANDBOX KEY: Paystack secret key must use the explicit test prefix (sk_test_*).",
+          "INVALID_SANDBOX_KEY_PREFIX"
+        );
+      }
+      return;
     }
-    if (!trimmed.startsWith("sk_test_")) {
+
+    // In genuine Production:
+    if (isLiveMode) {
+      if (trimmed.startsWith("sk_test_")) {
+        throw new BadRequestError(
+          "SECURITY BLOCK: Test Paystack secret key (sk_test_*) detected in Production with Live Mode enabled. Production requires a live Paystack secret key (sk_live_*).",
+          "TEST_KEY_FORBIDDEN_IN_LIVE_MODE"
+        );
+      }
+      if (!trimmed.startsWith("sk_live_")) {
+        throw new BadRequestError(
+          "INVALID PRODUCTION KEY: Paystack secret key must use the live prefix (sk_live_*) when Live Mode is enabled.",
+          "INVALID_LIVE_KEY_PREFIX"
+        );
+      }
+      return;
+    }
+
+    // In Production with Live Mode not explicitly enabled:
+    // Allow sk_live_* (permitted in production), or sk_test_* (pre-launch testing)
+    if (!trimmed.startsWith("sk_live_") && !trimmed.startsWith("sk_test_")) {
       throw new BadRequestError(
-        "INVALID SANDBOX KEY: Paystack secret key must use the explicit test prefix (sk_test_*).",
-        "INVALID_SANDBOX_KEY_PREFIX"
+        "INVALID PAYMENT KEY: Paystack secret key must start with sk_live_ or sk_test_.",
+        "INVALID_PAYMENT_KEY_FORMAT"
       );
     }
   }

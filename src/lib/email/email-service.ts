@@ -196,15 +196,24 @@ export class ZeptoMailEmailProvider implements EmailProvider {
     return `https://${normalizedHost}/v1.1/email`;
   }
 
+  private formatAuthHeader(): string {
+    const raw = this.apiKey.trim();
+    if (!raw.toLowerCase().startsWith("zoho-enczapikey")) {
+      return `Zoho-enczapikey ${raw}`;
+    }
+    if (raw.toLowerCase().startsWith("zoho-enczapikey") && !raw.startsWith("Zoho-enczapikey ")) {
+      return `Zoho-enczapikey ${raw.slice("zoho-enczapikey".length).trim()}`;
+    }
+    return raw;
+  }
+
   async sendEmail(message: EmailMessage): Promise<void> {
     const response = await fetch(this.getEndpointUrl(), {
       method: "POST",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        Authorization: this.apiKey.startsWith("Zoho-enczapikey")
-          ? this.apiKey
-          : `Zoho-enczapikey ${this.apiKey}`,
+        Authorization: this.formatAuthHeader(),
       },
       body: JSON.stringify({
         from: { address: this.fromEmail, name: "JMBTicket" },
@@ -275,20 +284,40 @@ export class EmailConfigurationError extends Error {
   }
 }
 
-export function isOutboundEmailDisabled(): boolean {
-  return process.env.DISABLE_OUTBOUND_EMAIL?.trim().toLowerCase() === "true";
+export interface EmailEnvOptions {
+  NODE_ENV?: string;
+  VERCEL_ENV?: string;
+  DISABLE_OUTBOUND_EMAIL?: string;
+  ZEPTO_MAIL_API_KEY?: string;
+  ZEPTO_MAIL_FROM_EMAIL?: string;
+  ZEPTO_MAIL_API_HOST?: string;
+  [key: string]: string | undefined;
+}
+
+export function isOutboundEmailDisabled(
+  env: EmailEnvOptions = process.env
+): boolean {
+  // In Preview environments, outbound email is always disabled to ensure test safety
+  if (env.VERCEL_ENV === "preview") {
+    return true;
+  }
+  return env.DISABLE_OUTBOUND_EMAIL?.trim().toLowerCase() === "true";
 }
 
 /**
  * Validates required production email provider credentials without exposing secret values.
  */
-export function assertProductionEmailConfig(): void {
-  if (isOutboundEmailDisabled()) {
+export function assertProductionEmailConfig(
+  env: EmailEnvOptions = process.env
+): void {
+  if (isOutboundEmailDisabled(env)) {
     return;
   }
-  if (process.env.NODE_ENV === "production") {
-    const zeptoKey = process.env.ZEPTO_MAIL_API_KEY?.trim();
-    const zeptoFrom = process.env.ZEPTO_MAIL_FROM_EMAIL?.trim();
+  const isProd =
+    env.NODE_ENV === "production" && env.VERCEL_ENV !== "preview";
+  if (isProd) {
+    const zeptoKey = env.ZEPTO_MAIL_API_KEY?.trim();
+    const zeptoFrom = env.ZEPTO_MAIL_FROM_EMAIL?.trim();
 
     if (!zeptoKey) {
       throw new EmailConfigurationError(
@@ -307,7 +336,9 @@ export function getActiveEmailProvider(): EmailProvider {
   if (isOutboundEmailDisabled()) {
     return mockEmailProvider;
   }
-  if (process.env.NODE_ENV === "production") {
+  const isProd =
+    process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview";
+  if (isProd) {
     assertProductionEmailConfig();
     const zeptoKey = process.env.ZEPTO_MAIL_API_KEY!.trim();
     const zeptoFrom = process.env.ZEPTO_MAIL_FROM_EMAIL!.trim();
@@ -317,17 +348,19 @@ export function getActiveEmailProvider(): EmailProvider {
   return mockEmailProvider;
 }
 
-// Default singleton email service instance (lazy-safe at module load; fails closed on production send if unconfigured)
-export const emailService: EmailProvider =
-  !isOutboundEmailDisabled() &&
-  process.env.NODE_ENV === "production" &&
-  process.env.ZEPTO_MAIL_API_KEY?.trim()
-    ? new ZeptoMailEmailProvider(
-        process.env.ZEPTO_MAIL_API_KEY.trim(),
-        process.env.ZEPTO_MAIL_FROM_EMAIL?.trim() || "tickets@jmbticket.com",
-        process.env.ZEPTO_MAIL_API_HOST?.trim()
-      )
-    : mockEmailProvider;
+// Default dynamic email service proxy (always dispatches via getActiveEmailProvider())
+export const emailService: EmailProvider = {
+  get providerName() {
+    return getActiveEmailProvider().providerName;
+  },
+  sendEmail: (message: EmailMessage) => getActiveEmailProvider().sendEmail(message),
+  sendVerificationEmail: (to: string, token: string, name: string) =>
+    getActiveEmailProvider().sendVerificationEmail(to, token, name),
+  sendPasswordResetEmail: (to: string, token: string, name: string) =>
+    getActiveEmailProvider().sendPasswordResetEmail(to, token, name),
+  sendTicketConfirmationEmail: (payload: TicketConfirmationEmailPayload) =>
+    getActiveEmailProvider().sendTicketConfirmationEmail(payload),
+};
 
 /**
  * Durable Transactional Email Outbox Processor.

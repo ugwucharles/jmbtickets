@@ -32,6 +32,7 @@ import {
 import { getTrustedAppBaseUrl } from "../src/lib/auth/csrf";
 import {
   assertProductionEmailConfig,
+  isOutboundEmailDisabled,
   EmailConfigurationError,
   EmailProvider,
   EmailMessage,
@@ -130,6 +131,131 @@ async function runPhase4Tests() {
         "Rejected Paystack credential lacking explicit sk_test_ prefix"
       );
     }
+
+    // Verify Preview environment strictly blocks live keys
+    try {
+      assertSandboxKeyOnly("PAYSTACK", "sk_live_preview_attempt", {
+        NODE_ENV: "production",
+        VERCEL_ENV: "preview",
+      });
+      assert(false, "Preview should block live Paystack key");
+    } catch (err: unknown) {
+      assert(
+        (err as { code?: string }).code === "LIVE_PAYMENT_KEY_FORBIDDEN",
+        "Preview environment strictly blocks live Paystack sk_live_* keys"
+      );
+    }
+    // Preview accepts valid test keys
+    assertSandboxKeyOnly("PAYSTACK", "sk_test_preview_valid_123", {
+      NODE_ENV: "production",
+      VERCEL_ENV: "preview",
+    });
+    assert(true, "Preview environment permits Paystack test keys");
+
+    // Verify Production permits live keys
+    assertSandboxKeyOnly("PAYSTACK", "sk_live_production_valid_abc123", {
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+    });
+    assert(true, "Production environment permits live Paystack keys");
+
+    // Verify Production with Live Mode explicitly enabled
+    // 1. Live key passes
+    assertSandboxKeyOnly("PAYSTACK", "sk_live_real_money_secret_key", {
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+      PAYSTACK_LIVE_MODE: "true",
+    });
+    assert(true, "Production with Live Mode enabled accepts sk_live_* keys");
+
+    // 2. Test key in Live Mode is strictly rejected
+    try {
+      assertSandboxKeyOnly("PAYSTACK", "sk_test_accidental_test_key", {
+        NODE_ENV: "production",
+        VERCEL_ENV: "production",
+        PAYSTACK_LIVE_MODE: "true",
+      });
+      assert(false, "Production Live Mode should reject test keys");
+    } catch (err: unknown) {
+      assert(
+        (err as { code?: string }).code === "TEST_KEY_FORBIDDEN_IN_LIVE_MODE",
+        "Production with Live Mode enabled strictly rejects sk_test_* keys"
+      );
+    }
+
+    // 3. Arbitrary prefix in Live Mode is rejected
+    try {
+      assertSandboxKeyOnly("PAYSTACK", "invalid_key_prefix_here", {
+        NODE_ENV: "production",
+        VERCEL_ENV: "production",
+        PAYSTACK_LIVE_MODE: "true",
+      });
+      assert(false, "Production Live Mode should reject invalid key format");
+    } catch (err: unknown) {
+      assert(
+        (err as { code?: string }).code === "INVALID_LIVE_KEY_PREFIX",
+        "Production with Live Mode enabled rejects invalid key format"
+      );
+    }
+
+    // Verify Outbound Email Isolation & Runtime Validation
+    // 1. Preview environment always reports disabled outbound email
+    assert(
+      isOutboundEmailDisabled({ VERCEL_ENV: "preview" }) === true,
+      "Preview environment automatically disables outbound email"
+    );
+
+    // 2. Production with disabled outbound email passes validation without Zepto credentials
+    assertProductionEmailConfig({
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+      DISABLE_OUTBOUND_EMAIL: "true",
+    });
+    assert(true, "Production with DISABLE_OUTBOUND_EMAIL=true passes assertion safely");
+
+    // 3. Production with outbound email enabled throws when ZEPTO_MAIL_API_KEY is missing
+    try {
+      assertProductionEmailConfig({
+        NODE_ENV: "production",
+        VERCEL_ENV: "production",
+        DISABLE_OUTBOUND_EMAIL: "false",
+      });
+      assert(false, "Should fail when ZEPTO_MAIL_API_KEY is missing in production");
+    } catch (err: unknown) {
+      assert(
+        err instanceof EmailConfigurationError &&
+          err.message.includes("ZEPTO_MAIL_API_KEY"),
+        "Production email validation rejects missing ZEPTO_MAIL_API_KEY"
+      );
+    }
+
+    // 4. Production with outbound email enabled throws when ZEPTO_MAIL_FROM_EMAIL is missing/invalid
+    try {
+      assertProductionEmailConfig({
+        NODE_ENV: "production",
+        VERCEL_ENV: "production",
+        DISABLE_OUTBOUND_EMAIL: "false",
+        ZEPTO_MAIL_API_KEY: "zoho_test_key_123",
+        ZEPTO_MAIL_FROM_EMAIL: "invalid-email-no-at",
+      });
+      assert(false, "Should fail when ZEPTO_MAIL_FROM_EMAIL has no @ in production");
+    } catch (err: unknown) {
+      assert(
+        err instanceof EmailConfigurationError &&
+          err.message.includes("ZEPTO_MAIL_FROM_EMAIL"),
+        "Production email validation rejects invalid ZEPTO_MAIL_FROM_EMAIL"
+      );
+    }
+
+    // 5. Production with outbound email enabled succeeds when valid credentials provided
+    assertProductionEmailConfig({
+      NODE_ENV: "production",
+      VERCEL_ENV: "production",
+      DISABLE_OUTBOUND_EMAIL: "false",
+      ZEPTO_MAIL_API_KEY: "zoho_valid_key_123",
+      ZEPTO_MAIL_FROM_EMAIL: "tickets@jmbticket.com",
+    });
+    assert(true, "Production email validation succeeds with valid ZeptoMail config");
 
     const paystackAdapter = new PaystackGatewayAdapter("sk_test_unit_secret_123");
     const sampleBody = JSON.stringify({ event: "charge.success", data: { reference: "REF_1" } });
