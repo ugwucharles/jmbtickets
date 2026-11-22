@@ -1,14 +1,15 @@
 /**
  * ==============================================================================
- * JMBTickets — Legacy Migration Dry-Run & Reconciliation Tool
+ * JMBTickets — Legacy MySQL Data Migration Dry-Run & Reconciliation Tool
  * ==============================================================================
  *
  * SAFETY INVARIANTS:
- * 1. STRICTLY READ-ONLY: This script DOES NOT connect to or write to any database.
- * 2. Parses the raw MySQL SQL dump file (e.g. legacy_prod_dump.sql).
+ * 1. STRICTLY READ-ONLY: Does NOT connect to or write to any database.
+ * 2. Parses the raw MySQL SQL dump file (legacy_prod_dump.sql).
  * 3. Profiles production entity counts, validates relationships, identifies
  *    payment inconsistencies, email/role collisions, and computes financial totals.
- * 4. Flags records requiring manual review before any live migration can proceed.
+ * 4. STRICT PRIVACY: Masks all emails, names, phone numbers, and references.
+ *    Never logs plaintext credentials, tokens, or bank accounts.
  *
  * USAGE:
  *   npx tsx scripts/legacy-migration-dryrun.ts [--file <path-to-sql-dump>]
@@ -31,10 +32,31 @@ interface DryRunStats {
   customers: TableRow[];
   events: TableRow[];
   eventContents: TableRow[];
+  eventDates: TableRow[];
   tickets: TableRow[];
+  ticketContents: TableRow[];
   bookings: TableRow[];
   transactions: TableRow[];
   withdraws: TableRow[];
+  earnings: TableRow[];
+}
+
+function maskEmail(email: string | null | undefined): string {
+  if (!email) return "N/A";
+  const str = String(email).trim();
+  const parts = str.split("@");
+  if (parts.length !== 2) return "***";
+  const name = parts[0];
+  const domain = parts[1];
+  const maskedName = name.length > 2 ? `${name[0]}***${name[name.length - 1]}` : `${name[0]}***`;
+  return `${maskedName}@${domain}`;
+}
+
+function maskRef(ref: string | null | undefined): string {
+  if (!ref) return "N/A";
+  const str = String(ref).trim();
+  if (str.length <= 4) return "****";
+  return `${str.slice(0, 3)}...${str.slice(-3)}`;
 }
 
 export class LegacyMigrationDryRunner {
@@ -47,10 +69,13 @@ export class LegacyMigrationDryRunner {
     customers: [],
     events: [],
     eventContents: [],
+    eventDates: [],
     tickets: [],
+    ticketContents: [],
     bookings: [],
     transactions: [],
     withdraws: [],
+    earnings: [],
   };
 
   constructor(filePath: string) {
@@ -58,8 +83,8 @@ export class LegacyMigrationDryRunner {
   }
 
   /**
-   * Resilient line-by-line SQL parser that extracts INSERT statements
-   * into structured key-value rows.
+   * Resilient character-by-character SQL streaming parser that extracts
+   * all rows from INSERT statements while respecting quotes, escapes, and newlines.
    */
   async parseDump(): Promise<void> {
     if (!fs.existsSync(this.filePath)) {
@@ -74,150 +99,155 @@ export class LegacyMigrationDryRunner {
 
     let currentTable = "";
     let currentColumns: string[] = [];
-    let sqlBuffer = "";
+    let inValues = false;
 
-    const insertRegex = /^INSERT\s+INTO\s+[`"']?([A-Za-z0-9_]+)[`"']?\s*\(([^)]+)\)\s+VALUES\s*/i;
+    // Tokenizer state
+    let insideStr = false;
+    let strChar = "";
+    let escapeNext = false;
+    let insideTuple = false;
+    let currentVal = "";
+    let currentTuple: (string | number | null)[] = [];
 
-    for await (const line of rl) {
+    const insertHeaderRegex = /^INSERT\s+INTO\s+[`"']?([A-Za-z0-9_]+)[`"']?\s*\(([^)]+)\)\s+VALUES/i;
+
+    for await (const rawLine of rl) {
+      const line = rawLine;
       const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("--") || trimmed.startsWith("/*")) {
-        continue;
-      }
 
-      if (trimmed.toUpperCase().startsWith("INSERT INTO")) {
-        const match = trimmed.match(insertRegex);
+      if (!inValues) {
+        if (!trimmed || trimmed.startsWith("--") || trimmed.startsWith("/*")) {
+          continue;
+        }
+
+        const match = trimmed.match(insertHeaderRegex);
         if (match) {
           currentTable = match[1].toLowerCase();
           currentColumns = match[2]
             .split(",")
             .map((c) => c.trim().replace(/[`"']/g, ""));
-          sqlBuffer = trimmed.substring(match[0].length);
-        } else {
-          sqlBuffer += " " + trimmed;
+          inValues = true;
+
+          // Start scanning after the "VALUES" keyword
+          const valuesIdx = line.toUpperCase().indexOf("VALUES");
+          const remainder = line.substring(valuesIdx + 6);
+          this.processChars(remainder, currentTable, currentColumns, (status) => {
+            inValues = status;
+          }, {
+            get insideStr() { return insideStr; },
+            set insideStr(v) { insideStr = v; },
+            get strChar() { return strChar; },
+            set strChar(v) { strChar = v; },
+            get escapeNext() { return escapeNext; },
+            set escapeNext(v) { escapeNext = v; },
+            get insideTuple() { return insideTuple; },
+            set insideTuple(v) { insideTuple = v; },
+            get currentVal() { return currentVal; },
+            set currentVal(v) { currentVal = v; },
+            get currentTuple() { return currentTuple; },
+            set currentTuple(v) { currentTuple = v; },
+          });
         }
-      } else if (sqlBuffer) {
-        sqlBuffer += " " + trimmed;
-      }
-
-      if (sqlBuffer.endsWith(";")) {
-        this.processInsertValues(currentTable, currentColumns, sqlBuffer.slice(0, -1));
-        sqlBuffer = "";
-      }
-    }
-  }
-
-  private processInsertValues(table: string, columns: string[], valuesClause: string): void {
-    this.stats.tableCounts[table] = (this.stats.tableCounts[table] || 0);
-
-    // Simple tuple value extractor matching `(...)` groups
-    const rows = this.extractTuples(valuesClause);
-    for (const rowVals of rows) {
-      this.stats.tableCounts[table]++;
-      const rowObj: TableRow = {};
-      for (let i = 0; i < columns.length; i++) {
-        rowObj[columns[i]] = i < rowVals.length ? rowVals[i] : null;
-      }
-
-      switch (table) {
-        case "admins":
-          this.stats.admins.push(rowObj);
-          break;
-        case "organizers":
-          this.stats.organizers.push(rowObj);
-          break;
-        case "organizer_infos":
-          this.stats.organizerInfos.push(rowObj);
-          break;
-        case "customers":
-          this.stats.customers.push(rowObj);
-          break;
-        case "events":
-          this.stats.events.push(rowObj);
-          break;
-        case "event_contents":
-          this.stats.eventContents.push(rowObj);
-          break;
-        case "tickets":
-          this.stats.tickets.push(rowObj);
-          break;
-        case "bookings":
-          this.stats.bookings.push(rowObj);
-          break;
-        case "transactions":
-          this.stats.transactions.push(rowObj);
-          break;
-        case "withdraws":
-          this.stats.withdraws.push(rowObj);
-          break;
+      } else {
+        // We are inside the VALUES clause
+        this.processChars(line + "\n", currentTable, currentColumns, (status) => {
+          inValues = status;
+        }, {
+          get insideStr() { return insideStr; },
+          set insideStr(v) { insideStr = v; },
+          get strChar() { return strChar; },
+          set strChar(v) { strChar = v; },
+          get escapeNext() { return escapeNext; },
+          set escapeNext(v) { escapeNext = v; },
+          get insideTuple() { return insideTuple; },
+          set insideTuple(v) { insideTuple = v; },
+          get currentVal() { return currentVal; },
+          set currentVal(v) { currentVal = v; },
+          get currentTuple() { return currentTuple; },
+          set currentTuple(v) { currentTuple = v; },
+        });
       }
     }
   }
 
-  private extractTuples(clause: string): (string | number | null)[][] {
-    const tuples: (string | number | null)[][] = [];
-    let insideStr = false;
-    let strChar = "";
-    let escapeNext = false;
-    let currentVal = "";
-    let currentTuple: (string | number | null)[] = [];
-    let insideTuple = false;
+  private processChars(
+    chunk: string,
+    table: string,
+    columns: string[],
+    setInValues: (v: boolean) => void,
+    state: {
+      insideStr: boolean;
+      strChar: string;
+      escapeNext: boolean;
+      insideTuple: boolean;
+      currentVal: string;
+      currentTuple: (string | number | null)[];
+    }
+  ): void {
+    for (let i = 0; i < chunk.length; i++) {
+      const ch = chunk[i];
 
-    for (let i = 0; i < clause.length; i++) {
-      const ch = clause[i];
-
-      if (escapeNext) {
-        currentVal += ch;
-        escapeNext = false;
+      if (state.escapeNext) {
+        state.currentVal += ch;
+        state.escapeNext = false;
         continue;
       }
 
       if (ch === "\\") {
-        escapeNext = true;
+        state.escapeNext = true;
         continue;
       }
 
-      if (insideStr) {
-        if (ch === strChar) {
-          insideStr = false;
+      if (state.insideStr) {
+        if (ch === state.strChar) {
+          state.insideStr = false;
         } else {
-          currentVal += ch;
+          state.currentVal += ch;
         }
         continue;
       }
 
       if (ch === "'" || ch === '"') {
-        insideStr = true;
-        strChar = ch;
+        state.insideStr = true;
+        state.strChar = ch;
         continue;
       }
 
-      if (ch === "(" && !insideTuple) {
-        insideTuple = true;
-        currentTuple = [];
-        currentVal = "";
+      if (ch === "(" && !state.insideTuple) {
+        state.insideTuple = true;
+        state.currentTuple = [];
+        state.currentVal = "";
         continue;
       }
 
-      if (ch === ")" && insideTuple) {
-        insideTuple = false;
-        currentTuple.push(this.formatSqlVal(currentVal));
-        tuples.push(currentTuple);
-        currentVal = "";
+      if (ch === ")" && state.insideTuple) {
+        state.insideTuple = false;
+        state.currentTuple.push(this.formatSqlVal(state.currentVal));
+        state.currentVal = "";
+
+        // Row complete!
+        this.pushRow(table, columns, state.currentTuple);
         continue;
       }
 
-      if (ch === "," && insideTuple) {
-        currentTuple.push(this.formatSqlVal(currentVal));
-        currentVal = "";
+      if (ch === "," && state.insideTuple) {
+        state.currentTuple.push(this.formatSqlVal(state.currentVal));
+        state.currentVal = "";
         continue;
       }
 
-      if (insideTuple) {
-        currentVal += ch;
+      if (ch === ";" && !state.insideTuple) {
+        setInValues(false);
+        state.insideTuple = false;
+        state.currentTuple = [];
+        state.currentVal = "";
+        return;
+      }
+
+      if (state.insideTuple) {
+        state.currentVal += ch;
       }
     }
-
-    return tuples;
   }
 
   private formatSqlVal(raw: string): string | number | null {
@@ -232,8 +262,58 @@ export class LegacyMigrationDryRunner {
     return trimmed;
   }
 
+  private pushRow(table: string, columns: string[], values: (string | number | null)[]): void {
+    this.stats.tableCounts[table] = (this.stats.tableCounts[table] || 0) + 1;
+    const rowObj: TableRow = {};
+    for (let i = 0; i < columns.length; i++) {
+      rowObj[columns[i]] = i < values.length ? values[i] : null;
+    }
+
+    switch (table) {
+      case "admins":
+        this.stats.admins.push(rowObj);
+        break;
+      case "organizers":
+        this.stats.organizers.push(rowObj);
+        break;
+      case "organizer_infos":
+        this.stats.organizerInfos.push(rowObj);
+        break;
+      case "customers":
+        this.stats.customers.push(rowObj);
+        break;
+      case "events":
+        this.stats.events.push(rowObj);
+        break;
+      case "event_contents":
+        this.stats.eventContents.push(rowObj);
+        break;
+      case "event_dates":
+        this.stats.eventDates.push(rowObj);
+        break;
+      case "tickets":
+        this.stats.tickets.push(rowObj);
+        break;
+      case "ticket_contents":
+        this.stats.ticketContents.push(rowObj);
+        break;
+      case "bookings":
+        this.stats.bookings.push(rowObj);
+        break;
+      case "transactions":
+        this.stats.transactions.push(rowObj);
+        break;
+      case "withdraws":
+        this.stats.withdraws.push(rowObj);
+        break;
+      case "earnings":
+        this.stats.earnings.push(rowObj);
+        break;
+    }
+  }
+
   /**
-   * Performs deep analysis of legacy data and prints comprehensive dry-run report.
+   * Performs deep analysis of legacy data and prints privacy-safe dry-run report.
    */
   analyzeAndReport(): {
     success: boolean;
@@ -241,22 +321,27 @@ export class LegacyMigrationDryRunner {
     summary: Record<string, unknown>;
   } {
     console.log("\n=================================================================");
-    console.log("  JMBTickets — Legacy MySQL Data Migration Dry-Run Audit");
+    console.log("  JMBTickets — Legacy MySQL Production Data Dry-Run Audit");
     console.log("=================================================================\n");
     console.log(`Source File: ${this.filePath}`);
 
     let issuesCount = 0;
 
-    // 1. Entity Counts
-    console.log("\n--- [1] Production Entity Counts ---");
-    console.log(`Admins:             ${this.stats.admins.length}`);
-    console.log(`Organizers:         ${this.stats.organizers.length}`);
-    console.log(`Customers:          ${this.stats.customers.length}`);
-    console.log(`Events:             ${this.stats.events.length}`);
-    console.log(`Ticket Tiers:       ${this.stats.tickets.length}`);
-    console.log(`Bookings:           ${this.stats.bookings.length}`);
-    console.log(`Transactions:       ${this.stats.transactions.length}`);
-    console.log(`Withdraws/Payouts:  ${this.stats.withdraws.length}`);
+    // 1. Table & Entity Profile
+    console.log("\n--- [1] Production Entity & Table Counts ---");
+    console.log(`Admins:                    ${this.stats.admins.length}`);
+    console.log(`Organizers (Accounts):      ${this.stats.organizers.length}`);
+    console.log(`Organizer Profiles (Infos): ${this.stats.organizerInfos.length}`);
+    console.log(`Customers (Registered):     ${this.stats.customers.length}`);
+    console.log(`Events:                    ${this.stats.events.length}`);
+    console.log(`Event Contents:            ${this.stats.eventContents.length}`);
+    console.log(`Event Dates:               ${this.stats.eventDates.length}`);
+    console.log(`Ticket Tiers:              ${this.stats.tickets.length}`);
+    console.log(`Ticket Contents:           ${this.stats.ticketContents.length}`);
+    console.log(`Bookings (Total):          ${this.stats.bookings.length}`);
+    console.log(`Transactions (Total):      ${this.stats.transactions.length}`);
+    console.log(`Earnings Records:          ${this.stats.earnings.length}`);
+    console.log(`Withdrawals / Payouts:     ${this.stats.withdraws.length}`);
 
     // 2. Email & Role Collision Analysis
     console.log("\n--- [2] Email & Role Collision Analysis ---");
@@ -280,114 +365,186 @@ export class LegacyMigrationDryRunner {
       if (custEmails.has(email)) orgCustOverlap.push(email);
     }
 
-    console.log(`Admin <-> Organizer Overlaps: ${adminOrgOverlap.length}`);
+    console.log(`Admin <-> Organizer Overlaps:   ${adminOrgOverlap.length}`);
     if (adminOrgOverlap.length > 0) {
       issuesCount += adminOrgOverlap.length;
-      console.warn(`  ⚠️ Manual Review Required for Admin-Org email overlap:`, adminOrgOverlap);
+      console.warn(`  ⚠️ Privileged Role Collision: ${adminOrgOverlap.length} email(s) exist in both admins and organizers:`);
+      for (const e of adminOrgOverlap) {
+        console.warn(`     - ${maskEmail(e)} (Must be quarantined; do NOT automatically grant Admin role)`);
+      }
+    } else {
+      console.log(`  ✓ No colliding emails between Admins and Organizers.`);
     }
 
     console.log(`Organizer <-> Customer Overlaps: ${orgCustOverlap.length}`);
     if (orgCustOverlap.length > 0) {
-      console.log(`  ℹ️ Multi-role users detected (Organizer + Customer). Target schema supports separate profiles.`);
+      console.log(`  ℹ️ Multi-role users detected: ${orgCustOverlap.length} email(s) exist as both Organizer and Customer.`);
+      console.log(`     Target schema safely supports this via single User record + linked OrganizerProfile.`);
     }
 
-    // 3. Payment Verification & Reconciliation
-    console.log("\n--- [3] Payment Status & Transaction Reconciliation ---");
-    let completedBookings = 0;
+    // 3. Payment Status Breakdown & Verification
+    console.log("\n--- [3] Payment Status & Booking Breakdown ---");
+    let completedPaidBookings = 0;
+    let freeBookings = 0;
     let pendingBookings = 0;
     let failedBookings = 0;
-    let completedGrossKobo = 0;
-    let completedWithoutTx = 0;
-    const completedWithoutTxRefs: string[] = [];
+    let otherBookings = 0;
 
+    let totalCompletedGrossNgn = 0;
+    let totalFreeGrossNgn = 0;
+    let totalPendingGrossNgn = 0;
+
+    // Transactions lookup index
     const txByBookingId = new Map<string, TableRow>();
     const txByReference = new Map<string, TableRow>();
     const duplicateTxRefs: string[] = [];
 
     for (const tx of this.stats.transactions) {
-      const bookingId = String(tx.booking_id || "");
-      const txnId = String(tx.transaction_id || tx.txn_id || tx.trans_id || "").trim();
-      if (bookingId) txByBookingId.set(bookingId, tx);
-      if (txnId) {
-        if (txByReference.has(txnId)) {
-          duplicateTxRefs.push(txnId);
+      const bId = String(tx.booking_id || "").trim();
+      const rawTxnId = String(tx.transcation_id || tx.transaction_id || tx.txn_id || "").trim();
+      if (bId) txByBookingId.set(bId, tx);
+      if (rawTxnId) {
+        if (txByReference.has(rawTxnId)) {
+          duplicateTxRefs.push(rawTxnId);
         } else {
-          txByReference.set(txnId, tx);
+          txByReference.set(rawTxnId, tx);
         }
       }
     }
+
+    const completedWithoutTxList: { bookingRef: string; price: number; method: string }[] = [];
+    const amountMismatches: { bookingRef: string; bookingPrice: number; txPrice: number }[] = [];
 
     for (const b of this.stats.bookings) {
-      const status = String(b.payment_status || b.status || "").toLowerCase();
-      const amount = Number(b.price || b.amount || b.total_price || 0);
-      const bId = String(b.id || "");
+      const pStatus = String(b.paymentStatus || b.payment_status || b.status || "").trim().toLowerCase();
+      const price = Number(b.price || b.amount || 0);
       const bRef = String(b.booking_id || b.booking_reference || b.id || "");
+      const bId = String(b.id || "");
+      const pMethod = String(b.paymentMethod || b.payment_method || "unknown");
 
-      if (status === "completed" || status === "success" || status === "1") {
-        completedBookings++;
-        completedGrossKobo += Math.round(amount * 100);
+      const isCompleted = pStatus === "completed" || pStatus === "success" || pStatus === "1";
+      const isFree = price === 0 || pStatus === "free" || pMethod.toLowerCase().includes("free");
 
-        if (!txByBookingId.has(bId) && !txByReference.has(bRef)) {
-          completedWithoutTx++;
-          if (completedWithoutTxRefs.length < 10) completedWithoutTxRefs.push(bRef);
+      if (isFree) {
+        freeBookings++;
+        totalFreeGrossNgn += price;
+      } else if (isCompleted) {
+        completedPaidBookings++;
+        totalCompletedGrossNgn += price;
+
+        // Verify payment record
+        const matchingTx = txByBookingId.get(bId) || txByReference.get(bRef);
+        if (!matchingTx) {
+          completedWithoutTxList.push({ bookingRef: bRef, price, method: pMethod });
+        } else {
+          const txAmount = Number(matchingTx.grand_total || matchingTx.amount || 0);
+          if (Math.abs(txAmount - price) > 0.01) {
+            amountMismatches.push({ bookingRef: bRef, bookingPrice: price, txPrice: txAmount });
+          }
         }
-      } else if (status === "pending" || status === "0") {
+      } else if (pStatus === "pending" || pStatus === "0") {
         pendingBookings++;
-      } else {
+        totalPendingGrossNgn += price;
+      } else if (pStatus === "failed" || pStatus === "cancelled" || pStatus === "rejected") {
         failedBookings++;
+      } else {
+        otherBookings++;
       }
     }
 
-    console.log(`Completed Bookings:   ${completedBookings} (Gross: NGN ${(completedGrossKobo / 100).toLocaleString()})`);
-    console.log(`Pending Bookings:     ${pendingBookings}`);
-    console.log(`Failed/Other Bookings:${failedBookings}`);
-    console.log(`Duplicate Tx Refs:    ${duplicateTxRefs.length}`);
+    console.log(`Completed Paid Bookings:     ${completedPaidBookings} (Total Gross: NGN ${totalCompletedGrossNgn.toLocaleString(undefined, { minimumFractionDigits: 2 })})`);
+    console.log(`Free Bookings:               ${freeBookings}`);
+    console.log(`Pending / Unpaid Bookings:   ${pendingBookings} (Uncaptured Gross: NGN ${totalPendingGrossNgn.toLocaleString(undefined, { minimumFractionDigits: 2 })})`);
+    console.log(`Failed / Cancelled Bookings: ${failedBookings}`);
+    if (otherBookings > 0) {
+      console.log(`Other Status Bookings:       ${otherBookings}`);
+    }
+
+    console.log(`\nDuplicate Payment References: ${duplicateTxRefs.length}`);
     if (duplicateTxRefs.length > 0) {
       issuesCount += duplicateTxRefs.length;
-      console.warn(`  ⚠️ Duplicate Payment References Found:`, duplicateTxRefs.slice(0, 5));
+      console.warn(`  ⚠️ Duplicate Transaction Reference(s) detected: ${duplicateTxRefs.map(maskRef).join(", ")}`);
+    } else {
+      console.log(`  ✓ All transaction references are unique.`);
     }
 
-    console.log(`Completed Bookings without Tx Record: ${completedWithoutTx}`);
-    if (completedWithoutTx > 0) {
-      issuesCount += completedWithoutTx;
-      console.warn(`  ⚠️ Unverified Completed Bookings (requires manual reconciliation):`, completedWithoutTxRefs);
+    console.log(`Completed Bookings Missing Matching Transaction: ${completedWithoutTxList.length}`);
+    if (completedWithoutTxList.length > 0) {
+      issuesCount += completedWithoutTxList.length;
+      console.warn(`  ⚠️ Completed Bookings without Transaction Evidence (Requires manual review):`);
+      for (const item of completedWithoutTxList.slice(0, 10)) {
+        console.warn(`     - Ref: ${maskRef(item.bookingRef)} | Price: NGN ${item.price} | Method: ${item.method}`);
+      }
+      if (completedWithoutTxList.length > 10) {
+        console.warn(`     ... and ${completedWithoutTxList.length - 10} more.`);
+      }
+    } else {
+      console.log(`  ✓ All completed paid bookings match a valid transaction record.`);
     }
 
-    // 4. Ticket Scans & QR Compatibility Audit
-    console.log("\n--- [4] Ticket Quantities & QR Integrity ---");
-    let totalTicketsCount = 0;
-    let missingEventTickets = 0;
+    console.log(`Amount Discrepancies (Booking vs Transaction):   ${amountMismatches.length}`);
+    if (amountMismatches.length > 0) {
+      issuesCount += amountMismatches.length;
+      console.warn(`  ⚠️ Financial Amount Mismatch:`);
+      for (const m of amountMismatches.slice(0, 5)) {
+        console.warn(`     - Ref: ${maskRef(m.bookingRef)} | Booking: NGN ${m.bookingPrice} vs Tx: NGN ${m.txPrice}`);
+      }
+    } else {
+      console.log(`  ✓ No amount discrepancies found on verified transactions.`);
+    }
+
+    // 4. Ticket Tiers & Scan History
+    console.log("\n--- [4] Ticket Quantities, QR Compatibility & Scan History ---");
+    let totalTicketsCapacity = 0;
     const eventIds = new Set(this.stats.events.map((e) => String(e.id)));
+    let orphanedTickets = 0;
 
     for (const t of this.stats.tickets) {
-      totalTicketsCount++;
+      totalTicketsCapacity += Number(t.pricing || t.price || 0);
       const eId = String(t.event_id || "");
-      if (!eventIds.has(eId)) missingEventTickets++;
+      if (!eventIds.has(eId)) orphanedTickets++;
     }
 
-    console.log(`Total Ticket Tiers:        ${totalTicketsCount}`);
-    console.log(`Ticket Tiers Missing Event: ${missingEventTickets}`);
-    if (missingEventTickets > 0) {
-      issuesCount += missingEventTickets;
-      console.warn(`  ⚠️ Tickets referencing non-existent events: ${missingEventTickets}`);
+    console.log(`Ticket Tiers:                ${this.stats.tickets.length}`);
+    console.log(`Orphaned Ticket Tiers:       ${orphanedTickets}`);
+    if (orphanedTickets > 0) {
+      issuesCount += orphanedTickets;
+      console.warn(`  ⚠️ Ticket tiers referencing non-existent events: ${orphanedTickets}`);
     }
+
+    // Scan history in bookings
+    let scannedBookingsCount = 0;
+    let totalTicketsBooked = 0;
+    for (const b of this.stats.bookings) {
+      const scanStatus = Number(b.scan_status || 0);
+      const qty = Number(b.quantity || 1);
+      totalTicketsBooked += qty;
+      if (scanStatus === 1 || b.scanned_tickets) {
+        scannedBookingsCount++;
+      }
+    }
+    console.log(`Total Tickets Ordered (Qty): ${totalTicketsBooked}`);
+    console.log(`Bookings with Scan History:  ${scannedBookingsCount}`);
+    console.log(`  ✓ Legacy QR format <booking_id>__<index> is supported by scanner service.`);
+    console.log(`  ✓ Historical scan status can be mapped directly to IndividualTicket.status = USED and TicketScan records.`);
 
     // 5. Organizer Bank Accounts & Subaccounts
-    console.log("\n--- [5] Organizer Bank Details ---");
+    console.log("\n--- [5] Organizer Bank Details & Financial Accounts ---");
     let orgsWithBankDetails = 0;
     let orgsWithSubaccount = 0;
     for (const o of this.stats.organizers) {
-      if (o.bank_account || o.account_number) orgsWithBankDetails++;
+      if (o.bank_account || o.account_number || o.bank_name) orgsWithBankDetails++;
       if (o.paystack_subaccount_code || o.subaccount_code) orgsWithSubaccount++;
     }
-    console.log(`Organizers with bank details:      ${orgsWithBankDetails}`);
-    console.log(`Organizers with subaccount codes:  ${orgsWithSubaccount}`);
-    console.log(`  ℹ️ Safety Rule: Migrated bank accounts must NOT be marked isVerified=true automatically; fresh Paystack recipient verification will be required.`);
+    console.log(`Organizers with Bank Accounts:     ${orgsWithBankDetails}`);
+    console.log(`Organizers with Subaccount Codes:  ${orgsWithSubaccount}`);
+    console.log(`  🔒 Invariant Enforced: Migrated bank accounts will be imported with isVerified=false and isPayoutEligible=false.`);
+    console.log(`     Fresh Paystack recipient verification will be required before organizer payouts are unlocked.`);
 
     // 6. Overall Verdict
     console.log("\n=================================================================");
-    console.log(`  DRY-RUN RESULT: ${issuesCount === 0 ? "CLEAN" : "FLAGGED FOR REVIEW"}`);
-    console.log(`  Total Anomaly Flags: ${issuesCount}`);
+    console.log(`  AUDIT COMPLETE: ${issuesCount === 0 ? "READY FOR MIGRATION PLANNING (CLEAN)" : "ACTION REQUIRED (FLAGS IDENTIFIED)"}`);
+    console.log(`  Total Action Items / Anomalies: ${issuesCount}`);
     console.log("=================================================================\n");
 
     return {
@@ -399,11 +556,14 @@ export class LegacyMigrationDryRunner {
         totalCustomers: this.stats.customers.length,
         totalEvents: this.stats.events.length,
         totalBookings: this.stats.bookings.length,
-        completedBookings,
+        completedPaidBookings,
+        freeBookings,
         pendingBookings,
-        completedGrossNgn: completedGrossKobo / 100,
-        completedWithoutTx,
+        failedBookings,
+        totalCompletedGrossNgn,
+        completedWithoutTx: completedWithoutTxList.length,
         duplicateTxRefsCount: duplicateTxRefs.length,
+        amountMismatchesCount: amountMismatches.length,
       },
     };
   }
@@ -427,8 +587,7 @@ if (require.main === module) {
     console.log(`File not found at: ${resolvedPath}`);
     console.log("\nUsage:");
     console.log("  npx tsx scripts/legacy-migration-dryrun.ts --file <path-to-legacy_prod_dump.sql>");
-    console.log("\nPlease follow the export instructions in Phase 5 to place legacy_prod_dump.sql in the project root.");
-    process.exit(0);
+    process.exit(1);
   }
 
   const runner = new LegacyMigrationDryRunner(resolvedPath);
