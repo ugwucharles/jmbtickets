@@ -4,6 +4,17 @@ export type SupportedCurrency = (typeof SUPPORTED_CURRENCIES)[number];
 
 export const DEFAULT_CURRENCY: SupportedCurrency = "NGN";
 
+export const EVENT_CATEGORIES = [
+  "Concerts",
+  "Rave Party",
+  "Festivals",
+  "Private Events",
+  "Comedy",
+  "Corporate Events",
+] as const;
+
+export type EventCategory = (typeof EVENT_CATEGORIES)[number];
+
 export const APP_CONFIG = {
   name: "JMBTicket",
   description: "Modern, Secure Event Ticketing Platform",

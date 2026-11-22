@@ -348,6 +348,13 @@ async function runStagingMigration() {
       },
     });
 
+    const thumbFilename = String(ev.thumbnail || "").trim();
+    const bannerUrl =
+      thumbFilename &&
+      fs.existsSync(path.resolve(process.cwd(), "public", "legacy-flyers", thumbFilename))
+        ? `/legacy-flyers/${thumbFilename}`
+        : null;
+
     if (!modernEvent) {
       modernEvent = await prisma.event.create({
         data: {
@@ -360,10 +367,16 @@ async function runStagingMigration() {
           country,
           startsAt,
           endsAt,
+          bannerUrl,
           status: EventStatus.PUBLISHED,
           feePayer,
           currency: "NGN",
         },
+      });
+    } else if (!modernEvent.bannerUrl && bannerUrl) {
+      modernEvent = await prisma.event.update({
+        where: { id: modernEvent.id },
+        data: { bannerUrl },
       });
     }
     eventIdByLegacyId.set(legacyEventId, modernEvent.id);

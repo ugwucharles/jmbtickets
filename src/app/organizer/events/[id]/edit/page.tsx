@@ -223,13 +223,12 @@ export default function EditEventPage({
                   onChange={(e) => setCategory(e.target.value)}
                   className="field-v2 bg-paper"
                 >
-                  <option value="Concert">Concert / Live Music</option>
-                  <option value="Conference">Conference / Summit</option>
-                  <option value="Festival">Festival / Cultural</option>
-                  <option value="Workshop">Workshop / Masterclass</option>
-                  <option value="Sports">Sports / Fitness</option>
-                  <option value="Networking">Networking / Meetup</option>
-                  <option value="General">General Admission</option>
+                  <option value="Concerts">Concerts</option>
+                  <option value="Rave Party">Rave Party</option>
+                  <option value="Festivals">Festivals</option>
+                  <option value="Private Events">Private Events</option>
+                  <option value="Comedy">Comedy</option>
+                  <option value="Corporate Events">Corporate Events</option>
                 </select>
               </div>
 

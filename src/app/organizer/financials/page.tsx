@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Navbar } from "@/components/navigation/navbar";
+import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
 
 function formatKobo(koboStr: string | undefined): string {
@@ -109,63 +109,30 @@ export default function OrganizerFinancialsPage() {
     }
   }, [authLoading, canManage, loadData]);
 
-  if (authLoading || loading) {
+  if (loading) {
     return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <main className="flex-1 v2-container py-10">
-          <div className="h-40 card-v2 bg-paper animate-pulse" />
-        </main>
-      </div>
-    );
-  }
-
-  if (!user || !canManage) {
-    return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <main className="flex-1 v2-container py-12">
-          <div className="card-v2 p-8 bg-paper text-center">
-            <h1 className="font-display text-xl font-bold text-ink">
-              Organizer Access Required
-            </h1>
-            <p className="text-sm text-ink-muted mt-2">
-              Please sign in with an organizer account to view financials.
-            </p>
-          </div>
-        </main>
-      </div>
+      <OrganizerShell
+        title="Organizer Financials"
+        description="Track ticket sales, platform commissions, Paystack processing fees, organizer proceeds, and refunds."
+      >
+        <div className="h-40 card-v2 bg-paper animate-pulse" />
+      </OrganizerShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-      <Navbar />
-      <main className="flex-1 v2-container py-8 sm:py-12 space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-line">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
-              Organizer Financials
-            </h1>
-            <p className="text-sm text-ink-muted mt-1">
-              Track ticket sales, platform commissions, Paystack processing fees, organizer proceeds, and refunds.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Link
-              href="/organizer/payment-accounts"
-              className="btn-v2 btn-v2--outline btn-v2--sm"
-            >
-              Paystack Subaccounts
-            </Link>
-            <Link
-              href="/organizer/dashboard"
-              className="btn-v2 btn-v2--outline btn-v2--sm"
-            >
-              ← Dashboard
-            </Link>
-          </div>
-        </div>
+    <OrganizerShell
+      title="Organizer Financials"
+      description="Track ticket sales, platform commissions, Paystack processing fees, organizer proceeds, and refunds."
+      actions={
+        <Link
+          href="/organizer/payment-accounts"
+          className="btn-v2 btn-v2--primary btn-v2--sm"
+        >
+          Paystack Subaccounts
+        </Link>
+      }
+    >
 
         {error && (
           <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
@@ -377,7 +344,6 @@ export default function OrganizerFinancialsPage() {
             </div>
           </>
         )}
-      </main>
-    </div>
+    </OrganizerShell>
   );
 }

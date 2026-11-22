@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Navbar } from "@/components/navigation/navbar";
+import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { BannerUploadField } from "@/components/events/banner-upload-field";
 
 interface TicketTypeRow {
@@ -49,7 +49,7 @@ export default function CreateEventPage() {
 
   // Form states
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState("Concert");
+  const [category, setCategory] = useState("Concerts");
   const [description, setDescription] = useState("");
   const [bannerUrl, setBannerUrl] = useState("");
   const currency = "NGN";
@@ -181,57 +181,38 @@ export default function CreateEventPage() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <div className="flex-1 flex items-center justify-center p-8">
+      <OrganizerShell title="Create New Event" description="Loading event builder...">
+        <div className="flex items-center justify-center p-8">
           <div className="w-8 h-8 border-2 border-amber border-t-transparent rounded-full animate-spin" />
         </div>
-      </div>
+      </OrganizerShell>
     );
   }
 
   if (authBlockedMessage) {
     return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <main className="flex-1 flex items-center justify-center p-6">
-          <div className="max-w-md w-full card-v2 bg-paper p-6 sm:p-8 text-center space-y-4">
-            <h1 className="font-display text-xl font-bold text-ink">
-              Organizer Access Required
-            </h1>
-            <p className="text-sm text-critical">{authBlockedMessage}</p>
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <Link href="/login?redirect=/organizer/events/new" className="btn-v2 btn-v2--primary btn-v2--sm">
-                Sign In
-              </Link>
-              <Link href="/events" className="btn-v2 btn-v2--secondary btn-v2--sm">
-                Explore Events
-              </Link>
-            </div>
-          </div>
-        </main>
-      </div>
+      <OrganizerShell title="Create New Event">
+        <div className="max-w-md mx-auto card-v2 bg-paper p-6 sm:p-8 text-center space-y-4">
+          <h2 className="font-display text-xl font-bold text-ink">
+            Organizer Access Required
+          </h2>
+          <p className="text-sm text-critical">{authBlockedMessage}</p>
+        </div>
+      </OrganizerShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-      <Navbar />
-
-      <main className="flex-1 v2-container py-8 sm:py-12 max-w-4xl mx-auto space-y-8">
-        <div className="pb-6 border-b border-line">
-          <div className="flex items-center gap-2 text-xs text-ink-muted mb-2">
-            <Link href="/organizer/events" className="hover:text-ink font-semibold">
-              ← Events Management
-            </Link>
-          </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
-            Create New Event
-          </h1>
-          <p className="text-sm text-ink-muted mt-1">
-            Configure your event overview, schedule, location, and initial ticket tiers.
-          </p>
-        </div>
+    <OrganizerShell
+      title="Create New Event"
+      description="Configure your event overview, schedule, location, and initial ticket tiers."
+      actions={
+        <Link href="/organizer/events" className="btn-v2 btn-v2--outline btn-v2--sm">
+          ← All Events
+        </Link>
+      }
+    >
+      <div className="max-w-4xl space-y-8">
 
         {error && (
           <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
@@ -273,13 +254,12 @@ export default function CreateEventPage() {
                   onChange={(e) => setCategory(e.target.value)}
                   className="field-v2 bg-paper"
                 >
-                  <option value="Concert">Concert / Live Music</option>
-                  <option value="Conference">Conference / Summit</option>
-                  <option value="Festival">Festival / Cultural</option>
-                  <option value="Workshop">Workshop / Masterclass</option>
-                  <option value="Sports">Sports / Fitness</option>
-                  <option value="Networking">Networking / Meetup</option>
-                  <option value="General">General Admission</option>
+                  <option value="Concerts">Concerts</option>
+                  <option value="Rave Party">Rave Party</option>
+                  <option value="Festivals">Festivals</option>
+                  <option value="Private Events">Private Events</option>
+                  <option value="Comedy">Comedy</option>
+                  <option value="Corporate Events">Corporate Events</option>
                 </select>
               </div>
 
@@ -684,7 +664,7 @@ export default function CreateEventPage() {
             </div>
           </div>
         </form>
-      </main>
-    </div>
+      </div>
+    </OrganizerShell>
   );
 }

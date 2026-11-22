@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { Navbar } from "@/components/navigation/navbar";
+import { OrganizerShell } from "@/components/organizer/organizer-shell";
 
 interface OrganizerEvent {
   id: string;
@@ -132,28 +132,18 @@ export default function OrganizerEventsListPage() {
   };
 
   return (
-    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-      <Navbar />
-
-      <main className="flex-1 v2-container py-8 sm:py-12 space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-line">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
-              Events Management
-            </h1>
-            <p className="text-sm text-ink-muted mt-1">
-              Create, update, and manage ticket allocations across all your events.
-            </p>
-          </div>
-
-          <Link
-            href="/organizer/events/new"
-            className="btn-v2 btn-v2--primary"
-          >
-            + Create New Event
-          </Link>
-        </div>
+    <OrganizerShell
+      title="Events Management"
+      description="Create, update, and manage ticket allocations across all your events."
+      actions={
+        <Link
+          href="/organizer/events/new"
+          className="btn-v2 btn-v2--primary btn-v2--sm"
+        >
+          + Create New Event
+        </Link>
+      }
+    >
 
         {feedback && (
           <div
@@ -356,7 +346,6 @@ export default function OrganizerEventsListPage() {
             </div>
           </div>
         )}
-      </main>
-    </div>
+    </OrganizerShell>
   );
 }

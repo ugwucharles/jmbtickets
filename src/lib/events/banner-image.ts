@@ -98,6 +98,9 @@ export function encodeValidatedBannerBuffer(bytes: Uint8Array): {
 const DATA_URL_REGEX =
   /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/;
 
+const LEGACY_FLYER_PATH_REGEX =
+  /^\/legacy-flyers\/[A-Za-z0-9_-]+\.(png|jpe?g|webp)$/i;
+
 export function validateUploadedBannerDataUrl(
   raw: string
 ):
@@ -109,6 +112,20 @@ export function validateUploadedBannerDataUrl(
     }
   | { valid: false; message: string } {
   const trimmed = raw.trim();
+
+  // Allow first-party migrated legacy event flyers served from /legacy-flyers/
+  const legacyMatch = LEGACY_FLYER_PATH_REGEX.exec(trimmed);
+  if (legacyMatch) {
+    const ext = legacyMatch[1].toLowerCase();
+    const mimeType: AllowedBannerMimeType =
+      ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+    return {
+      valid: true,
+      normalizedDataUrl: trimmed,
+      mimeType,
+      sizeBytes: 0,
+    };
+  }
 
   if (
     /^https?:\/\//i.test(trimmed) ||

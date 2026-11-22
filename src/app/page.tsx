@@ -108,14 +108,50 @@ export default async function HomePage() {
     }>;
   }> = [];
 
+  let pastEvents: Array<{
+    id: string;
+    title: string;
+    category: string;
+    date: string;
+    venue: string;
+    image: string;
+    stats: string;
+  }> = [];
+
   try {
-    const result = await EventService.getPublicEvents({ pageSize: 3 });
+    const [result, concluded] = await Promise.all([
+      EventService.getPublicEvents({ pageSize: 6 }),
+      EventService.getPastEvents(12),
+    ]);
     if (result && Array.isArray(result.events)) {
       topEvents = result.events as unknown as typeof topEvents;
     }
+    if (Array.isArray(concluded) && concluded.length > 0) {
+      pastEvents = concluded.map((ev) => ({
+        id: ev.id,
+        title: ev.title,
+        category: ev.category,
+        date: new Date(ev.startsAt).toLocaleDateString("en-US", {
+          month: "short",
+          day: "2-digit",
+          year: "numeric",
+        }),
+        venue: ev.isOnline
+          ? "Online Event"
+          : ev.venue || ev.city || "Lagos, Nigeria",
+        image: ev.bannerUrl || "/images/portfolio/event-1.jpg",
+        stats:
+          ev._count.tickets > 0
+            ? `${ev._count.tickets.toLocaleString()} Tickets Issued`
+            : "Concluded Event",
+      }));
+    }
   } catch (err) {
-    console.error("Failed to fetch top events:", err);
+    console.error("Failed to fetch homepage events:", err);
   }
+
+  const displayPastEvents =
+    pastEvents.length > 0 ? pastEvents : RECENT_CONCLUDED_EVENTS;
 
   const displayEvents =
     topEvents.length > 0
@@ -505,7 +541,7 @@ export default async function HomePage() {
 
             {/* Horizontal Scrollable Concluded Cards Container */}
             <div className="flex gap-6 overflow-x-auto pb-4 pt-1 snap-x snap-mandatory scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
-              {RECENT_CONCLUDED_EVENTS.map((event) => (
+              {displayPastEvents.map((event) => (
                 <div
                   key={event.id}
                   className="group relative rounded-2xl overflow-hidden w-[290px] sm:w-[320px] md:w-[350px] aspect-[4/5] flex-shrink-0 snap-start border border-line-strong shadow-subtle flex flex-col justify-end select-none cursor-default"

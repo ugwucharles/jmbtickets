@@ -35,15 +35,9 @@ interface PublicEvent {
   }>;
 }
 
-const CATEGORIES = [
-  "All",
-  "Concert",
-  "Conference",
-  "Festival",
-  "Workshop",
-  "Sports",
-  "Networking",
-];
+import { EVENT_CATEGORIES } from "@/constants";
+
+const CATEGORIES = ["All", ...EVENT_CATEGORIES];
 
 function PublicEventsContent() {
   const router = useRouter();

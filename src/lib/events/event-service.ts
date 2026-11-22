@@ -105,6 +105,7 @@ export class EventService {
 
     const where: Prisma.EventWhereInput = {
       status: EventStatus.PUBLISHED,
+      endsAt: { gte: new Date() },
       ...(options?.category && options.category !== "All"
         ? { category: { equals: options.category, mode: "insensitive" } }
         : {}),
@@ -161,6 +162,43 @@ export class EventService {
         totalPages: Math.ceil(total / pageSize),
       },
     };
+  }
+
+  /**
+   * Past / concluded events for homepage exhibition archive (cannot be booked).
+   * Includes COMPLETED events and PUBLISHED events whose end time has passed.
+   */
+  static async getPastEvents(limit = 12) {
+    const now = new Date();
+    const take = Math.min(24, Math.max(1, limit));
+
+    return prisma.event.findMany({
+      where: {
+        OR: [
+          { status: EventStatus.COMPLETED },
+          { status: EventStatus.PUBLISHED, endsAt: { lt: now } },
+        ],
+      },
+      orderBy: { endsAt: "desc" },
+      take,
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        category: true,
+        startsAt: true,
+        endsAt: true,
+        venue: true,
+        city: true,
+        isOnline: true,
+        bannerUrl: true,
+        _count: {
+          select: {
+            tickets: true,
+          },
+        },
+      },
+    });
   }
 
   /**

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Navbar } from "@/components/navigation/navbar";
+import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import {
   canUserManageEvents,
   useAuthSession,
@@ -91,104 +91,24 @@ export default function OrganizerDashboardPage() {
     }
   };
 
-  if (authLoading) {
-    return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <main className="flex-1 v2-container py-12">
-          <div className="card-v2 p-8 bg-paper animate-pulse h-40" />
-        </main>
-      </div>
-    );
-  }
-
-  if (user && !canManage) {
-    return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <main className="flex-1 v2-container py-16">
-          <div className="max-w-lg mx-auto card-v2 p-8 bg-paper text-center space-y-4 border-critical/40">
-            <span className="badge-v2 badge-v2--critical">403 Access Denied</span>
-            <h1 className="font-display text-2xl font-bold text-ink">
-              Organizer Access Required
-            </h1>
-            <p className="text-sm text-ink-muted">
-              The organizer dashboard is only available to registered event
-              organizers and administrators.
-            </p>
-            <div className="flex justify-center gap-3 pt-2">
-              {user.role === "STAFF_SCANNER" ? (
-                <Link href="/scanner" className="btn-v2 btn-v2--primary btn-v2--sm">
-                  Go to QR Scanner
-                </Link>
-              ) : (
-                <Link href="/events" className="btn-v2 btn-v2--primary btn-v2--sm">
-                  Browse Events
-                </Link>
-              )}
-            </div>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-      <Navbar />
-
-      <main className="flex-1 v2-container py-8 sm:py-12 space-y-8">
-        {/* Welcome Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-line">
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
-                {data?.profile.organizationName || "Organizer Dashboard"}
-              </h1>
-              {data?.profile.isVerified && (
-                <span className="badge-v2 badge-v2--positive">
-                  ✓ Verified Host
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-ink-muted mt-1">
-              Monitor your event catalog, ticket capacity allocations, and live publish status.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-            <Link
-              href="/organizer/staff"
-              className="btn-v2 btn-v2--outline btn-v2--sm"
-            >
-              Manage Staff
-            </Link>
-            <Link
-              href="/organizer/financials"
-              className="btn-v2 btn-v2--outline btn-v2--sm"
-            >
-              Financials
-            </Link>
-            <Link
-              href="/organizer/payment-accounts"
-              className="btn-v2 btn-v2--outline btn-v2--sm"
-            >
-              Payment Accounts
-            </Link>
-            <Link
-              href="/organizer/events/new"
-              className="btn-v2 btn-v2--primary w-full sm:w-auto"
-            >
-              + Create New Event
-            </Link>
-          </div>
+    <OrganizerShell
+      title={data?.profile.organizationName || "Organizer Dashboard"}
+      description="Monitor your event catalog, ticket capacity allocations, and live publish status."
+      actions={
+        <Link
+          href="/organizer/events/new"
+          className="btn-v2 btn-v2--primary btn-v2--sm"
+        >
+          + Create New Event
+        </Link>
+      }
+    >
+      {error && (
+        <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
+          {error}
         </div>
-
-        {error && (
-          <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
-            {error}
-          </div>
-        )}
+      )}
 
         {/* Metrics Grid */}
         {loading ? (
@@ -365,7 +285,6 @@ export default function OrganizerDashboardPage() {
             </div>
           )}
         </div>
-      </main>
-    </div>
+    </OrganizerShell>
   );
 }

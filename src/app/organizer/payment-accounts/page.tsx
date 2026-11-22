@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Navbar } from "@/components/navigation/navbar";
+import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import {
   canUserManageEvents,
   useAuthSession,
@@ -242,62 +242,11 @@ export default function OrganizerPaymentAccountsPage() {
     }
   };
 
-  if (authLoading) {
-    return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <main className="flex-1 v2-container py-12">
-          <div className="card-v2 p-8 bg-paper animate-pulse h-40" />
-        </main>
-      </div>
-    );
-  }
-
-  if (user && !canManage) {
-    return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <main className="flex-1 v2-container py-16">
-          <div className="max-w-lg mx-auto card-v2 p-8 bg-paper text-center space-y-4 border-critical/40">
-            <span className="badge-v2 badge-v2--critical">403 Access Denied</span>
-            <h1 className="font-display text-2xl font-bold text-ink">
-              Organizer Access Required
-            </h1>
-            <p className="text-sm text-ink-muted">
-              Payout bank account configuration is only available to event
-              organizers and administrators.
-            </p>
-            <div className="flex justify-center gap-3 pt-2">
-              <Link href="/events" className="btn-v2 btn-v2--primary btn-v2--sm">
-                Browse Events
-              </Link>
-            </div>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-      <Navbar />
-      <main className="flex-1 v2-container py-8 sm:py-12 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-line">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
-              Payout Bank Accounts
-            </h1>
-            <p className="text-sm text-ink-muted mt-1">
-              Verify your Nigerian bank account to receive ticket sales payouts automatically via Paystack.
-            </p>
-          </div>
-          <Link
-            href="/organizer/dashboard"
-            className="btn-v2 btn-v2--outline btn-v2--sm"
-          >
-            ← Dashboard
-          </Link>
-        </div>
+    <OrganizerShell
+      title="Payout Bank Accounts"
+      description="Verify your Nigerian bank account to receive ticket sales payouts automatically via Paystack."
+    >
 
         {error && (
           <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
@@ -517,7 +466,6 @@ export default function OrganizerPaymentAccountsPage() {
             </div>
           )}
         </div>
-      </main>
-    </div>
+    </OrganizerShell>
   );
 }

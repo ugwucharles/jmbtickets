@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Navbar } from "@/components/navigation/navbar";
+import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import {
   canUserManageEvents,
   useAuthSession,
@@ -137,73 +137,16 @@ export default function OrganizerStaffPage() {
     }
   };
 
-  if (authLoading) {
-    return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <main className="flex-1 v2-container py-12">
-          <div className="card-v2 p-8 bg-paper animate-pulse h-40" />
-        </main>
-      </div>
-    );
-  }
-
-  if (user && !canManage) {
-    return (
-      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-        <Navbar />
-        <main className="flex-1 v2-container py-16">
-          <div className="max-w-lg mx-auto card-v2 p-8 bg-paper text-center space-y-4 border-critical/40">
-            <span className="badge-v2 badge-v2--critical">403 Access Denied</span>
-            <h1 className="font-display text-2xl font-bold text-ink">
-              Organizer Access Required
-            </h1>
-            <p className="text-sm text-ink-muted">
-              Team &amp; staff management is only available to event organizers and
-              administrators.
-            </p>
-            <div className="flex justify-center gap-3 pt-2">
-              {user.role === "STAFF_SCANNER" ? (
-                <Link href="/scanner" className="btn-v2 btn-v2--primary btn-v2--sm">
-                  Go to QR Scanner
-                </Link>
-              ) : (
-                <Link href="/events" className="btn-v2 btn-v2--primary btn-v2--sm">
-                  Browse Events
-                </Link>
-              )}
-            </div>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
-      <Navbar />
-      <main className="flex-1 v2-container py-8 sm:py-12 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-line">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
-              Team & Scanner Staff
-            </h1>
-            <p className="text-sm text-ink-muted mt-1">
-              Assign check-in staff strictly to your own events or organization.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Link
-              href="/organizer/dashboard"
-              className="btn-v2 btn-v2--outline btn-v2--sm"
-            >
-              ← Dashboard
-            </Link>
-            <Link href="/scanner" className="btn-v2 btn-v2--primary btn-v2--sm">
-              Open QR Scanner
-            </Link>
-          </div>
-        </div>
+    <OrganizerShell
+      title="Team & Scanner Staff"
+      description="Assign check-in staff strictly to your own events or organization."
+      actions={
+        <Link href="/scanner" className="btn-v2 btn-v2--primary btn-v2--sm">
+          Open QR Scanner
+        </Link>
+      }
+    >
 
         {error && (
           <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
@@ -348,7 +291,6 @@ export default function OrganizerStaffPage() {
             </div>
           )}
         </div>
-      </main>
-    </div>
+    </OrganizerShell>
   );
 }
