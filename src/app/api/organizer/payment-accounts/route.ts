@@ -29,7 +29,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
  * RETIRED: Organizers must never manually supply Paystack subaccount codes.
  * Use the approved Nigerian bank account verification flow instead.
  */
-export async function POST() {
+export async function POST(_req: NextRequest) {
   return NextResponse.json(
     {
       success: false,

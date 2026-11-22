@@ -912,8 +912,8 @@ async function runSecurityTest1RemediationSuite() {
       })
     );
     assert(
-      strictPayAcct.status === 422,
-      "POST /api/organizer/payment-accounts rejects isVerified/isPayoutEligible -> 422"
+      strictPayAcct.status === 410 || strictPayAcct.status === 422,
+      "POST /api/organizer/payment-accounts rejects isVerified/isPayoutEligible (HTTP 410 retired)"
     );
 
     const strictBooking = await bookingsPost(

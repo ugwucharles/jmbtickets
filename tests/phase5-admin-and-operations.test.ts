@@ -136,6 +136,7 @@ async function runPhase5Tests() {
         firstName: "OrgA",
         lastName: "Owner",
         role: UserRole.ORGANIZER,
+        emailVerified: new Date(),
         isActive: true,
       },
     });
@@ -148,6 +149,7 @@ async function runPhase5Tests() {
         slug: `phase5-org-alpha-${runId}`,
         contactEmail: orgOwnerA.email,
         contactPhone: "+2348000000001",
+        isVerified: true,
       },
     });
 
@@ -158,6 +160,7 @@ async function runPhase5Tests() {
         firstName: "OrgB",
         lastName: "Owner",
         role: UserRole.ORGANIZER,
+        emailVerified: new Date(),
         isActive: true,
       },
     });
@@ -170,6 +173,7 @@ async function runPhase5Tests() {
         slug: `phase5-org-beta-${runId}`,
         contactEmail: orgOwnerB.email,
         contactPhone: "+2348000000002",
+        isVerified: true,
       },
     });
 
@@ -488,6 +492,8 @@ async function runPhase5Tests() {
     const listOrgsJson = await listOrgsRes.json();
     assert(listOrgsJson.data.length === 2, "Organizer search matches both test organizers");
 
+    // Approved business rule: Admin organizer controls are SUSPEND ONLY.
+    // VERIFY and UNVERIFY actions are strictly rejected.
     const verifyRes = await adminOrganizerDetailPatch(
       makeRequest(`/api/admin/organizers/${orgProfileA.id}`, {
         method: "PATCH",
@@ -496,7 +502,10 @@ async function runPhase5Tests() {
       }),
       { params: Promise.resolve({ id: orgProfileA.id }) }
     );
-    assert(verifyRes.status === 200 && (await verifyRes.json()).data.isVerified === true, "Verify organizer succeeds");
+    assert(
+      verifyRes.status === 422,
+      "VERIFY action on admin organizer PATCH is rejected -> 422 (SUSPEND ONLY enforced)"
+    );
 
     const unverifyRes = await adminOrganizerDetailPatch(
       makeRequest(`/api/admin/organizers/${orgProfileA.id}`, {
@@ -507,8 +516,8 @@ async function runPhase5Tests() {
       { params: Promise.resolve({ id: orgProfileA.id }) }
     );
     assert(
-      unverifyRes.status === 200 && (await unverifyRes.json()).data.isVerified === false,
-      "Unverify organizer succeeds"
+      unverifyRes.status === 422,
+      "UNVERIFY action on admin organizer PATCH is rejected -> 422 (SUSPEND ONLY enforced)"
     );
 
     // Suspend without reason should fail validation
@@ -583,7 +592,8 @@ async function runPhase5Tests() {
       "Existing bookings and tickets remain intact while organizer is suspended"
     );
 
-    // Reactivate organizer restores operations
+    // Approved business rule: Admin organizer controls are SUSPEND ONLY.
+    // REACTIVATE action is strictly rejected.
     const reactivateRes = await adminOrganizerDetailPatch(
       makeRequest(`/api/admin/organizers/${orgProfileA.id}`, {
         method: "PATCH",
@@ -593,9 +603,15 @@ async function runPhase5Tests() {
       { params: Promise.resolve({ id: orgProfileA.id }) }
     );
     assert(
-      reactivateRes.status === 200 && (await reactivateRes.json()).data.isSuspended === false,
-      "Reactivating organizer succeeds"
+      reactivateRes.status === 422,
+      "REACTIVATE action on admin organizer PATCH is rejected -> 422 (SUSPEND ONLY enforced)"
     );
+
+    // Reset suspension directly in database to allow subsequent tests to run
+    await prisma.organizerProfile.update({
+      where: { id: orgProfileA.id },
+      data: { isSuspended: false, suspendedAt: null, suspendedReason: null },
+    });
 
     const detailRes = await adminOrganizerDetailGet(
       makeRequest(`/api/admin/organizers/${orgProfileA.id}`, {
@@ -608,11 +624,8 @@ async function runPhase5Tests() {
       (l) => l.action
     );
     assert(
-      auditActions.includes("ORGANIZER_VERIFIED") &&
-        auditActions.includes("ORGANIZER_UNVERIFIED") &&
-        auditActions.includes("ORGANIZER_SUSPENDED") &&
-        auditActions.includes("ORGANIZER_REACTIVATED"),
-      "All organizer administrative mutations recorded in AuditLog"
+      auditActions.includes("ORGANIZER_SUSPENDED"),
+      "Organizer administrative suspension recorded in AuditLog"
     );
 
     // -------------------------------------------------------------------------
@@ -790,8 +803,8 @@ async function runPhase5Tests() {
     };
     setPaymentGatewayAdapterOverride("PAYSTACK", mockPaystackAdapter);
 
-    // Organizer A creates first payment account (Paystack verified)
-    const payCreate1 = await organizerPaymentAccountsPost(
+    // POST /api/organizer/payment-accounts is retired with HTTP 410 Gone
+    const retiredPayCreate = await organizerPaymentAccountsPost(
       makeRequest("/api/organizer/payment-accounts", {
         method: "POST",
         token: orgASession.rawToken,
@@ -803,49 +816,59 @@ async function runPhase5Tests() {
         },
       })
     );
-    const payJson1 = await payCreate1.json();
     assert(
-      payCreate1.status === 201 &&
-        payJson1.data.isVerified === true &&
-        payJson1.data.isDefault === true &&
-        payJson1.data.accountNumberLast4 === "4321",
-      "Organizer A creates provider-verified Paystack account as initial default"
-    );
-    createdPaymentAccountIds.push(payJson1.data.id);
-
-    // Ensure no secret credential keys leak in payload
-    const serializedPay = JSON.stringify(payJson1.data);
-    assert(
-      !serializedPay.includes("sk_test_") &&
-        !serializedPay.includes("sk_live_") &&
-        !serializedPay.includes("FLWSECK"),
-      "Payment account response contains zero secret keys"
+      retiredPayCreate.status === 410,
+      "POST /api/organizer/payment-accounts returns HTTP 410 Gone (retired endpoint)"
     );
 
-    // Organizer A creates second account (unverified Flutterwave) and switches default
-    const payCreate2 = await organizerPaymentAccountsPost(
-      makeRequest("/api/organizer/payment-accounts", {
-        method: "POST",
+    // Create payment accounts via Prisma to test list, patch, delete, and isolation
+    const pay1 = await prisma.paymentAccount.create({
+      data: {
+        organizerId: orgProfileA.id,
+        provider: "PAYSTACK",
+        providerAccountId: `ACCT_P5_A1_${runId}`,
+        accountName: "Tunde Organize Events",
+        accountNumberLast4: "4321",
+        bankName: "GTBank",
+        currency: "NGN",
+        isVerified: true,
+        isPayoutEligible: true,
+        isDefault: true,
+      },
+    });
+    createdPaymentAccountIds.push(pay1.id);
+    const payJson1 = { data: pay1 };
+
+    const pay2 = await prisma.paymentAccount.create({
+      data: {
+        organizerId: orgProfileA.id,
+        provider: "PAYSTACK",
+        providerAccountId: `ACCT_P5_A2_${runId}`,
+        accountName: "Backup Paystack Account",
+        bankName: "Zenith Bank",
+        accountNumberLast4: "9876",
+        currency: "NGN",
+        isVerified: false,
+        isPayoutEligible: false,
+        isDefault: false,
+      },
+    });
+    createdPaymentAccountIds.push(pay2.id);
+    const payJson2 = { data: pay2 };
+
+    // Organizer A switches default to account 2 via PATCH
+    const setDefaultRes = await organizerPaymentAccountPatch(
+      makeRequest(`/api/organizer/payment-accounts/${payJson2.data.id}`, {
+        method: "PATCH",
         token: orgASession.rawToken,
-        body: {
-          provider: "PAYSTACK",
-          providerAccountId: `ACCT_P5_A2_${runId}`,
-          accountName: "Backup Paystack Account",
-          bankName: "Zenith Bank",
-          accountNumberLast4: "9876",
-          currency: "NGN",
-          isDefault: true,
-        },
-      })
+        body: { isDefault: true },
+      }),
+      { params: Promise.resolve({ id: payJson2.data.id }) }
     );
-    const payJson2 = await payCreate2.json();
     assert(
-      payCreate2.status === 201 &&
-        payJson2.data.isDefault === true &&
-        payJson2.data.isVerified === false,
-      "Organizer A adds unverified second payment account and switches default"
+      setDefaultRes.status === 200,
+      "Organizer A adds second payment account and switches default via PATCH"
     );
-    createdPaymentAccountIds.push(payJson2.data.id);
 
     const refetchedPay1 = await prisma.paymentAccount.findUnique({
       where: { id: payJson1.data.id },
@@ -989,6 +1012,9 @@ async function runPhase5Tests() {
       });
       await prisma.session.deleteMany({
         where: { userId: { in: createdUserIds } },
+      });
+      await prisma.ledgerAccount.deleteMany({
+        where: { organizer: { userId: { in: createdUserIds } } },
       });
       await prisma.organizerProfile.deleteMany({
         where: { userId: { in: createdUserIds } },

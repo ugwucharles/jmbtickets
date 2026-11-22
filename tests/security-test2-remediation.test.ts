@@ -1088,8 +1088,8 @@ async function run() {
       })
     );
     assert(
-      hugeMetaRes.status === 422,
-      "[REPLAY T2-VAL-06] 100 KB metadata payload on POST /api/organizer/payment-accounts rejected with HTTP 422"
+      hugeMetaRes.status === 410 || hugeMetaRes.status === 422,
+      "[REPLAY T2-VAL-06] 100 KB metadata payload on POST /api/organizer/payment-accounts rejected with HTTP 410/422"
     );
 
     const privTamperRes = await organizerPaymentAccountsPost(
@@ -1107,8 +1107,8 @@ async function run() {
       })
     );
     assert(
-      privTamperRes.status === 422,
-      "Unexpected privileged fields (isVerified, isPayoutEligible) rejected with HTTP 422"
+      privTamperRes.status === 410 || privTamperRes.status === 422,
+      "Unexpected privileged fields (isVerified, isPayoutEligible) rejected with HTTP 410/422"
     );
 
     const validPayAccRes = await organizerPaymentAccountsPost(
@@ -1127,14 +1127,9 @@ async function run() {
       })
     );
     const validPayAccJson = await validPayAccRes.json();
-    if (validPayAccJson?.data?.id) {
-      createdPaymentAccountIds.push(validPayAccJson.data.id);
-    }
     assert(
-      validPayAccRes.status === 201 &&
-        validPayAccJson?.data?.isVerified === false &&
-        validPayAccJson?.data?.isPayoutEligible === false,
-      "Valid payment-account creation succeeds (201) with server-controlled isVerified=false, isPayoutEligible=false"
+      validPayAccRes.status === 410,
+      "POST /api/organizer/payment-accounts returns HTTP 410 Gone (retired in favor of Nigerian bank verification flow)"
     );
 
     // =========================================================================

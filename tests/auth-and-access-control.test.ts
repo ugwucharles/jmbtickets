@@ -16,6 +16,7 @@ import {
 } from "../src/lib/auth/roles";
 import {
   InMemoryRateLimitAdapter,
+  clearInMemoryRateLimits,
   rateLimitAuth,
   resetAuthRateLimit,
   AUTH_RATE_LIMIT_RULES,
@@ -346,6 +347,11 @@ async function runAllTests() {
 
   const originalFindUnique = prisma.emailVerificationToken.findUnique;
   const originalTransaction = prisma.$transaction;
+  const prevUpstashUrlT11 = process.env.UPSTASH_REDIS_REST_URL;
+  const prevUpstashTokenT11 = process.env.UPSTASH_REDIS_REST_TOKEN;
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
+  clearInMemoryRateLimits();
 
   try {
     const validTestToken = "test-token-abcdef1234567890";
@@ -582,6 +588,9 @@ async function runAllTests() {
     // Restore original Prisma implementations
     prisma.emailVerificationToken.findUnique = originalFindUnique;
     prisma.$transaction = originalTransaction;
+    if (prevUpstashUrlT11 !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUpstashUrlT11;
+    if (prevUpstashTokenT11 !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevUpstashTokenT11;
+    clearInMemoryRateLimits();
   }
 
   // TEST 12: RBAC Hierarchy & Permissions

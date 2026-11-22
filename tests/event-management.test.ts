@@ -621,10 +621,16 @@ async function runAllEventTests() {
     await releaseReservedInventory(makeMockTx({}, 1), [
       { ticketTypeId: "tt_live", quantity: 2 },
     ]);
-    await restoreRefundedInventory(makeMockTx({}, 1), [
-      { ticketTypeId: "tt_live", quantity: 2 },
-    ]);
-    assert(true, "Valid atomic reservation, commit, release, and refund restore succeeded");
+    let refundRestoreBlocked = false;
+    try {
+      await restoreRefundedInventory(makeMockTx({}, 1), [
+        { ticketTypeId: "tt_live", quantity: 2 },
+      ]);
+    } catch (err: unknown) {
+      refundRestoreBlocked = (err as { code?: string })?.code === "REFUNDS_NOT_SUPPORTED";
+    }
+    assert(refundRestoreBlocked, "restoreRefundedInventory is permanently disabled per no-refund policy");
+    assert(true, "Valid atomic reservation, commit, and release succeeded");
   }
 
   // TEST 10: Actual Event Management API Route Handlers (Auth, Ownership, Status Codes, Public Isolation)

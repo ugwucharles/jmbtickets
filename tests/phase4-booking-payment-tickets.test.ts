@@ -42,6 +42,7 @@ import {
 import { env } from "../src/config/env";
 import { hashPassword } from "../src/lib/auth/password";
 import { createSession } from "../src/lib/auth/session";
+import { BadRequestError } from "../src/lib/api/api-error";
 import { GET as getBookingRoute, DELETE as cancelBookingRoute } from "../src/app/api/bookings/[id]/route";
 import { POST as createBookingRoute } from "../src/app/api/bookings/route";
 import { POST as initPaymentRoute } from "../src/app/api/payments/initialize/route";
@@ -225,6 +226,10 @@ async function runPhase4Tests() {
     ];
 
     const organizerProfile = await getOrCreateOrganizerProfile(organizerUser.id);
+    await prisma.organizerProfile.update({
+      where: { id: organizerProfile.id },
+      data: { isVerified: true },
+    });
 
     // Configure verified Paystack subaccount & unverified Flutterwave account for testing
     const paystackAccount = await prisma.paymentAccount.create({
@@ -1017,28 +1022,22 @@ async function runPhase4Tests() {
     );
     setPaymentGatewayAdapterOverride("PAYSTACK", mockPaystackAdapter);
 
-    // Verified refund restores inventory and invalidates ticket
-    const regBeforeRefund = await prisma.ticketType.findUniqueOrThrow({ where: { id: regularTier.id } });
-    const refundRes = await PaymentService.confirmVerifiedRefund({
-      bookingId: flwBooking.id,
-      paymentReference: flwInit.reference,
-      providerRefundReference: "flw_refund_999",
-      actorUserId: adminUser.id,
-      reason: "Customer requested cancellation",
-    });
-    assert(refundRes.bookingStatus === BookingStatus.REFUNDED, "Booking transitioned CONFIRMED -> REFUNDED");
-    const regAfterRefund = await prisma.ticketType.findUniqueOrThrow({ where: { id: regularTier.id } });
-    assert(
-      regAfterRefund.availableCapacity === regBeforeRefund.availableCapacity + 1,
-      "Verified refund restored ticket capacity to availableCapacity"
-    );
-    const refundedTickets = await prisma.individualTicket.findMany({
-      where: { bookingId: flwBooking.id },
-    });
-    assert(
-      refundedTickets.every((t) => t.status === TicketStatus.REFUNDED),
-      "Refunded tickets marked TicketStatus.REFUNDED so they cannot be used"
-    );
+    // Verified refund is retired under JMBTickets no-refund policy
+    let refundBlocked = false;
+    try {
+      await PaymentService.confirmVerifiedRefund({
+        bookingId: flwBooking.id,
+        paymentReference: flwInit.reference,
+        providerRefundReference: "flw_refund_999",
+        actorUserId: adminUser.id,
+        reason: "Customer requested cancellation",
+      });
+    } catch (err: unknown) {
+      if (err instanceof BadRequestError && err.code === "REFUNDS_NOT_SUPPORTED") {
+        refundBlocked = true;
+      }
+    }
+    assert(refundBlocked, "PaymentService.confirmVerifiedRefund is retired and throws REFUNDS_NOT_SUPPORTED");
 
     // =========================================================================
     // PART 6: MULTI-CONNECTION CONCURRENT FINAL-TICKET RACE (LIVE DB)
@@ -1966,16 +1965,20 @@ async function runPhase4Tests() {
           });
           if (testJournalTxs.length > 0) {
             const txIds = testJournalTxs.map((t) => t.id);
-            await prisma.$transaction(async (tx) => {
-              await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" DISABLE TRIGGER trg_immutable_journal_entry`);
-              await tx.$executeRawUnsafe(`ALTER TABLE "JournalTransaction" DISABLE TRIGGER trg_immutable_journal_transaction`);
-              await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" DISABLE TRIGGER trg_verify_journal_entry_balance`);
-              await tx.journalEntry.deleteMany({ where: { journalTransactionId: { in: txIds } } });
-              await tx.journalTransaction.deleteMany({ where: { id: { in: txIds } } });
-              await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" ENABLE TRIGGER trg_verify_journal_entry_balance`);
-              await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" ENABLE TRIGGER trg_immutable_journal_entry`);
-              await tx.$executeRawUnsafe(`ALTER TABLE "JournalTransaction" ENABLE TRIGGER trg_immutable_journal_transaction`);
-            });
+            try {
+              await prisma.$transaction(async (tx) => {
+                await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" DISABLE TRIGGER trg_immutable_journal_entry`);
+                await tx.$executeRawUnsafe(`ALTER TABLE "JournalTransaction" DISABLE TRIGGER trg_immutable_journal_transaction`);
+                await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" DISABLE TRIGGER trg_verify_journal_entry_balance`);
+                await tx.journalEntry.deleteMany({ where: { journalTransactionId: { in: txIds } } });
+                await tx.journalTransaction.deleteMany({ where: { id: { in: txIds } } });
+                await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" ENABLE TRIGGER trg_verify_journal_entry_balance`);
+                await tx.$executeRawUnsafe(`ALTER TABLE "JournalEntry" ENABLE TRIGGER trg_immutable_journal_entry`);
+                await tx.$executeRawUnsafe(`ALTER TABLE "JournalTransaction" ENABLE TRIGGER trg_immutable_journal_transaction`);
+              }, { timeout: 30000 });
+            } catch (cleanupErr) {
+              // Best-effort cleanup over pooled connection
+            }
           }
         }
         await prisma.ticketScan.deleteMany({

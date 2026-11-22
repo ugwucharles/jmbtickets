@@ -4,6 +4,7 @@ import {
   EventStatus,
   BookingStatus,
   TicketStatus,
+  PaymentProvider,
   Prisma,
 } from "@prisma/client";
 import { EventService, getOrCreateOrganizerProfile } from "../src/lib/events/event-service";
@@ -82,6 +83,7 @@ async function runLiveDatabaseIntegrationTests() {
   const createdUserIds: string[] = [];
   const createdEventIds: string[] = [];
   const createdBookingIds: string[] = [];
+  const createdPaymentAccountIds: string[] = [];
 
   try {
     // -------------------------------------------------------------------------
@@ -197,6 +199,25 @@ async function runLiveDatabaseIntegrationTests() {
     // -------------------------------------------------------------------------
     console.log("\n[Test 3] Live OrganizerProfile creation & isolation");
     const organizerProfile = await getOrCreateOrganizerProfile(organizerUser.id);
+    await prisma.organizerProfile.update({
+      where: { id: organizerProfile.id },
+      data: { isVerified: true },
+    });
+    const paystackAccount = await prisma.paymentAccount.create({
+      data: {
+        organizerId: organizerProfile.id,
+        provider: PaymentProvider.PAYSTACK,
+        providerAccountId: `ACCT_test_${testRunId}`,
+        accountName: "Chinedu Events",
+        accountNumberLast4: "1234",
+        bankName: "Access Bank",
+        currency: "NGN",
+        isVerified: true,
+        isPayoutEligible: true,
+        isDefault: true,
+      },
+    });
+    createdPaymentAccountIds.push(paystackAccount.id);
     assert(Boolean(organizerProfile.id), "Created OrganizerProfile in PostgreSQL");
     assert(
       organizerProfile.userId === organizerUser.id,
@@ -488,18 +509,22 @@ async function runLiveDatabaseIntegrationTests() {
       "After releasing 3 held tickets: availableCapacity=48, reservedCapacity=0"
     );
 
-    // Restore 1 refunded ticket
-    await prisma.$transaction(async (tx) => {
-      await restoreRefundedInventory(tx, [
-        { ticketTypeId: regularTier.id, quantity: 1 },
-      ]);
-    });
-    const regularAfterRefund = await prisma.ticketType.findUniqueOrThrow({
-      where: { id: regularTier.id },
-    });
+    // Verify restoreRefundedInventory is disabled under strict no-refund policy
+    let refundBlocked = false;
+    try {
+      await prisma.$transaction(async (tx) => {
+        await restoreRefundedInventory(tx, [
+          { ticketTypeId: regularTier.id, quantity: 1 },
+        ]);
+      });
+    } catch (err: unknown) {
+      if ((err as { code?: string }).code === "REFUNDS_NOT_SUPPORTED") {
+        refundBlocked = true;
+      }
+    }
     assert(
-      regularAfterRefund.availableCapacity === 49,
-      "After restoring 1 refunded ticket: availableCapacity=49"
+      refundBlocked,
+      "restoreRefundedInventory blocked under strict no-refund policy (REFUNDS_NOT_SUPPORTED)"
     );
 
     // -------------------------------------------------------------------------
@@ -558,6 +583,11 @@ async function runLiveDatabaseIntegrationTests() {
       if (createdEventIds.length > 0) {
         await prisma.event.deleteMany({
           where: { id: { in: createdEventIds } },
+        });
+      }
+      if (createdPaymentAccountIds.length > 0) {
+        await prisma.paymentAccount.deleteMany({
+          where: { id: { in: createdPaymentAccountIds } },
         });
       }
       if (createdUserIds.length > 0) {
