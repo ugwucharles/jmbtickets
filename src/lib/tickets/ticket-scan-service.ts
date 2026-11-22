@@ -1,6 +1,7 @@
 import {
   BookingStatus,
   EventStatus,
+  IndividualTicket,
   ScanResult,
   TicketStatus,
   UserRole,
@@ -55,6 +56,14 @@ export interface ScanCheckInSuccess {
     eventTitle: string;
   };
 }
+
+type ScannedTicketRecord = IndividualTicket & {
+  ticketType: { id: string; name: string };
+  event: { id: string; title: string };
+  booking: { id: string; bookingReference: string; status: BookingStatus };
+};
+
+export const LEGACY_QR_REGEX = /^([A-Za-z0-9_-]+)__([0-9]+)$/;
 
 export class TicketScanService {
   /**
@@ -340,7 +349,7 @@ export class TicketScanService {
       );
     }
 
-    let lookupTicketNumber: string;
+    let lookupTicketNumber: string | null = null;
     let verifiedQrData: {
       ticketNumber: string;
       eventId: string;
@@ -350,7 +359,91 @@ export class TicketScanService {
       signature: string;
     } | null = null;
 
-    if (qrRaw) {
+    if (qrRaw && !decodeTicketQRPayload(qrRaw)) {
+      if (qrRaw.includes("__")) {
+        if (
+          qrRaw.includes("___") ||
+          qrRaw.split("__").length !== 2 ||
+          qrRaw.startsWith("__") ||
+          qrRaw.endsWith("__")
+        ) {
+          throw new BadRequestError(
+            "Invalid or tampered QR: Legacy QR format is malformed or contains invalid delimiters.",
+            "MALFORMED_QR"
+          );
+        }
+      }
+    }
+
+    const legacyMatch = qrRaw ? qrRaw.match(LEGACY_QR_REGEX) : null;
+    const isLegacyQr = Boolean(legacyMatch);
+
+    let ticketRecord: ScannedTicketRecord | null = null;
+
+    if (isLegacyQr) {
+      const legacyBookingRef = legacyMatch![1].trim();
+      const legacyIndex = parseInt(legacyMatch![2], 10);
+
+      if (legacyIndex < 1 || !Number.isInteger(legacyIndex)) {
+        throw new BadRequestError(
+          `Invalid ticket index: "${legacyMatch![2]}" must be a positive integer.`,
+          "INVALID_TICKET_INDEX"
+        );
+      }
+
+      // Locate corresponding migrated Booking and associated tickets
+      const booking = await prisma.booking.findFirst({
+        where: {
+          bookingReference: {
+            equals: legacyBookingRef,
+            mode: "insensitive",
+          },
+        },
+        include: {
+          tickets: {
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            include: {
+              ticketType: { select: { id: true, name: true } },
+              event: { select: { id: true, title: true } },
+              booking: { select: { id: true, bookingReference: true, status: true } },
+            },
+          },
+          event: { select: { id: true, title: true } },
+        },
+      });
+
+      if (!booking) {
+        throw new NotFoundError(
+          `Legacy booking reference "${legacyBookingRef}" was not found.`,
+          "TICKET_NOT_FOUND",
+          { bookingReference: legacyBookingRef }
+        );
+      }
+
+      if (booking.tickets.length === 0 || legacyIndex > booking.tickets.length) {
+        throw new BadRequestError(
+          `Invalid ticket index: booking "${booking.bookingReference}" has ${booking.tickets.length} ticket(s), but index ${legacyIndex} was requested.`,
+          "INVALID_TICKET_INDEX",
+          {
+            bookingReference: booking.bookingReference,
+            requestedIndex: legacyIndex,
+            totalTickets: booking.tickets.length,
+          }
+        );
+      }
+
+      // Match the specific ticket: check formatted ticketNumber first, fallback to 1-based index
+      const matched =
+        booking.tickets.find(
+          (t) =>
+            t.ticketNumber.toUpperCase() === `${booking.bookingReference}__${legacyIndex}`.toUpperCase() ||
+            t.ticketNumber.toUpperCase() === `${booking.bookingReference}-${legacyIndex}`.toUpperCase() ||
+            t.ticketNumber.toUpperCase() === `${booking.bookingReference}-${String(legacyIndex).padStart(2, "0")}`.toUpperCase()
+        ) || booking.tickets[legacyIndex - 1];
+
+      ticketRecord = matched;
+      lookupTicketNumber = ticketRecord.ticketNumber;
+    } else if (qrRaw) {
       const verification = verifyTicketQRPayloadServerSide(
         qrRaw,
         keyRegistryOptions
@@ -398,14 +491,16 @@ export class TicketScanService {
       lookupTicketNumber = manualNumber!;
     }
 
-    const ticketRecord = await prisma.individualTicket.findUnique({
-      where: { ticketNumber: lookupTicketNumber },
-      include: {
-        ticketType: { select: { id: true, name: true } },
-        event: { select: { id: true, title: true } },
-        booking: { select: { id: true, bookingReference: true, status: true } },
-      },
-    });
+    if (!ticketRecord && lookupTicketNumber) {
+      ticketRecord = await prisma.individualTicket.findUnique({
+        where: { ticketNumber: lookupTicketNumber },
+        include: {
+          ticketType: { select: { id: true, name: true } },
+          event: { select: { id: true, title: true } },
+          booking: { select: { id: true, bookingReference: true, status: true } },
+        },
+      });
+    }
 
     if (!ticketRecord) {
       if (verifiedQrData && verifiedQrData.eventId !== targetEvent.id) {
@@ -440,7 +535,7 @@ export class TicketScanService {
           "INVALID_SIGNATURE"
         );
       }
-    } else {
+    } else if (!isLegacyQr) {
       // Manual ticket-number lookup still enforces trusted public key registry + signature integrity
       const reconstructedPayload = buildTicketQrPayload(ticketRecord);
       const manualCryptoCheck = verifyTicketQRPayloadServerSide(
@@ -611,7 +706,12 @@ export class TicketScanService {
             ticketNumber: ticketRecord.ticketNumber,
             eventId: targetEvent.id,
             scanId: scan.id,
-            verificationMode: qrRaw ? "QR" : "MANUAL_TICKET_NUMBER",
+            verificationMode: isLegacyQr
+              ? "LEGACY_QR"
+              : qrRaw
+              ? "QR"
+              : "MANUAL_TICKET_NUMBER",
+            legacyPayload: isLegacyQr ? qrRaw : undefined,
           },
         },
       });
