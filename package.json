@@ -21,7 +21,8 @@
     "superadmin:provision": "tsx scripts/provision-super-admin.ts",
     "postinstall": "prisma generate",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate": "prisma migrate deploy",
+    "prisma:reset": "node -e \"console.error('BLOCKED: Destructive database resets are prohibited on shared Staging/Production databases.'); process.exit(1);\"",
     "prisma:studio": "prisma studio"
   },
   "dependencies": {
