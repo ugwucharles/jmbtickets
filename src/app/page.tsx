@@ -327,6 +327,15 @@ export default async function HomePage() {
                       </div>
                     )}
 
+                    {/* Tix Africa style dark overlay: sits above flyer, under all text */}
+                    <div
+                      className="absolute inset-0 pointer-events-none transition-opacity duration-300"
+                      style={{
+                        background:
+                          "linear-gradient(360deg, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.85) 32%, rgba(0,0,0,0.35) 70%, rgba(0,0,0,0.20) 100%)",
+                      }}
+                    />
+
                     {/* Top Labels: category + sold out */}
                     <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
                       <span className="text-xs font-bold uppercase tracking-wider text-white drop-shadow-md">
@@ -339,8 +348,8 @@ export default async function HomePage() {
                       )}
                     </div>
 
-                    {/* Text Sitting Directly on Image with Dark Gradient & Feather */}
-                    <div className="relative z-10 p-4 pt-14 space-y-1.5 text-white" style={{background: 'linear-gradient(to top, rgba(0,0,0,0.90) 0%, rgba(0,0,0,0.60) 45%, rgba(0,0,0,0.15) 75%, transparent 100%)'}}>
+                    {/* Text Sitting Over Flyer & Dark Overlay */}
+                    <div className="relative z-10 p-4 space-y-1.5 text-white">
                       {/* Date & Time */}
                       <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber">
                         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -554,6 +563,15 @@ export default async function HomePage() {
                     className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                   />
 
+                  {/* Tix Africa style dark overlay: sits above flyer, under all text */}
+                  <div
+                    className="absolute inset-0 pointer-events-none transition-opacity duration-300"
+                    style={{
+                      background:
+                        "linear-gradient(360deg, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.85) 32%, rgba(0,0,0,0.35) 70%, rgba(0,0,0,0.20) 100%)",
+                    }}
+                  />
+
                   {/* Top Labels: Category & Concluded Tag */}
                   <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
                     <span className="text-xs font-bold uppercase tracking-wider text-white drop-shadow-md">
@@ -564,14 +582,8 @@ export default async function HomePage() {
                     </span>
                   </div>
 
-                  {/* Text Sitting Directly on Image with Feathered Gradient */}
-                  <div
-                    className="relative z-10 p-4 pt-14 space-y-1.5 text-white"
-                    style={{
-                      background:
-                        "linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.60) 45%, rgba(0,0,0,0.15) 75%, transparent 100%)",
-                    }}
-                  >
+                  {/* Text Sitting Over Flyer & Dark Overlay */}
+                  <div className="relative z-10 p-4 space-y-1.5 text-white">
                     {/* Date */}
                     <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber">
                       <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
