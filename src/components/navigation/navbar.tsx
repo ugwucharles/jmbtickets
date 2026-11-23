@@ -35,21 +35,19 @@ export function Navbar() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, [isHome]);
 
-  // Lock body scroll when mobile menu is open
+  // Lock page scroll when mobile menu is open.
+  // IMPORTANT: only lock <html>. Setting overflow on <body> too turns it into its own
+  // scroll container and breaks the sticky header (header jumps off-screen).
   useEffect(() => {
-    if (mobileMenuOpen) {
-      document.documentElement.style.overflow = "hidden";
-      document.body.style.overflow = "hidden";
-      document.body.style.touchAction = "none";
-    } else {
-      document.documentElement.style.overflow = "";
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
-    }
+    if (!mobileMenuOpen) return;
+    const html = document.documentElement;
+    const prevOverflow = html.style.overflow;
+    html.style.overflow = "hidden";
+    const blockTouchScroll = (e: TouchEvent) => e.preventDefault();
+    document.addEventListener("touchmove", blockTouchScroll, { passive: false });
     return () => {
-      document.documentElement.style.overflow = "";
-      document.body.style.overflow = "";
-      document.body.style.touchAction = "";
+      html.style.overflow = prevOverflow;
+      document.removeEventListener("touchmove", blockTouchScroll);
     };
   }, [mobileMenuOpen]);
 
