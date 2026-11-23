@@ -1,0 +1,557 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
+import {
+  formatAmount,
+  formatCount,
+  formatEventDateTime,
+  formatEventTime,
+  formatMoney,
+} from "@/lib/format";
+
+interface BookingDetailTicket {
+  id: string;
+  ticketNumber: string;
+  attendeeName?: string | null;
+  attendeeEmail?: string | null;
+  pricePaid: string;
+  status: "VALID" | "USED" | "CANCELLED" | "REFUNDED";
+  checkedInAt?: string | null;
+  qrPayload?: string | null;
+  ticketType: {
+    id: string;
+    name: string;
+  };
+}
+
+interface BookingDetailPayment {
+  id: string;
+  provider: string;
+  providerReference?: string | null;
+  amount: string;
+  currency: string;
+  status: string;
+  paymentMethod?: string | null;
+  verifiedAt?: string | null;
+  createdAt: string;
+}
+
+interface BookingDetailPayload {
+  id: string;
+  bookingReference: string;
+  status: "PENDING" | "CONFIRMED" | "CANCELLED" | "EXPIRED" | "REFUNDED";
+  customerName?: string | null;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
+  totalAmount: string;
+  platformFeeKobo?: string | null;
+  feePayer?: "CUSTOMER_PAYS" | "ORGANIZER_PAYS" | null;
+  currency: string;
+  expectedTicketCount: number;
+  requiresManualReview: boolean;
+  issuanceError?: string | null;
+  notes?: string | null;
+  createdAt: string;
+  confirmedAt?: string | null;
+  event: {
+    id: string;
+    title: string;
+    slug: string;
+    startsAt: string;
+    endsAt?: string | null;
+    venue?: string | null;
+    address?: string | null;
+    city?: string | null;
+    country?: string | null;
+    isOnline: boolean;
+    organizer?: {
+      organizationName: string;
+    };
+  };
+  items: Array<{
+    id: string;
+    quantity: number;
+    unitPrice: string;
+    subtotal: string;
+    currency: string;
+    ticketType: {
+      id: string;
+      name: string;
+    };
+  }>;
+  payments: BookingDetailPayment[];
+  tickets: BookingDetailTicket[];
+}
+
+interface BookingDetailModalProps {
+  bookingId: string | null;
+  onClose: () => void;
+}
+
+function getBookingBadge(status: string) {
+  switch (status) {
+    case "CONFIRMED":
+      return "badge-v2 badge-v2--positive";
+    case "PENDING":
+      return "badge-v2 badge-v2--amber";
+    case "CANCELLED":
+    case "EXPIRED":
+    case "REFUNDED":
+      return "badge-v2 badge-v2--critical";
+    default:
+      return "badge-v2 badge-v2--neutral";
+  }
+}
+
+function getTicketBadge(status: string) {
+  switch (status) {
+    case "VALID":
+      return "badge-v2 badge-v2--positive";
+    case "USED":
+      return "badge-v2 badge-v2--amber";
+    case "CANCELLED":
+    case "REFUNDED":
+      return "badge-v2 badge-v2--critical";
+    default:
+      return "badge-v2 badge-v2--neutral";
+  }
+}
+
+export function BookingDetailModal({
+  bookingId,
+  onClose,
+}: BookingDetailModalProps) {
+  const [booking, setBooking] = useState<BookingDetailPayload | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Lock background page scroll while modal is open
+  useEffect(() => {
+    if (!bookingId) return;
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [bookingId, onClose]);
+
+  useEffect(() => {
+    if (!bookingId) {
+      setBooking(null);
+      setError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setBooking(null);
+
+    fetch(`/api/bookings/${encodeURIComponent(bookingId)}`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then((res) => res.json().then((json) => ({ ok: res.ok, json })))
+      .then(({ ok, json }) => {
+        if (cancelled) return;
+        if (!ok || !json.success || !json.data) {
+          throw new Error(
+            json?.error?.message || "Unable to load booking details."
+          );
+        }
+        setBooking(json.data as BookingDetailPayload);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load booking."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bookingId]);
+
+  if (!bookingId) return null;
+
+  const isFree = booking ? Number(booking.totalAmount) <= 0 : false;
+  const venueLabel = booking
+    ? booking.event.isOnline
+      ? "Online Event"
+      : [
+          booking.event.venue,
+          booking.event.address,
+          booking.event.city,
+          booking.event.country,
+        ]
+          .filter(Boolean)
+          .join(", ") || "Venue TBA"
+    : "";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Booking details"
+    >
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 bg-black/70 backdrop-blur-xs touch-none"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* Modal Panel */}
+      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] flex flex-col card-v2 bg-paper shadow-2xl overflow-hidden">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-line bg-paper-alt flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+              Booking Details
+            </p>
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
+              <h2 className="font-mono text-base sm:text-lg font-extrabold text-ink truncate">
+                {booking?.bookingReference || "Loading..."}
+              </h2>
+              {booking && (
+                <span className={getBookingBadge(booking.status)}>
+                  {booking.status}
+                </span>
+              )}
+              {booking?.requiresManualReview && (
+                <span className="badge-v2 badge-v2--critical">
+                  Manual Review
+                </span>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close booking details"
+            className="w-8 h-8 rounded-lg border border-line bg-paper text-ink-muted hover:text-ink hover:border-line-strong flex items-center justify-center shrink-0 font-bold"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-5">
+          {loading ? (
+            <div className="space-y-4 animate-pulse">
+              <div className="h-24 bg-paper-deep rounded-sm border border-line" />
+              <div className="h-28 bg-paper-deep rounded-sm border border-line" />
+              <div className="h-44 bg-paper-deep rounded-sm border border-line" />
+            </div>
+          ) : error || !booking ? (
+            <div className="p-5 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical text-center">
+              {error || "Booking details could not be loaded."}
+            </div>
+          ) : (
+            <>
+              {/* Buyer & Event Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-2 text-xs">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                    Buyer Information
+                  </h3>
+                  <div>
+                    <span className="text-ink-muted block">Full Name</span>
+                    <span className="text-sm font-bold text-ink">
+                      {booking.customerName || "Guest Attendee"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-ink-muted block">Email</span>
+                    {booking.customerEmail ? (
+                      <a
+                        href={`mailto:${booking.customerEmail}`}
+                        className="font-semibold text-accent hover:underline break-all"
+                      >
+                        {booking.customerEmail}
+                      </a>
+                    ) : (
+                      <span className="text-ink-soft">Not provided</span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-ink-muted block">Phone Number</span>
+                    {booking.customerPhone ? (
+                      <a
+                        href={`tel:${booking.customerPhone}`}
+                        className="font-bold text-ink hover:text-accent hover:underline"
+                      >
+                        {booking.customerPhone}
+                      </a>
+                    ) : (
+                      <span className="text-ink-soft">Not provided</span>
+                    )}
+                  </div>
+                  <div className="pt-1 border-t border-line/70 text-[11px] text-ink-muted">
+                    Booked: {formatEventDateTime(booking.createdAt)} (WAT)
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-2 text-xs">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                    Event Information
+                  </h3>
+                  <div>
+                    <Link
+                      href={`/events/${booking.event.slug}`}
+                      target="_blank"
+                      className="font-display text-sm font-bold text-ink hover:text-accent hover:underline"
+                    >
+                      {booking.event.title}
+                    </Link>
+                    {booking.event.organizer?.organizationName && (
+                      <span className="block text-[11px] text-ink-muted mt-0.5">
+                        Hosted by {booking.event.organizer.organizationName}
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-ink-muted block">Date & Time</span>
+                    <span className="font-semibold text-ink">
+                      {formatEventDateTime(booking.event.startsAt)}
+                      {booking.event.endsAt
+                        ? ` – ${formatEventTime(booking.event.endsAt)}`
+                        : ""}{" "}
+                      (WAT)
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-ink-muted block">Venue</span>
+                    <span className="text-ink">{venueLabel}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Order & Payment Breakdown */}
+              <div className="rounded-sm border border-line bg-paper overflow-hidden text-xs">
+                <div className="px-4 py-2.5 bg-paper-alt border-b border-line flex items-center justify-between">
+                  <span className="font-bold uppercase tracking-wider text-ink-muted text-[11px]">
+                    Order Summary ({formatCount(booking.expectedTicketCount)} ticket
+                    {booking.expectedTicketCount === 1 ? "" : "s"})
+                  </span>
+                  <span className="font-extrabold text-sm text-ink">
+                    {isFree
+                      ? "Free"
+                      : formatMoney(booking.totalAmount, booking.currency)}
+                  </span>
+                </div>
+                <div className="divide-y divide-line">
+                  {booking.items.map((item) => (
+                    <div
+                      key={item.id}
+                      className="px-4 py-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="font-bold text-ink">
+                          {formatCount(item.quantity)} × {item.ticketType.name}
+                        </span>
+                        <span className="text-ink-muted ml-1.5">
+                          ({formatMoney(item.unitPrice, item.currency)} each)
+                        </span>
+                      </div>
+                      <span className="font-bold text-ink whitespace-nowrap">
+                        {Number(item.subtotal) === 0
+                          ? "Free"
+                          : formatMoney(item.subtotal, item.currency)}
+                      </span>
+                    </div>
+                  ))}
+                  {booking.platformFeeKobo &&
+                    BigInt(booking.platformFeeKobo) > 0n &&
+                    booking.feePayer === "CUSTOMER_PAYS" && (
+                      <div className="px-4 py-2.5 flex items-center justify-between text-ink-muted">
+                        <span>Platform Service Fee</span>
+                        <span className="font-semibold text-ink">
+                          {booking.currency}{" "}
+                          {formatAmount(Number(booking.platformFeeKobo) / 100)}
+                        </span>
+                      </div>
+                    )}
+                </div>
+
+                {booking.payments.length > 0 && (
+                  <div className="px-4 py-2.5 bg-paper-alt/60 border-t border-line flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+                    <span>
+                      Payment:{" "}
+                      <strong className="text-ink">
+                        {booking.payments[0].provider}
+                      </strong>{" "}
+                      ({booking.payments[0].status})
+                    </span>
+                    {booking.payments[0].providerReference && (
+                      <span className="font-mono">
+                        Ref: {booking.payments[0].providerReference}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {booking.issuanceError && (
+                <div className="p-3 rounded-sm bg-critical/10 border border-critical/30 text-xs text-critical">
+                  Issuance note: {booking.issuanceError}
+                </div>
+              )}
+
+              {/* Issued Tickets & QR Codes */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-ink">
+                  Tickets &amp; QR Passes ({formatCount(booking.tickets.length)})
+                </h3>
+
+                {booking.tickets.length === 0 ? (
+                  <div className="p-4 rounded-sm bg-paper-alt border border-line text-xs text-ink-muted text-center">
+                    No individual tickets have been issued for this booking yet.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {booking.tickets.map((ticket, index) => (
+                      <div
+                        key={ticket.id}
+                        className="p-4 rounded-sm border border-line bg-paper-alt flex flex-col sm:flex-row items-center sm:items-start gap-4"
+                      >
+                        {/* QR Code */}
+                        <div className="shrink-0 flex flex-col items-center">
+                          {ticket.qrPayload ? (
+                            <TicketQrCode
+                              payload={ticket.qrPayload}
+                              ticketNumber={ticket.ticketNumber}
+                              size={148}
+                            />
+                          ) : (
+                            <div className="w-[148px] h-[148px] rounded-sm border border-dashed border-line-strong bg-paper flex flex-col items-center justify-center text-center p-3">
+                              <span className="text-xs font-bold text-critical uppercase">
+                                {ticket.status}
+                              </span>
+                              <span className="text-[11px] text-ink-muted mt-1">
+                                QR code unavailable
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Ticket Metadata */}
+                        <div className="flex-1 min-w-0 w-full space-y-2 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-ink text-sm">
+                              #{index + 1} · {ticket.ticketNumber}
+                            </span>
+                            <span className={getTicketBadge(ticket.status)}>
+                              {ticket.status}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-ink-soft">
+                            <div>
+                              <span className="text-ink-muted">Tier: </span>
+                              <strong className="text-ink">
+                                {ticket.ticketType.name}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-ink-muted">Price: </span>
+                              <strong className="text-ink">
+                                {Number(ticket.pricePaid) === 0
+                                  ? "Free"
+                                  : formatMoney(
+                                      ticket.pricePaid,
+                                      booking.currency
+                                    )}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-ink-muted">Holder: </span>
+                              <strong className="text-ink">
+                                {ticket.attendeeName ||
+                                  booking.customerName ||
+                                  "Guest"}
+                              </strong>
+                            </div>
+                            {ticket.checkedInAt && (
+                              <div>
+                                <span className="text-ink-muted">
+                                  Checked in:{" "}
+                                </span>
+                                <strong className="text-positive">
+                                  {formatEventDateTime(ticket.checkedInAt)}
+                                </strong>
+                              </div>
+                            )}
+                          </div>
+
+                          {booking.status === "CONFIRMED" &&
+                            !booking.requiresManualReview &&
+                            ticket.status !== "CANCELLED" &&
+                            ticket.status !== "REFUNDED" && (
+                              <div className="pt-2 flex flex-wrap gap-2">
+                                <a
+                                  href={`/api/tickets/${encodeURIComponent(ticket.id)}/pdf`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-2.5 text-xs"
+                                >
+                                  Download PDF Ticket
+                                </a>
+                              </div>
+                            )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-3.5 border-t border-line bg-paper-alt flex items-center justify-between gap-3 shrink-0">
+          {booking ? (
+            <Link
+              href={`/bookings/${booking.id}`}
+              target="_blank"
+              className="text-xs font-semibold text-accent hover:underline"
+            >
+              Open full booking page ↗
+            </Link>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-v2 btn-v2--primary btn-v2--sm"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
 
 interface DashboardResponse {
   metrics: {
@@ -59,6 +60,7 @@ export default function SuperAdminOverviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [bookingsPage, setBookingsPage] = useState(1);
   const [auditPage, setAuditPage] = useState(1);
+  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/admin/dashboard", { credentials: "include" })
@@ -266,9 +268,11 @@ export default function SuperAdminOverviewPage() {
                   <>
                     <div className="divide-y divide-line">
                       {visibleBookings.map((item) => (
-                        <div
+                        <button
                           key={item.id}
-                          className="py-3 flex items-center justify-between gap-3 text-sm"
+                          type="button"
+                          onClick={() => setSelectedBookingId(item.id)}
+                          className="w-full text-left py-3 px-2 -mx-2 rounded-sm flex items-center justify-between gap-3 text-sm hover:bg-paper-alt transition-colors cursor-pointer"
                         >
                           <div className="min-w-0">
                             <p className="font-semibold text-ink truncate">
@@ -283,11 +287,11 @@ export default function SuperAdminOverviewPage() {
                             <p className="font-bold text-ink">
                               {formatNgn(item.totalAmount)}
                             </p>
-                            <span className="text-[11px] font-semibold text-ink-muted uppercase">
-                              {item.status}
+                            <span className="text-[11px] font-semibold text-accent uppercase">
+                              {item.status} · View →
                             </span>
                           </div>
-                        </div>
+                        </button>
                       ))}
                     </div>
 
@@ -388,6 +392,11 @@ export default function SuperAdminOverviewPage() {
           </>
         )
       )}
+
+      <BookingDetailModal
+        bookingId={selectedBookingId}
+        onClose={() => setSelectedBookingId(null)}
+      />
     </AdminShell>
   );
 }

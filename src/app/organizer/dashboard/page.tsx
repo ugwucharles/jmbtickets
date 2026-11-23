@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
-import { formatCount, formatEventDateTime } from "@/lib/format";
+import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
+import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 import {
   canUserManageEvents,
   useAuthSession,
@@ -38,11 +39,36 @@ interface DashboardData {
   };
 }
 
+interface OrganizerBookingItem {
+  id: string;
+  bookingReference: string;
+  customerName?: string | null;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
+  totalAmount: string;
+  currency: string;
+  status: string;
+  expectedTicketCount: number;
+  createdAt: string;
+  event: {
+    id: string;
+    title: string;
+    slug: string;
+  };
+  _count: {
+    tickets: number;
+  };
+}
+
 export default function OrganizerDashboardPage() {
+  const BOOKINGS_PAGE_SIZE = 10;
   const { user, loading: authLoading } = useAuthSession();
   const canManage = canUserManageEvents(user?.role);
 
   const [data, setData] = useState<DashboardData | null>(null);
+  const [recentBookings, setRecentBookings] = useState<OrganizerBookingItem[]>([]);
+  const [bookingsPage, setBookingsPage] = useState(1);
+  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,20 +83,30 @@ export default function OrganizerDashboardPage() {
       return;
     }
 
-    fetch("/api/organizer/dashboard")
-      .then((res) => {
-        if (res.status === 401) {
-          window.location.href = "/login?redirect=/organizer/dashboard";
-          return null;
+    Promise.all([
+      fetch("/api/organizer/dashboard", { credentials: "include", cache: "no-store" }).then(
+        (res) => {
+          if (res.status === 401) {
+            window.location.href = "/login?redirect=/organizer/dashboard";
+            return null;
+          }
+          return res.json();
         }
-        return res.json();
-      })
-      .then((json) => {
-        if (!json) return;
-        if (json.success) {
-          setData(json.data);
-        } else {
-          setError(json.error?.message || "Failed to load dashboard metrics.");
+      ),
+      fetch("/api/organizer/bookings", { credentials: "include", cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ])
+      .then(([dashJson, bookingsJson]) => {
+        if (dashJson) {
+          if (dashJson.success) {
+            setData(dashJson.data);
+          } else {
+            setError(dashJson.error?.message || "Failed to load dashboard metrics.");
+          }
+        }
+        if (bookingsJson?.success && Array.isArray(bookingsJson.data)) {
+          setRecentBookings(bookingsJson.data as OrganizerBookingItem[]);
         }
       })
       .catch((err) => {
@@ -91,6 +127,15 @@ export default function OrganizerDashboardPage() {
         return "badge-v2 badge-v2--neutral";
     }
   };
+
+  const totalBookings = recentBookings.length;
+  const bookingsTotalPages = Math.max(1, Math.ceil(totalBookings / BOOKINGS_PAGE_SIZE));
+  const safeBookingsPage = Math.min(bookingsPage, bookingsTotalPages);
+  const bookingsStartIdx = (safeBookingsPage - 1) * BOOKINGS_PAGE_SIZE;
+  const visibleBookings = recentBookings.slice(
+    bookingsStartIdx,
+    bookingsStartIdx + BOOKINGS_PAGE_SIZE
+  );
 
   return (
     <OrganizerShell
@@ -282,6 +327,114 @@ export default function OrganizerDashboardPage() {
             </div>
           )}
         </div>
+
+        {/* Recent Bookings Section (Organizer's Own Events Only) */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-xl font-bold text-ink">
+                Recent Bookings
+              </h2>
+              <p className="text-xs text-ink-muted">
+                Tap any booking to view buyer details, phone number, event info, and QR tickets.
+              </p>
+            </div>
+            {totalBookings > 0 && (
+              <span className="text-xs text-ink-muted shrink-0">
+                {bookingsStartIdx + 1}–{Math.min(bookingsStartIdx + BOOKINGS_PAGE_SIZE, totalBookings)} of{" "}
+                {formatCount(totalBookings)}
+              </span>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="space-y-3 animate-pulse">
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="h-18 bg-paper-deep rounded-sm border border-line"
+                />
+              ))}
+            </div>
+          ) : totalBookings > 0 ? (
+            <div className="card-v2 bg-paper overflow-hidden">
+              <div className="divide-y divide-line">
+                {visibleBookings.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setSelectedBookingId(b.id)}
+                    className="w-full text-left p-4 sm:px-5 flex items-center justify-between gap-3 text-sm hover:bg-paper-alt transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-semibold text-ink truncate">
+                        {b.event.title}
+                      </p>
+                      <p className="text-xs text-ink-muted truncate">
+                        <span className="font-mono">{b.bookingReference}</span> ·{" "}
+                        {b.customerName || b.customerEmail || "Guest"}
+                        {b.customerPhone ? ` · ${b.customerPhone}` : ""}
+                      </p>
+                      <p className="text-[11px] text-ink-faint">
+                        {formatCount(b._count.tickets || b.expectedTicketCount)} ticket
+                        {(b._count.tickets || b.expectedTicketCount) === 1 ? "" : "s"} ·{" "}
+                        {formatEventDateTime(b.createdAt)}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="font-bold text-ink">
+                        {Number(b.totalAmount) === 0
+                          ? "Free"
+                          : formatMoney(b.totalAmount, b.currency)}
+                      </p>
+                      <span className="text-[11px] font-semibold text-accent uppercase">
+                        {b.status} · View →
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {bookingsTotalPages > 1 && (
+                <div className="px-4 sm:px-5 py-3 border-t border-line bg-paper-alt flex items-center justify-between text-xs">
+                  <button
+                    type="button"
+                    disabled={safeBookingsPage <= 1}
+                    onClick={() => setBookingsPage((p) => Math.max(1, p - 1))}
+                    className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
+                  >
+                    ← Previous
+                  </button>
+                  <span className="text-ink-muted font-medium">
+                    Page {safeBookingsPage} of {bookingsTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeBookingsPage >= bookingsTotalPages}
+                    onClick={() =>
+                      setBookingsPage((p) => Math.min(bookingsTotalPages, p + 1))
+                    }
+                    className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-center py-10 px-4 card-v2 bg-paper-alt border-dashed">
+              <p className="text-sm font-semibold text-ink">No bookings yet</p>
+              <p className="text-xs text-ink-muted mt-1">
+                Ticket purchases for your published events will appear here automatically.
+              </p>
+            </div>
+          )}
+        </div>
+
+        <BookingDetailModal
+          bookingId={selectedBookingId}
+          onClose={() => setSelectedBookingId(null)}
+        />
     </OrganizerShell>
   );
 }

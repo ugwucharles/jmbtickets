@@ -35,6 +35,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
       eventId: true,
       customerName: true,
       customerEmail: true,
+      customerPhone: true,
       totalAmount: true,
       currency: true,
       status: true,

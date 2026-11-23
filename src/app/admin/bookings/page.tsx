@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
 
 interface ReviewBooking {
   id: string;
@@ -23,6 +24,7 @@ export default function AdminBookingsReviewPage() {
   const [bookings, setBookings] = useState<ReviewBooking[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
 
   const loadBookings = useCallback(async () => {
     setLoading(true);
@@ -78,9 +80,11 @@ export default function AdminBookingsReviewPage() {
       ) : (
         <div className="space-y-3">
           {bookings.map((b) => (
-            <div
+            <button
               key={b.id}
-              className="card-v2 p-4 bg-paper flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
+              type="button"
+              onClick={() => setSelectedBookingId(b.id)}
+              className="w-full text-left card-v2 p-4 bg-paper hover:bg-paper-alt hover:border-line-strong transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm cursor-pointer"
             >
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -111,11 +115,19 @@ export default function AdminBookingsReviewPage() {
                 <p className="text-xs text-ink-muted">
                   {new Date(b.createdAt).toLocaleString()}
                 </p>
+                <span className="text-[11px] font-semibold text-accent">
+                  View details &amp; QR →
+                </span>
               </div>
-            </div>
+            </button>
           ))}
         </div>
       )}
+
+      <BookingDetailModal
+        bookingId={selectedBookingId}
+        onClose={() => setSelectedBookingId(null)}
+      />
     </AdminShell>
   );
 }
