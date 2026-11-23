@@ -767,3 +767,35 @@ model Notification {
   @@index([type])
   @@index([createdAt])
 }
+
+enum WristbandOrderStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+model WristbandOrder {
+  id                String               @id @default(cuid())
+  orderReference    String               @unique
+  paystackReference String               @unique
+  productId         String
+  productName       String
+  quantity          Int
+  unitPriceKobo     BigInt
+  totalAmountKobo   BigInt
+  currency          String               @default("NGN")
+  customerName      String
+  customerEmail     String
+  customerPhone     String
+  deliveryAddress   String
+  city              String
+  notes             String?              @db.Text
+  status            WristbandOrderStatus @default(PENDING)
+  paidAt            DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@index([status])
+  @@index([customerEmail])
+  @@index([createdAt])
+}

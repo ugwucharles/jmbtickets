@@ -695,19 +695,19 @@ export default async function HomePage() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <Link
+                  href="/tags/order"
+                  className="btn-v2 btn-v2--primary rounded-full shrink-0"
+                >
+                  Order Wristbands Online →
+                </Link>
                 <a
                   href="https://wa.me/2349095060137?text=Hello%20JMBTicket%2C%20I%20would%20like%20to%20order%20custom%20event%20wristbands%20%26%20tags."
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn-v2 btn-v2--primary rounded-full shrink-0"
-                >
-                  Order via WhatsApp →
-                </a>
-                <a
-                  href="mailto:support@jmbtickets.com?subject=Event%20Wristband%20%26%20Tag%20Order"
                   className="btn-v2 btn-v2--outline rounded-full shrink-0"
                 >
-                  Email Us
+                  Order via WhatsApp
                 </a>
               </div>
             </div>
@@ -723,14 +723,30 @@ export default async function HomePage() {
                     className="object-cover hover:scale-105 transition-transform duration-500"
                   />
                 </div>
-                <div className="p-6 space-y-2.5 flex-1">
-                  <span className="badge-v2 badge-v2--amber">Single-Day Events</span>
-                  <h3 className="font-display text-lg font-bold text-ink">
-                    Tyvek &amp; Paper Wristbands
-                  </h3>
-                  <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
-                    Waterproof, tear-resistant, tamper-evident bands with custom event printing and sequential numbering for concerts and nightlife.
-                  </p>
+                <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
+                  <div className="space-y-2">
+                    <span className="badge-v2 badge-v2--amber">Single-Day Events</span>
+                    <h3 className="font-display text-lg font-bold text-ink">
+                      Tyvek &amp; Paper Wristbands
+                    </h3>
+                    <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
+                      Waterproof, tear-resistant, tamper-evident bands with custom event printing and sequential numbering for concerts and nightlife.
+                    </p>
+                  </div>
+                  <div className="pt-3 border-t border-line flex items-center justify-between">
+                    <div>
+                      <span className="font-display text-base font-extrabold text-ink block">
+                        ₦8,500
+                      </span>
+                      <span className="text-[11px] text-ink-muted">Pack of 100 bands</span>
+                    </div>
+                    <Link
+                      href="/tags/order?product=tyvek-pack"
+                      className="btn-v2 btn-v2--outline btn-v2--sm"
+                    >
+                      Buy Online →
+                    </Link>
+                  </div>
                 </div>
               </div>
 
@@ -744,14 +760,30 @@ export default async function HomePage() {
                     className="object-cover hover:scale-105 transition-transform duration-500"
                   />
                 </div>
-                <div className="p-6 space-y-2.5 flex-1">
-                  <span className="badge-v2 badge-v2--neutral">VIP &amp; Festivals</span>
-                  <h3 className="font-display text-lg font-bold text-ink">
-                    Custom Woven Fabric Bands
-                  </h3>
-                  <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
-                    Premium custom-branded fabric bands with one-way black security locks for VIP tables, backstage access, and festivals.
-                  </p>
+                <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
+                  <div className="space-y-2">
+                    <span className="badge-v2 badge-v2--neutral">VIP &amp; Festivals</span>
+                    <h3 className="font-display text-lg font-bold text-ink">
+                      Custom Woven Fabric Bands
+                    </h3>
+                    <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
+                      Premium custom-branded fabric bands with one-way black security locks for VIP tables, backstage access, and festivals.
+                    </p>
+                  </div>
+                  <div className="pt-3 border-t border-line flex items-center justify-between">
+                    <div>
+                      <span className="font-display text-base font-extrabold text-ink block">
+                        ₦25,000
+                      </span>
+                      <span className="text-[11px] text-ink-muted">Pack of 50 bands</span>
+                    </div>
+                    <Link
+                      href="/tags/order?product=woven-fabric"
+                      className="btn-v2 btn-v2--outline btn-v2--sm"
+                    >
+                      Buy Online →
+                    </Link>
+                  </div>
                 </div>
               </div>
 
@@ -765,14 +797,30 @@ export default async function HomePage() {
                     className="object-cover hover:scale-105 transition-transform duration-500"
                   />
                 </div>
-                <div className="p-6 space-y-2.5 flex-1">
-                  <span className="badge-v2 badge-v2--positive">Tiered Access</span>
-                  <h3 className="font-display text-lg font-bold text-ink">
-                    Color-Coded Access Bands
-                  </h3>
-                  <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
-                    Vibrant multi-color satin &amp; locking bands to separate Regular, VIP, VVIP, and Staff zones at a glance.
-                  </p>
+                <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
+                  <div className="space-y-2">
+                    <span className="badge-v2 badge-v2--positive">Tiered Access</span>
+                    <h3 className="font-display text-lg font-bold text-ink">
+                      Color-Coded Access Bands
+                    </h3>
+                    <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
+                      Vibrant multi-color satin &amp; locking bands to separate Regular, VIP, VVIP, and Staff zones at a glance.
+                    </p>
+                  </div>
+                  <div className="pt-3 border-t border-line flex items-center justify-between">
+                    <div>
+                      <span className="font-display text-base font-extrabold text-ink block">
+                        ₦18,000
+                      </span>
+                      <span className="text-[11px] text-ink-muted">Pack of 50 bands</span>
+                    </div>
+                    <Link
+                      href="/tags/order?product=color-coded"
+                      className="btn-v2 btn-v2--outline btn-v2--sm"
+                    >
+                      Buy Online →
+                    </Link>
+                  </div>
                 </div>
               </div>
             </div>
