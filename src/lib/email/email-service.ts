@@ -80,10 +80,12 @@ function escapeHtml(value: string): string {
  */
 function wrapInLegacyEmailShell(
   innerHtml: string,
-  websiteTitle: string
+  websiteTitle: string,
+  appUrl: string
 ): string {
   const year = new Date().getFullYear();
   const titleEsc = escapeHtml(websiteTitle);
+  const logoUrl = `${appUrl.replace(/\/+$/, "")}/brand/logo.png`;
   const font =
     "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
@@ -98,7 +100,11 @@ function wrapInLegacyEmailShell(
 
       <tr><td style="height:4px;background:#f5b93c;line-height:4px;font-size:0;">&nbsp;</td></tr>
 
-      <tr><td style="padding:32px;font-family:${font};font-size:16px;line-height:1.6;color:#3c3930;">
+      <tr><td style="padding:28px 32px 0 32px;">
+        <img src="${escapeHtml(logoUrl)}" alt="${titleEsc}" height="32" style="height:32px;width:auto;border:0;display:block;">
+      </td></tr>
+
+      <tr><td style="padding:24px 32px 32px 32px;font-family:${font};font-size:16px;line-height:1.6;color:#3c3930;">
         ${innerHtml}
       </td></tr>
 
@@ -200,7 +206,7 @@ export function buildTicketEmailContent(payload: TicketConfirmationEmailPayload)
 <p style="margin:0;">Best regards.<br />${safeWebsiteTitle}</p>${downloadButtonsHtml}
   `.trim();
 
-  const htmlBody = wrapInLegacyEmailShell(innerHtml, websiteTitle);
+  const htmlBody = wrapInLegacyEmailShell(innerHtml, websiteTitle, appUrl);
 
   return { subject, body, htmlBody };
 }
