@@ -68,7 +68,7 @@ type ScannedTicketRecord = IndividualTicket & {
   };
 };
 
-export const LEGACY_QR_REGEX = /^([A-Za-z0-9_-]+)__([0-9]+)$/;
+export const LEGACY_QR_REGEX = /^([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;
 
 export class TicketScanService {
   /**
@@ -402,11 +402,13 @@ export class TicketScanService {
 
     if (legacyMatch) {
       const legacyBookingRef = legacyMatch[1].trim();
-      const legacyIndex = parseInt(legacyMatch[2], 10);
+      const legacySuffix = legacyMatch[2].trim();
+      const isNumericSuffix = /^[0-9]+$/.test(legacySuffix);
+      const legacyIndex = isNumericSuffix ? parseInt(legacySuffix, 10) : null;
 
-      if (legacyIndex < 1 || !Number.isInteger(legacyIndex)) {
+      if (legacyIndex !== null && (legacyIndex < 1 || !Number.isInteger(legacyIndex))) {
         throw new BadRequestError(
-          `Invalid ticket index: "${legacyMatch[2]}" must be a positive integer.`,
+          `Invalid ticket index: "${legacySuffix}" must be a positive integer.`,
           "INVALID_TICKET_INDEX"
         );
       }
@@ -447,26 +449,55 @@ export class TicketScanService {
         );
       }
 
-      if (booking.tickets.length === 0 || legacyIndex > booking.tickets.length) {
+      if (
+        booking.tickets.length === 0 ||
+        (legacyIndex !== null && legacyIndex > booking.tickets.length)
+      ) {
         throw new BadRequestError(
-          `Invalid ticket index: booking "${booking.bookingReference}" has ${booking.tickets.length} ticket(s), but index ${legacyIndex} was requested.`,
+          `Invalid ticket index: booking "${booking.bookingReference}" has ${booking.tickets.length} ticket(s), but index ${legacySuffix} was requested.`,
           "INVALID_TICKET_INDEX",
           {
             bookingReference: booking.bookingReference,
-            requestedIndex: legacyIndex,
+            requestedIndex: legacyIndex ?? legacySuffix,
             totalTickets: booking.tickets.length,
           }
         );
       }
 
-      // Match the specific ticket: check formatted ticketNumber first, fallback to 1-based index
-      const matched =
-        booking.tickets.find(
-          (t) =>
-            t.ticketNumber.toUpperCase() === `${booking.bookingReference}__${legacyIndex}`.toUpperCase() ||
-            t.ticketNumber.toUpperCase() === `${booking.bookingReference}-${legacyIndex}`.toUpperCase() ||
-            t.ticketNumber.toUpperCase() === `${booking.bookingReference}-${String(legacyIndex).padStart(2, "0")}`.toUpperCase()
-        ) || booking.tickets[legacyIndex - 1];
+      // Match the specific ticket: exact ticketNumber first, then numeric 1-based index,
+      // then for legacy variation alphanumeric unique_ids, pick the first un-scanned legacy ticket (or first/last ticket).
+      const exactMatch = booking.tickets.find(
+        (t) =>
+          t.ticketNumber.toUpperCase() ===
+            `${booking.bookingReference}__${legacySuffix}`.toUpperCase() ||
+          t.ticketNumber.toUpperCase() ===
+            `${booking.bookingReference}-${legacySuffix}`.toUpperCase() ||
+          (legacyIndex !== null &&
+            t.ticketNumber.toUpperCase() ===
+              `${booking.bookingReference}-${String(legacyIndex).padStart(2, "0")}`.toUpperCase())
+      );
+
+      let matched = exactMatch;
+      if (!matched && legacyIndex !== null) {
+        matched = booking.tickets[legacyIndex - 1];
+      }
+      if (!matched && !isNumericSuffix) {
+        const isMigratedBooking = booking.tickets.some(
+          (t) => t.keyId === "legacy-v1"
+        );
+        if (isMigratedBooking) {
+          matched =
+            booking.tickets.find((t) => t.status === TicketStatus.VALID) ||
+            booking.tickets[0];
+        }
+      }
+
+      if (!matched) {
+        throw new NotFoundError(
+          `Ticket "${legacyBookingRef}__${legacySuffix}" was not found.`,
+          "TICKET_NOT_FOUND"
+        );
+      }
 
       ticketRecord = matched;
       lookupTicketNumber = ticketRecord.ticketNumber;
@@ -497,11 +528,22 @@ export class TicketScanService {
           );
         }
         if (verification.reason === "INVALID_SIGNATURE") {
+          console.warn("[scanner] INVALID_SIGNATURE", {
+            eventId: targetEvent.id,
+            keyId: decodedQrEnvelope?.data.keyId,
+            ticketNumber: decodedQrEnvelope?.data.ticketNumber,
+          });
           throw new BadRequestError(
             "Invalid or tampered QR: Cryptographic signature verification failed.",
             "INVALID_SIGNATURE"
           );
         }
+        console.warn("[scanner] MALFORMED_QR", {
+          eventId: targetEvent.id,
+          reason: verification.reason,
+          qrLength: qrRaw.length,
+          qrPreview: qrRaw.slice(0, 24),
+        });
         throw new BadRequestError(
           "Invalid or tampered QR: Payload format is malformed or unreadable.",
           "MALFORMED_QR"
