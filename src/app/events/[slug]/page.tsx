@@ -78,7 +78,6 @@ export default function PublicEventDetailPage({
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [notes, setNotes] = useState("");
   const [reviewMode, setReviewMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
@@ -211,7 +210,6 @@ export default function PublicEventDetailPage({
           customerName: customerName.trim(),
           customerEmail: customerEmail.trim(),
           customerPhone: customerPhone.trim(),
-          notes: notes.trim() || undefined,
           items: selectedItems.map((item) => ({
             ticketTypeId: item.tier.id,
             quantity: item.quantity,
@@ -744,18 +742,6 @@ export default function PublicEventDetailPage({
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         placeholder="+234 801 234 5678"
-                        className="field-v2 bg-paper text-xs py-2"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="bookingNotes" className="label-v2 text-xs">
-                        Order Notes (Optional)
-                      </label>
-                      <input
-                        id="bookingNotes"
-                        type="text"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
                         className="field-v2 bg-paper text-xs py-2"
                       />
                     </div>

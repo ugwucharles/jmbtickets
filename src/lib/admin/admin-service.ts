@@ -108,7 +108,7 @@ export class AdminService {
         _sum: { amount: true },
       }),
       prisma.booking.findMany({
-        take: 10,
+        take: 50,
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
@@ -129,7 +129,7 @@ export class AdminService {
         },
       }),
       prisma.auditLog.findMany({
-        take: 15,
+        take: 50,
         orderBy: { createdAt: "desc" },
         select: {
           id: true,

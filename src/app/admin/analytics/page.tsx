@@ -104,7 +104,7 @@ export default function AdminAnalyticsPage() {
   return (
     <AdminShell
       title="Platform Analytics"
-      description="Real PostgreSQL sales trends, booking funnels, attendance rates, and organizer performance."
+      description="Sales trends, booking funnels, attendance rates, and organizer performance."
     >
       {/* Date Filter Bar */}
       <div className="card-v2 p-4 bg-paper flex flex-col lg:flex-row lg:items-end justify-between gap-4">

@@ -53,9 +53,12 @@ interface DashboardResponse {
 }
 
 export default function SuperAdminOverviewPage() {
+  const PAGE_SIZE = 10;
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [bookingsPage, setBookingsPage] = useState(1);
+  const [auditPage, setAuditPage] = useState(1);
 
   useEffect(() => {
     fetch("/api/admin/dashboard", { credentials: "include" })
@@ -75,10 +78,28 @@ export default function SuperAdminOverviewPage() {
 
   const m = data?.metrics;
 
+  const totalRecentBookings = data?.recentActivity.length ?? 0;
+  const bookingsTotalPages = Math.max(1, Math.ceil(totalRecentBookings / PAGE_SIZE));
+  const safeBookingsPage = Math.min(bookingsPage, bookingsTotalPages);
+  const bookingsStartIdx = (safeBookingsPage - 1) * PAGE_SIZE;
+  const visibleBookings = (data?.recentActivity ?? []).slice(
+    bookingsStartIdx,
+    bookingsStartIdx + PAGE_SIZE
+  );
+
+  const totalRecentAuditLogs = data?.recentAuditLogs.length ?? 0;
+  const auditTotalPages = Math.max(1, Math.ceil(totalRecentAuditLogs / PAGE_SIZE));
+  const safeAuditPage = Math.min(auditPage, auditTotalPages);
+  const auditStartIdx = (safeAuditPage - 1) * PAGE_SIZE;
+  const visibleAuditLogs = (data?.recentAuditLogs ?? []).slice(
+    auditStartIdx,
+    auditStartIdx + PAGE_SIZE
+  );
+
   return (
     <AdminShell
       title="Platform Overview"
-      description="Live PostgreSQL platform totals, organizer governance, ticket issuance, and audit activity."
+      description="Platform totals, organizer governance, ticket issuance, and recent activity."
       actions={
         <>
           <Link href="/admin/organizers" className="btn-v2 btn-v2--outline btn-v2--sm">
@@ -228,67 +249,139 @@ export default function SuperAdminOverviewPage() {
             {/* Activity & Audit Columns */}
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
               <div className="card-v2 p-5 bg-paper space-y-4">
-                <h2 className="font-display text-lg font-bold text-ink">
-                  Recent Platform Bookings
-                </h2>
-                {data.recentActivity.length === 0 ? (
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-lg font-bold text-ink">
+                    Recent Platform Bookings
+                  </h2>
+                  {totalRecentBookings > 0 && (
+                    <span className="text-xs text-ink-muted">
+                      {bookingsStartIdx + 1}–{Math.min(bookingsStartIdx + PAGE_SIZE, totalRecentBookings)} of{" "}
+                      {totalRecentBookings}
+                    </span>
+                  )}
+                </div>
+                {totalRecentBookings === 0 ? (
                   <p className="text-sm text-ink-muted">No bookings recorded yet.</p>
                 ) : (
-                  <div className="divide-y divide-line">
-                    {data.recentActivity.map((item) => (
-                      <div
-                        key={item.id}
-                        className="py-3 flex items-center justify-between gap-3 text-sm"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-semibold text-ink truncate">
-                            {item.event.title}
-                          </p>
-                          <p className="text-xs text-ink-muted truncate">
-                            {item.bookingReference} ·{" "}
-                            {item.customerName || item.customerEmail || "Guest"}
-                          </p>
+                  <>
+                    <div className="divide-y divide-line">
+                      {visibleBookings.map((item) => (
+                        <div
+                          key={item.id}
+                          className="py-3 flex items-center justify-between gap-3 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-ink truncate">
+                              {item.event.title}
+                            </p>
+                            <p className="text-xs text-ink-muted truncate">
+                              {item.bookingReference} ·{" "}
+                              {item.customerName || item.customerEmail || "Guest"}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="font-bold text-ink">
+                              {formatNgn(item.totalAmount)}
+                            </p>
+                            <span className="text-[11px] font-semibold text-ink-muted uppercase">
+                              {item.status}
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-right shrink-0">
-                          <p className="font-bold text-ink">
-                            {formatNgn(item.totalAmount)}
-                          </p>
-                          <span className="text-[11px] font-semibold text-ink-muted uppercase">
-                            {item.status}
-                          </span>
-                        </div>
+                      ))}
+                    </div>
+
+                    {bookingsTotalPages > 1 && (
+                      <div className="pt-3 border-t border-line flex items-center justify-between text-xs">
+                        <button
+                          type="button"
+                          disabled={safeBookingsPage <= 1}
+                          onClick={() => setBookingsPage((p) => Math.max(1, p - 1))}
+                          className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
+                        >
+                          ← Previous
+                        </button>
+                        <span className="text-ink-muted font-medium">
+                          Page {safeBookingsPage} of {bookingsTotalPages}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={safeBookingsPage >= bookingsTotalPages}
+                          onClick={() =>
+                            setBookingsPage((p) => Math.min(bookingsTotalPages, p + 1))
+                          }
+                          className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
+                        >
+                          Next →
+                        </button>
                       </div>
-                    ))}
-                  </div>
+                    )}
+                  </>
                 )}
               </div>
 
               <div className="card-v2 p-5 bg-paper space-y-4">
-                <h2 className="font-display text-lg font-bold text-ink">
-                  Recent Audit Logs
-                </h2>
-                {data.recentAuditLogs.length === 0 ? (
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-lg font-bold text-ink">
+                    Recent Audit Logs
+                  </h2>
+                  {totalRecentAuditLogs > 0 && (
+                    <span className="text-xs text-ink-muted">
+                      {auditStartIdx + 1}–{Math.min(auditStartIdx + PAGE_SIZE, totalRecentAuditLogs)} of{" "}
+                      {totalRecentAuditLogs}
+                    </span>
+                  )}
+                </div>
+                {totalRecentAuditLogs === 0 ? (
                   <p className="text-sm text-ink-muted">No audit entries recorded yet.</p>
                 ) : (
-                  <div className="divide-y divide-line">
-                    {data.recentAuditLogs.map((log) => (
-                      <div key={log.id} className="py-3 space-y-1 text-sm">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="badge-v2 badge-v2--neutral text-[11px]">
-                            {log.action}
-                          </span>
-                          <span className="text-xs text-ink-muted">
-                            {new Date(log.createdAt).toLocaleString()}
-                          </span>
+                  <>
+                    <div className="divide-y divide-line">
+                      {visibleAuditLogs.map((log) => (
+                        <div key={log.id} className="py-3 space-y-1 text-sm">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="badge-v2 badge-v2--neutral text-[11px]">
+                              {log.action}
+                            </span>
+                            <span className="text-xs text-ink-muted">
+                              {new Date(log.createdAt).toLocaleString()}
+                            </span>
+                          </div>
+                          <p className="text-xs text-ink-muted">
+                            {log.entityType}
+                            {log.entityId ? ` (${log.entityId})` : ""}
+                            {log.actor ? ` · by ${log.actor.email}` : ""}
+                          </p>
                         </div>
-                        <p className="text-xs text-ink-muted">
-                          {log.entityType}
-                          {log.entityId ? ` (${log.entityId})` : ""}
-                          {log.actor ? ` · by ${log.actor.email}` : ""}
-                        </p>
+                      ))}
+                    </div>
+
+                    {auditTotalPages > 1 && (
+                      <div className="pt-3 border-t border-line flex items-center justify-between text-xs">
+                        <button
+                          type="button"
+                          disabled={safeAuditPage <= 1}
+                          onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                          className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
+                        >
+                          ← Previous
+                        </button>
+                        <span className="text-ink-muted font-medium">
+                          Page {safeAuditPage} of {auditTotalPages}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={safeAuditPage >= auditTotalPages}
+                          onClick={() =>
+                            setAuditPage((p) => Math.min(auditTotalPages, p + 1))
+                          }
+                          className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
+                        >
+                          Next →
+                        </button>
                       </div>
-                    ))}
-                  </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
