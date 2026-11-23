@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
 import { PurchaseSuccessAnimation } from "@/components/ui/purchase-success-animation";
+import { formatMoney } from "@/lib/format";
 
 interface GuestBookingTicket {
   id: string;
@@ -384,7 +385,7 @@ function GuestBookingContent() {
                 <span className="font-bold text-ink">
                   {Number(item.subtotal) === 0
                     ? "Free"
-                    : `${item.currency} ${Number(item.subtotal).toFixed(2)}`}
+                    : formatMoney(item.subtotal, item.currency)}
                 </span>
               </div>
             ))}
@@ -393,7 +394,7 @@ function GuestBookingContent() {
               <span>
                 {isFree
                   ? "Free"
-                  : `${booking.currency} ${Number(booking.totalAmount).toFixed(2)}`}
+                  : formatMoney(booking.totalAmount, booking.currency)}
               </span>
             </div>
           </div>

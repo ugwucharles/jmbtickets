@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
 import { PurchaseSuccessAnimation } from "@/components/ui/purchase-success-animation";
+import { formatAmount, formatCount, formatMoney } from "@/lib/format";
 
 interface BookingTicket {
   id: string;
@@ -457,7 +458,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
               <span className="font-display text-2xl font-extrabold text-ink">
                 {isFree
                   ? "Free"
-                  : `${booking.currency} ${parseFloat(booking.totalAmount).toFixed(2)}`}
+                  : formatMoney(booking.totalAmount, booking.currency)}
               </span>
             </div>
           </div>
@@ -465,7 +466,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
           {/* Itemized Breakdown */}
           <div className="space-y-2 text-xs">
             <h2 className="font-bold text-ink uppercase tracking-wider">
-              Order Summary ({booking.expectedTicketCount} Tickets)
+              Order Summary ({formatCount(booking.expectedTicketCount)} Tickets)
             </h2>
             <div className="divide-y divide-line border border-line rounded-sm bg-paper-alt">
               {booking.items.map((item) => (
@@ -478,13 +479,13 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
                       {item.quantity} × {item.ticketType.name}
                     </span>
                     <span className="text-ink-muted ml-2">
-                      ({item.currency} {parseFloat(item.unitPrice).toFixed(2)} each)
+                      ({formatMoney(item.unitPrice, item.currency)} each)
                     </span>
                   </div>
                   <span className="font-bold text-ink">
                     {parseFloat(item.subtotal) === 0
                       ? "Free"
-                      : `${item.currency} ${parseFloat(item.subtotal).toFixed(2)}`}
+                      : formatMoney(item.subtotal, item.currency)}
                   </span>
                 </div>
               ))}
@@ -495,7 +496,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
                     <span className="text-ink-muted">Platform Service Fee</span>
                     <span className="font-bold text-ink">
                       {booking.currency}{" "}
-                      {(Number(booking.platformFeeKobo) / 100).toFixed(2)}
+                      {formatAmount(Number(booking.platformFeeKobo) / 100)}
                     </span>
                   </div>
                 )}
@@ -565,7 +566,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
                     >
                       {actionLoading
                         ? "Connecting to Paystack..."
-                        : `Pay ${booking.currency} ${parseFloat(booking.totalAmount).toFixed(2)} with Paystack`}
+                        : `Pay ${formatMoney(booking.totalAmount, booking.currency)} with Paystack`}
                     </button>
 
                     {latestPendingPayment?.providerReference && (
@@ -801,7 +802,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
                         {p.provider}
                       </td>
                       <td className="py-2.5 font-bold text-ink">
-                        {p.currency} {parseFloat(p.amount).toFixed(2)}
+                        {formatMoney(p.amount, p.currency)}
                       </td>
                       <td className="py-2.5">
                         <span

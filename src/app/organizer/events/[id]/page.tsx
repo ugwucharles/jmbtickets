@@ -3,6 +3,7 @@
 import { useEffect, useState, use, useCallback } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
+import { formatCount, formatMoney } from "@/lib/format";
 
 interface TicketType {
   id: string;
@@ -480,13 +481,13 @@ export default function OrganizerEventDetailPage({
               <div>
                 <span className="text-ink-muted block">Total Capacity</span>
                 <span className="font-bold text-ink mt-0.5 block">
-                  {totalCap} tickets
+                  {formatCount(totalCap)} tickets
                 </span>
               </div>
               <div>
                 <span className="text-ink-muted block">Available Inventory</span>
                 <span className="font-bold text-positive mt-0.5 block">
-                  {availCap} tickets ({totalCap - availCap} allocated)
+                  {formatCount(availCap)} tickets ({formatCount(totalCap - availCap)} allocated)
                 </span>
               </div>
             </div>
@@ -547,13 +548,13 @@ export default function OrganizerEventDetailPage({
                       <td className="py-4 font-bold text-ink">
                         {parseFloat(tier.price) === 0
                           ? "Free"
-                          : `${tier.currency} ${parseFloat(tier.price).toFixed(2)}`}
+                          : formatMoney(tier.price, tier.currency)}
                       </td>
                       <td className="py-4 text-ink font-semibold">
-                        {tier.totalCapacity}
+                        {formatCount(tier.totalCapacity)}
                       </td>
                       <td className="py-4 font-bold text-positive">
-                        {tier.availableCapacity}
+                        {formatCount(tier.availableCapacity)}
                       </td>
                       <td className="py-4 text-ink-muted">
                         {tier.minPerBooking}–{tier.maxPerBooking} / order

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
+import { formatCount } from "@/lib/format";
 import {
   canUserManageEvents,
   useAuthSession,
@@ -242,7 +243,7 @@ export default function OrganizerDashboardPage() {
                           </span>
                         )}
                         <span>
-                          🎟️ {availCap} / {totalCap} tickets available
+                          🎟️ {formatCount(availCap)} / {formatCount(totalCap)} tickets available
                         </span>
                       </div>
                     </div>

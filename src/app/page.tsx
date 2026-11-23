@@ -415,7 +415,7 @@ export default async function HomePage() {
                           {lowestPrice !== null
                             ? lowestPrice === 0
                               ? "Free Admission"
-                              : `₦${lowestPrice.toLocaleString()}`
+                              : `₦${lowestPrice.toLocaleString("en-US")}`
                             : "TBA"}
                         </strong>
                       </div>

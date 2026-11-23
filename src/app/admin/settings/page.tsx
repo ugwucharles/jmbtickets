@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { formatAmount } from "@/lib/format";
 
 interface SettingsData {
   settings: {
@@ -273,12 +274,12 @@ export default function AdminCommissionSettingsPage() {
                         </td>
                         <td className="py-2.5 pr-4 text-ink-muted">
                           {row.metadata?.before
-                            ? `${((row.metadata.before.rateBps ?? 0) / 100).toFixed(2)}% + ₦${(Number(row.metadata.before.flatFeeKobo ?? 0) / 100).toFixed(2)} (min ₦${(Number(row.metadata.before.minPaidTicketPriceKobo ?? 0) / 100).toFixed(2)})`
+                            ? `${((row.metadata.before.rateBps ?? 0) / 100).toFixed(2)}% + ₦${formatAmount(Number(row.metadata.before.flatFeeKobo ?? 0) / 100)} (min ₦${formatAmount(Number(row.metadata.before.minPaidTicketPriceKobo ?? 0) / 100)})`
                             : "—"}
                         </td>
                         <td className="py-2.5 text-ink font-medium">
                           {row.metadata?.after
-                            ? `${((row.metadata.after.rateBps ?? 0) / 100).toFixed(2)}% + ₦${(Number(row.metadata.after.flatFeeKobo ?? 0) / 100).toFixed(2)} (min ₦${(Number(row.metadata.after.minPaidTicketPriceKobo ?? 0) / 100).toFixed(2)})`
+                            ? `${((row.metadata.after.rateBps ?? 0) / 100).toFixed(2)}% + ₦${formatAmount(Number(row.metadata.after.flatFeeKobo ?? 0) / 100)} (min ₦${formatAmount(Number(row.metadata.after.minPaidTicketPriceKobo ?? 0) / 100)})`
                             : "—"}
                         </td>
                       </tr>

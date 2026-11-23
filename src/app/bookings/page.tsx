@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
+import { formatCount, formatMoney } from "@/lib/format";
 
 interface BookingSummary {
   id: string;
@@ -145,7 +146,7 @@ export default function CustomerBookingsPage() {
                             .join(", ") || "Venue TBA"}
                     </span>
                     <span>
-                      🎟️ {b.expectedTicketCount} ticket(s)
+                      🎟️ {formatCount(b.expectedTicketCount)} ticket(s)
                     </span>
                   </div>
                 </div>
@@ -154,7 +155,7 @@ export default function CustomerBookingsPage() {
                   <span className="font-extrabold text-ink text-base">
                     {parseFloat(b.totalAmount) === 0
                       ? "Free"
-                      : `${b.currency} ${parseFloat(b.totalAmount).toFixed(2)}`}
+                      : formatMoney(b.totalAmount, b.currency)}
                   </span>
                   <span className="btn-v2 btn-v2--outline btn-v2--sm">
                     {b.status === "PENDING" ? "Complete Payment →" : "View Tickets →"}

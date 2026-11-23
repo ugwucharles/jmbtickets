@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { SafeHtmlDescription } from "@/components/events/safe-html-description";
+import { formatCount, formatMoney } from "@/lib/format";
 
 interface PublicTicketType {
   id: string;
@@ -137,7 +138,7 @@ export default function PublicEventDetailPage({
     if (tier.salesEndAt && new Date(tier.salesEndAt) < now) {
       return { available: false, label: "Sales Closed" };
     }
-    return { available: true, label: `${tier.availableCapacity} remaining` };
+    return { available: true, label: `${formatCount(tier.availableCapacity)} remaining` };
   };
 
   const selectedItems = (event?.ticketTypes || [])
@@ -530,7 +531,7 @@ export default function PublicEventDetailPage({
                                 <span className="text-sm font-extrabold text-ink">
                                   {priceNum === 0
                                     ? "Free"
-                                    : `${tier.currency} ${priceNum.toFixed(2)}`}
+                                    : formatMoney(priceNum, tier.currency)}
                                 </span>
                               </div>
                             </div>
@@ -622,7 +623,7 @@ export default function PublicEventDetailPage({
                       <span>
                         {totalAmountMinor === 0 && totalSelectedTickets > 0
                           ? "Free"
-                          : `${displayCurrency} ${(totalAmountMinor / 100).toFixed(2)}`}
+                          : formatMoney(totalAmountMinor / 100, displayCurrency)}
                       </span>
                     </div>
                     {event.feePayer === "CUSTOMER_PAYS" && totalAmountMinor > 0 && (
@@ -666,7 +667,7 @@ export default function PublicEventDetailPage({
                         <span className="font-bold text-ink">
                           {item.lineTotal === 0
                             ? "Free"
-                            : `${item.tier.currency} ${(item.lineTotal / 100).toFixed(2)}`}
+                            : formatMoney(item.lineTotal / 100, item.tier.currency)}
                         </span>
                       </div>
                     ))}
@@ -675,7 +676,7 @@ export default function PublicEventDetailPage({
                       <span>
                         {totalAmountMinor === 0
                           ? "Free"
-                          : `${displayCurrency} ${(totalAmountMinor / 100).toFixed(2)}`}
+                          : formatMoney(totalAmountMinor / 100, displayCurrency)}
                       </span>
                     </div>
                   </div>

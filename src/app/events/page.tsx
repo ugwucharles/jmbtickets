@@ -274,7 +274,7 @@ function PublicEventsContent() {
                           {lowestPrice !== null
                             ? lowestPrice === 0
                               ? "Free Admission"
-                              : `${event.currency} ${lowestPrice.toLocaleString()}`
+                              : `${event.currency} ${lowestPrice.toLocaleString("en-US")}`
                             : "Tickets TBA"}
                         </strong>
                       </div>

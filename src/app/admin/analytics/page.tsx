@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import { formatCount } from "@/lib/format";
 
 interface AnalyticsResponse {
   filter: {
@@ -254,8 +255,8 @@ export default function AdminAnalyticsPage() {
                           {day.date}
                         </span>
                         <span className="text-ink-muted">
-                          {day.confirmedBookings}/{day.totalBookings} bookings ·{" "}
-                          {day.ticketsSold} tickets ·{" "}
+                          {formatCount(day.confirmedBookings)}/{formatCount(day.totalBookings)} bookings ·{" "}
+                          {formatCount(day.ticketsSold)} tickets ·{" "}
                           <strong className="text-ink">
                             {formatNgn(day.grossVolume)}
                           </strong>
@@ -286,7 +287,7 @@ export default function AdminAnalyticsPage() {
                     <div>
                       <span className="font-semibold text-ink">{status}</span>
                       <span className="text-xs text-ink-muted ml-2">
-                        ({row.count} payments)
+                        ({formatCount(row.count)} payments)
                       </span>
                     </div>
                     <span className="font-bold text-ink">
@@ -305,7 +306,7 @@ export default function AdminAnalyticsPage() {
                 {Object.entries(data.bookingStatusBreakdown).map(([status, count]) => (
                   <div key={status} className="py-2.5 flex justify-between items-center">
                     <span className="font-semibold text-ink">{status}</span>
-                    <span className="font-bold text-ink">{count}</span>
+                    <span className="font-bold text-ink">{formatCount(count)}</span>
                   </div>
                 ))}
               </div>
@@ -334,9 +335,9 @@ export default function AdminAnalyticsPage() {
                         <p className="font-semibold text-ink">{ev.title}</p>
                         <p className="text-ink-muted">{ev.organizerName}</p>
                       </td>
-                      <td className="py-2.5 pr-3">{ev.ticketsSold}</td>
+                      <td className="py-2.5 pr-3">{formatCount(ev.ticketsSold)}</td>
                       <td className="py-2.5 pr-3">
-                        {ev.ticketsCheckedIn} ({ev.attendanceRatePercent}%)
+                        {formatCount(ev.ticketsCheckedIn)} ({ev.attendanceRatePercent}%)
                       </td>
                       <td className="py-2.5 text-right font-bold text-ink">
                         {formatNgn(ev.grossVolume)}
@@ -375,8 +376,8 @@ export default function AdminAnalyticsPage() {
                             : "Unverified"}
                         </p>
                       </td>
-                      <td className="py-2.5 pr-3">{org.eventCount}</td>
-                      <td className="py-2.5 pr-3">{org.ticketsSold}</td>
+                      <td className="py-2.5 pr-3">{formatCount(org.eventCount)}</td>
+                      <td className="py-2.5 pr-3">{formatCount(org.ticketsSold)}</td>
                       <td className="py-2.5 text-right font-bold text-ink">
                         {formatNgn(org.grossVolume)}
                       </td>

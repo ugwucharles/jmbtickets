@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
+import { formatCount } from "@/lib/format";
 
 function formatKobo(koboStr: string | undefined): string {
   const kobo = BigInt(koboStr || "0");
@@ -147,11 +148,11 @@ export default function OrganizerFinancialsPage() {
               <div className="card-v2 p-4 bg-paper">
                 <div className="text-xs text-ink-muted">Total Tickets Sold</div>
                 <div className="font-display text-2xl font-bold text-ink mt-1">
-                  {data.summary.totalTicketsSold}
+                  {formatCount(data.summary.totalTicketsSold)}
                 </div>
                 <div className="text-[11px] text-ink-muted mt-1">
-                  {data.summary.completedPaymentCount} completed /{" "}
-                  {data.summary.failedPaymentCount} failed
+                  {formatCount(data.summary.completedPaymentCount)} completed /{" "}
+                  {formatCount(data.summary.failedPaymentCount)} failed
                 </div>
               </div>
 

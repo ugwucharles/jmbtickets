@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
+import { formatCount } from "@/lib/format";
 
 interface OrganizerEvent {
   id: string;
@@ -262,7 +263,7 @@ export default function OrganizerEventsListPage() {
                             : `📍 ${[event.venue, event.city].filter(Boolean).join(", ") || "Venue TBA"}`}
                         </span>
                         <span>
-                          🎟️ {availCap} / {totalCap} tickets available
+                          🎟️ {formatCount(availCap)} / {formatCount(totalCap)} tickets available
                         </span>
                       </div>
 

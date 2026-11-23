@@ -4,6 +4,7 @@ import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
 import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
+import { formatMoney } from "@/lib/format";
 
 interface TicketPass {
   id: string;
@@ -220,7 +221,7 @@ export default function IndividualTicketPassPage({
                 <span className="font-bold text-ink">
                   {parseFloat(ticket.pricePaid) === 0
                     ? "Free"
-                    : `${ticket.booking.currency} ${parseFloat(ticket.pricePaid).toFixed(2)}`}
+                    : formatMoney(ticket.pricePaid, ticket.booking.currency)}
                 </span>
               </div>
               <div className="flex justify-between">
