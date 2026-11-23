@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { SafeHtmlDescription } from "@/components/events/safe-html-description";
-import { formatCount, formatEventDate, formatEventTime, formatMoney } from "@/lib/format";
+import { formatEventDate, formatEventTime, formatMoney } from "@/lib/format";
 
 interface PublicTicketType {
   id: string;
@@ -137,7 +137,7 @@ export default function PublicEventDetailPage({
     if (tier.salesEndAt && new Date(tier.salesEndAt) < now) {
       return { available: false, label: "Sales Closed" };
     }
-    return { available: true, label: `${formatCount(tier.availableCapacity)} remaining` };
+    return { available: true, label: "Available" };
   };
 
   const selectedItems = (event?.ticketTypes || [])
@@ -352,17 +352,6 @@ export default function PublicEventDetailPage({
                   <span>
                     {formatEventTime(event.startsAt)}
                     {event.endsAt ? ` – ${formatEventTime(event.endsAt)}` : ""}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span>📍</span>
-                  <span>
-                    {event.isOnline
-                      ? "Virtual Online Stream"
-                      : [event.venue, event.city, event.country]
-                          .filter(Boolean)
-                          .join(", ") || "Venue Address TBA"}
                   </span>
                 </div>
               </div>
@@ -635,7 +624,7 @@ export default function PublicEventDetailPage({
                       onClick={handleProceedToReview}
                       className="btn-v2 btn-v2--primary w-full"
                     >
-                      Review & Checkout →
+                      Buy Ticket
                     </button>
                   )}
                 </>
@@ -739,7 +728,7 @@ export default function PublicEventDetailPage({
                         : "Reserving Tickets..."
                       : totalAmountMinor === 0
                       ? "Claim Free Tickets →"
-                      : "Reserve Tickets & Proceed to Payment"}
+                      : "Pay now"}
                   </button>
                 </form>
               )}

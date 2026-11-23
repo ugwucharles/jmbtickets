@@ -10,6 +10,15 @@ export const dynamic = "force-dynamic";
 
 const VALID_EVENT_STATUSES = new Set<string>(Object.values(EventStatus));
 
+const STATUS_SORT_PRIORITY: Record<EventStatus, number> = {
+  PUBLISHED: 0,
+  DRAFT: 1,
+  SUSPENDED: 2,
+  COMPLETED: 3,
+  CANCELLED: 4,
+  ARCHIVED: 5,
+};
+
 /**
  * GET /api/admin/events
  * Platform-wide event listing for SUPER_ADMIN event & ticket management.
@@ -41,7 +50,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
   const where: Prisma.EventWhereInput = {
     ...(statusParam && statusParam !== "ALL"
       ? { status: statusParam as EventStatus }
-      : {}),
+      : { status: { not: EventStatus.ARCHIVED } }),
     ...(organizerId ? { organizerId } : {}),
     ...(search
       ? {
@@ -60,12 +69,10 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
       : {}),
   };
 
-  const [events, total] = await Promise.all([
+  const [rawEvents, total] = await Promise.all([
     prisma.event.findMany({
       where,
-      skip,
-      take: pageSize,
-      orderBy: [{ status: "asc" }, { startsAt: "desc" }],
+      orderBy: [{ startsAt: "asc" }],
       select: {
         id: true,
         title: true,
@@ -110,6 +117,17 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     }),
     prisma.event.count({ where }),
   ]);
+
+  // Sort PUBLISHED events first (soonest upcoming first), then DRAFT/SUSPENDED, then COMPLETED/CANCELLED/ARCHIVED (most recent first)
+  const events = rawEvents
+    .sort((a, b) => {
+      const rankDiff = STATUS_SORT_PRIORITY[a.status] - STATUS_SORT_PRIORITY[b.status];
+      if (rankDiff !== 0) return rankDiff;
+      const aTime = new Date(a.startsAt).getTime();
+      const bTime = new Date(b.startsAt).getTime();
+      return a.status === EventStatus.PUBLISHED ? aTime - bTime : bTime - aTime;
+    })
+    .slice(skip, skip + pageSize);
 
   const res = apiSuccess(events, {
     page,
