@@ -20,7 +20,7 @@ export function Footer() {
   const isStaffScanner = user?.role === "STAFF_SCANNER";
 
   return (
-    <footer className="plate mt-auto border-t border-white/10">
+    <footer id="contact" className="plate mt-auto border-t border-white/10">
       <div className="v2-container py-12 lg:py-16">
         <div className="grid gap-10 md:grid-cols-12">
           {/* Brand Column */}

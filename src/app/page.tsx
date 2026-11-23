@@ -678,6 +678,63 @@ export default async function HomePage() {
             </div>
           </div>
         </section>
+
+        {/* Tags & Wristbands Section */}
+        <section id="tags" className="py-16 sm:py-24 bg-paper border-b border-line scroll-mt-20">
+          <div className="v2-container space-y-10">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+              <div className="max-w-2xl space-y-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-accent">
+                  Event Wristbands &amp; Tags
+                </span>
+                <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
+                  Buy Custom Wristbands &amp; Access Tags
+                </h2>
+                <p className="text-sm sm:text-base text-ink-muted">
+                  Need physical wristbands for VIP tiers, backstage passes, or rapid gate control? Order custom-branded event tags tailored to your crowd size.
+                </p>
+              </div>
+              <a
+                href="mailto:support@jmbtickets.com?subject=Event%20Wristband%20%26%20Tag%20Order"
+                className="btn-v2 btn-v2--primary rounded-full shrink-0"
+              >
+                Order Wristbands →
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="card-v2 p-6 bg-paper-alt space-y-2.5">
+                <span className="badge-v2 badge-v2--amber">Single-Day Events</span>
+                <h3 className="font-display text-lg font-bold text-ink">
+                  Tyvek &amp; Paper Wristbands
+                </h3>
+                <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
+                  Waterproof, tear-resistant, tamper-evident bands with custom event printing and sequential numbering for concerts and nightlife.
+                </p>
+              </div>
+
+              <div className="card-v2 p-6 bg-paper-alt space-y-2.5">
+                <span className="badge-v2 badge-v2--neutral">VIP &amp; Festivals</span>
+                <h3 className="font-display text-lg font-bold text-ink">
+                  Woven Fabric &amp; Silicone
+                </h3>
+                <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
+                  Premium full-color woven or debossed silicone bands with one-way locking clasps for multi-day festivals and VIP table guests.
+                </p>
+              </div>
+
+              <div className="card-v2 p-6 bg-paper-alt space-y-2.5">
+                <span className="badge-v2 badge-v2--positive">Smart Access</span>
+                <h3 className="font-display text-lg font-bold text-ink">
+                  QR &amp; RFID Access Tags
+                </h3>
+                <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
+                  Scannable wristbands and credential tags that pair seamlessly with JMBTicket gate check-in for instant verification.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   );

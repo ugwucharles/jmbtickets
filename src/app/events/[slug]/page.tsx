@@ -377,8 +377,8 @@ export default function PublicEventDetailPage({
         </div>
 
         {/* Content Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Left: Description & Logistics */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
+          {/* Left: Event Description */}
           <div className="lg:col-span-2 space-y-6">
             <div className="card-v2 p-6 sm:p-8 space-y-4">
               <h2 className="font-display text-xl font-bold text-ink">
@@ -395,85 +395,11 @@ export default function PublicEventDetailPage({
                 </p>
               )}
             </div>
-
-            <div className="card-v2 p-6 sm:p-8 space-y-4">
-              <h2 className="font-display text-xl font-bold text-ink">
-                Venue & Logistics
-              </h2>
-              <div className="space-y-3 text-sm text-ink-soft">
-                {event.isOnline ? (
-                  <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
-                    <p className="font-bold text-ink">Online Broadcast</p>
-                    <p className="text-xs text-ink-muted">
-                      Streaming access details are delivered to verified ticket holders prior to event commencement.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
-                      <p className="font-bold text-ink">
-                        {event.venue || "Venue"}
-                      </p>
-                      {event.address && (
-                        <p className="text-xs text-ink-muted">{event.address}</p>
-                      )}
-                      <p className="text-xs text-ink-muted">
-                        {[event.city, event.country].filter(Boolean).join(", ")}
-                      </p>
-                    </div>
-
-                    {(() => {
-                      const mapQuery = [
-                        event.venue,
-                        event.address,
-                        event.city,
-                        event.country,
-                      ]
-                        .filter(Boolean)
-                        .join(", ")
-                        .trim();
-
-                      if (!mapQuery) return null;
-
-                      const encodedQuery = encodeURIComponent(mapQuery);
-                      const embedUrl = `https://maps.google.com/maps?q=${encodedQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
-                      const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodedQuery}`;
-
-                      return (
-                        <div className="space-y-2.5">
-                          <div className="w-full h-56 sm:h-64 rounded-sm overflow-hidden border border-line bg-paper-deep">
-                            <iframe
-                              title={`Map of ${event.venue || event.title}`}
-                              src={embedUrl}
-                              className="w-full h-full border-0"
-                              loading="lazy"
-                              referrerPolicy="no-referrer-when-downgrade"
-                              allowFullScreen
-                            />
-                          </div>
-                          <div>
-                            <a
-                              href={directionsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn-v2 btn-v2--outline btn-v2--sm text-xs inline-flex items-center gap-1.5"
-                            >
-                              <span>📍</span>
-                              <span>Get Directions</span>
-                            </a>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
-            </div>
           </div>
 
-          {/* Right: Ticket Selection & Booking Checkout Panel */}
-          <div className="lg:col-span-1 space-y-4">
-            <div className="sticky top-24 card-v2 bg-paper-alt p-6 space-y-5">
+          {/* Right: Ticket Selection & Venue Logistics */}
+          <div className="lg:col-span-1 space-y-6">
+            <div className="card-v2 bg-paper-alt p-6 space-y-5">
               <div className="pb-3 border-b border-line flex items-center justify-between">
                 <div>
                   <h3 className="font-display text-lg font-bold text-ink">
@@ -766,6 +692,80 @@ export default function PublicEventDetailPage({
                   </button>
                 </form>
               )}
+            </div>
+
+            <div className="card-v2 p-6 space-y-4">
+              <h2 className="font-display text-xl font-bold text-ink">
+                Venue & Logistics
+              </h2>
+              <div className="space-y-3 text-sm text-ink-soft">
+                {event.isOnline ? (
+                  <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
+                    <p className="font-bold text-ink">Online Broadcast</p>
+                    <p className="text-xs text-ink-muted">
+                      Streaming access details are delivered to verified ticket holders prior to event commencement.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
+                      <p className="font-bold text-ink">
+                        {event.venue || "Venue"}
+                      </p>
+                      {event.address && (
+                        <p className="text-xs text-ink-muted">{event.address}</p>
+                      )}
+                      <p className="text-xs text-ink-muted">
+                        {[event.city, event.country].filter(Boolean).join(", ")}
+                      </p>
+                    </div>
+
+                    {(() => {
+                      const mapQuery = [
+                        event.venue,
+                        event.address,
+                        event.city,
+                        event.country,
+                      ]
+                        .filter(Boolean)
+                        .join(", ")
+                        .trim();
+
+                      if (!mapQuery) return null;
+
+                      const encodedQuery = encodeURIComponent(mapQuery);
+                      const embedUrl = `https://maps.google.com/maps?q=${encodedQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+                      const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodedQuery}`;
+
+                      return (
+                        <div className="space-y-2.5">
+                          <div className="w-full h-56 sm:h-64 rounded-sm overflow-hidden border border-line bg-paper-deep">
+                            <iframe
+                              title={`Map of ${event.venue || event.title}`}
+                              src={embedUrl}
+                              className="w-full h-full border-0"
+                              loading="lazy"
+                              referrerPolicy="no-referrer-when-downgrade"
+                              allowFullScreen
+                            />
+                          </div>
+                          <div>
+                            <a
+                              href={directionsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn-v2 btn-v2--outline btn-v2--sm text-xs inline-flex items-center gap-1.5"
+                            >
+                              <span>📍</span>
+                              <span>Get Directions</span>
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
