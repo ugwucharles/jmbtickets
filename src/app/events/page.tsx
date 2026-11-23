@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
+import { formatEventDate, formatEventTime } from "@/lib/format";
 
 interface PublicEvent {
   id: string;
@@ -215,7 +216,7 @@ function PublicEventsContent() {
                         />
                       </svg>
                       <span>
-                        {new Date(event.startsAt).toLocaleDateString("en-US", {
+                        {formatEventDate(event.startsAt, {
                           weekday: "short",
                           month: "short",
                           day: "numeric",
@@ -223,10 +224,7 @@ function PublicEventsContent() {
                       </span>
                       <span>•</span>
                       <span>
-                        {new Date(event.startsAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {formatEventTime(event.startsAt)}
                       </span>
                     </div>
 

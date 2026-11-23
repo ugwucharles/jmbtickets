@@ -710,6 +710,14 @@ export class AdminService {
           status: true,
           provider: true,
           amount: true,
+          platformCommissionKobo: true,
+          paystackFeeKobo: true,
+          organizerProceedsKobo: true,
+          booking: {
+            select: {
+              platformFeeKobo: true,
+            },
+          },
           createdAt: true,
         },
       }),
@@ -888,6 +896,8 @@ export class AdminService {
 
     let grossTransactionVolume = 0;
     let refundedVolume = 0;
+    let platformCommissionKoboTotal = 0n;
+    let paystackFeeKoboTotal = 0n;
 
     for (const p of payments) {
       const amt = Number(p.amount);
@@ -898,10 +908,25 @@ export class AdminService {
       if (p.status === PaymentStatus.COMPLETED || p.status === PaymentStatus.REFUNDED) {
         grossTransactionVolume += amt;
       }
+      if (p.status === PaymentStatus.COMPLETED) {
+        platformCommissionKoboTotal +=
+          p.platformCommissionKobo ?? p.booking?.platformFeeKobo ?? 0n;
+        paystackFeeKoboTotal += p.paystackFeeKobo ?? 0n;
+      }
       if (p.status === PaymentStatus.REFUNDED) {
         refundedVolume += amt;
       }
     }
+
+    const platformCommissionRevenue = Number(
+      (Number(platformCommissionKoboTotal) / 100).toFixed(2)
+    );
+    const paystackFeeTotal = Number(
+      (Number(paystackFeeKoboTotal) / 100).toFixed(2)
+    );
+    const platformNetFeeRevenue = Number(
+      (Number(platformCommissionKoboTotal - paystackFeeKoboTotal) / 100).toFixed(2)
+    );
 
     const dailySeries = Array.from(dailyMap.values())
       .sort((a, b) => a.date.localeCompare(b.date))
@@ -944,9 +969,12 @@ export class AdminService {
           Math.max(0, grossTransactionVolume - refundedVolume).toFixed(2)
         ),
         currency: DEFAULT_CURRENCY,
-        platformRevenueSupported: false,
+        platformRevenueSupported: true,
+        platformCommissionRevenue,
+        paystackFeeTotal,
+        platformNetFeeRevenue,
         platformRevenueNote:
-          "No platform fee rate is configured in the database schema; all monetary figures represent gross transaction volume.",
+          "Calculated from settled payment commission records (commission minus Paystack fees). Historical legacy orders without split records contribute ₦0.",
         totalBookings: bookings.length,
         confirmedBookings: bookingStatusBreakdown.CONFIRMED,
         issuedTickets: issuedTicketsCount,

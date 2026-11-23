@@ -4,7 +4,7 @@ import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
 import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
-import { formatMoney } from "@/lib/format";
+import { formatEventDateTime, formatMoney } from "@/lib/format";
 
 interface TicketPass {
   id: string;
@@ -167,7 +167,7 @@ export default function IndividualTicketPassPage({
               </div>
             )}
             <p className="text-xs text-plate-soft">
-              📅 {new Date(ticket.event.startsAt).toLocaleString()}
+              📅 {formatEventDateTime(ticket.event.startsAt)}
             </p>
             <p className="text-xs text-plate-soft">
               📍{" "}

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { SafeHtmlDescription } from "@/components/events/safe-html-description";
-import { formatCount, formatMoney } from "@/lib/format";
+import { formatCount, formatEventDate, formatEventTime, formatMoney } from "@/lib/format";
 
 interface PublicTicketType {
   id: string;
@@ -341,7 +341,7 @@ export default function PublicEventDetailPage({
                 <div className="flex items-center gap-2">
                   <span>📅</span>
                   <span className="font-bold text-ink">
-                    {new Date(event.startsAt).toLocaleDateString("en-US", {
+                    {formatEventDate(event.startsAt, {
                       weekday: "long",
                       month: "long",
                       day: "numeric",
@@ -350,10 +350,8 @@ export default function PublicEventDetailPage({
                   </span>
                   <span>•</span>
                   <span>
-                    {new Date(event.startsAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {formatEventTime(event.startsAt)}
+                    {event.endsAt ? ` – ${formatEventTime(event.endsAt)}` : ""}
                   </span>
                 </div>
 

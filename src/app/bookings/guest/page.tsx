@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
 import { PurchaseSuccessAnimation } from "@/components/ui/purchase-success-animation";
-import { formatMoney } from "@/lib/format";
+import { formatEventDateTime, formatMoney } from "@/lib/format";
 
 interface GuestBookingTicket {
   id: string;
@@ -364,7 +364,7 @@ function GuestBookingContent() {
             <div>
               <p className="text-ink-muted">Event Date & Venue</p>
               <p className="font-bold text-ink text-sm">
-                {new Date(booking.event.startsAt).toLocaleString()}
+                {formatEventDateTime(booking.event.startsAt)}
               </p>
               <p className="text-ink-soft">
                 {booking.event.isOnline

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
-import { formatCount, formatMoney } from "@/lib/format";
+import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 
 interface BookingSummary {
   id: string;
@@ -135,7 +135,7 @@ export default function CustomerBookingsPage() {
                   </h2>
                   <div className="text-xs text-ink-muted flex flex-wrap gap-x-4 gap-y-1">
                     <span>
-                      📅 {new Date(b.event.startsAt).toLocaleDateString()}
+                      📅 {formatEventDateTime(b.event.startsAt)}
                     </span>
                     <span>
                       📍{" "}

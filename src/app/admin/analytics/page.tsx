@@ -17,6 +17,9 @@ interface AnalyticsResponse {
     netSettledGrossVolume: number;
     currency: string;
     platformRevenueSupported: boolean;
+    platformCommissionRevenue?: number;
+    paystackFeeTotal?: number;
+    platformNetFeeRevenue?: number;
     platformRevenueNote: string;
     totalBookings: number;
     confirmedBookings: number;
@@ -223,11 +226,12 @@ export default function AdminAnalyticsPage() {
               <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
                 Platform Net Fee Revenue
               </span>
-              <p className="font-display text-xl font-bold text-ink mt-2">
-                Not Calculated
+              <p className="font-display text-2xl font-extrabold text-ink mt-2">
+                {formatNgn(data.summary.platformNetFeeRevenue ?? 0)}
               </p>
               <span className="text-xs text-ink-muted mt-1 block">
-                No platform fee model is configured yet
+                Commission: {formatNgn(data.summary.platformCommissionRevenue ?? 0)} · Paystack:{" "}
+                {formatNgn(data.summary.paystackFeeTotal ?? 0)}
               </span>
             </div>
           </div>

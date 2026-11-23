@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Navbar } from "@/components/navigation/navbar";
 import { EventService } from "@/lib/events/event-service";
+import { formatEventDate, formatEventTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -130,7 +131,7 @@ export default async function HomePage() {
         id: ev.id,
         title: ev.title,
         category: ev.category,
-        date: new Date(ev.startsAt).toLocaleDateString("en-US", {
+        date: formatEventDate(ev.startsAt, {
           month: "short",
           day: "2-digit",
           year: "numeric",
@@ -359,7 +360,7 @@ export default async function HomePage() {
                           />
                         </svg>
                         <span>
-                          {new Date(event.startsAt).toLocaleDateString("en-US", {
+                          {formatEventDate(event.startsAt, {
                             weekday: "short",
                             month: "short",
                             day: "numeric",
@@ -367,10 +368,7 @@ export default async function HomePage() {
                         </span>
                         <span>•</span>
                         <span>
-                          {new Date(event.startsAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          {formatEventTime(event.startsAt)}
                         </span>
                       </div>
 

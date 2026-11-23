@@ -166,12 +166,20 @@ export default function SuperAdminOverviewPage() {
                 <h2 className="font-display text-lg font-bold text-ink">
                   Event Catalog ({m.totalEvents.toLocaleString()} total)
                 </h2>
-                <Link
-                  href="/admin/staff"
-                  className="text-xs font-bold uppercase tracking-wider text-accent hover:underline"
-                >
-                  Assign Scanner Staff →
-                </Link>
+                <div className="flex items-center gap-4">
+                  <Link
+                    href="/admin/events"
+                    className="text-xs font-bold uppercase tracking-wider text-ink hover:text-accent hover:underline"
+                  >
+                    Manage All Events →
+                  </Link>
+                  <Link
+                    href="/admin/staff"
+                    className="text-xs font-bold uppercase tracking-wider text-accent hover:underline"
+                  >
+                    Assign Scanner Staff →
+                  </Link>
+                </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="p-3 rounded-sm bg-paper-alt border border-line">

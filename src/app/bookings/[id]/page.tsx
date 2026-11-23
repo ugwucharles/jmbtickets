@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
 import { PurchaseSuccessAnimation } from "@/components/ui/purchase-success-animation";
-import { formatAmount, formatCount, formatMoney } from "@/lib/format";
+import { formatAmount, formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 
 interface BookingTicket {
   id: string;
@@ -444,7 +444,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
                 {booking.event.title}
               </h1>
               <p className="text-xs text-ink-muted">
-                📅 {new Date(booking.event.startsAt).toLocaleString()} •{" "}
+                📅 {formatEventDateTime(booking.event.startsAt)} •{" "}
                 {booking.event.isOnline
                   ? "Virtual Broadcast"
                   : [booking.event.venue, booking.event.city]

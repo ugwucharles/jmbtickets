@@ -739,12 +739,11 @@ export class EventService {
       throw new BadRequestError("Event end date and time must be after the start date and time.");
     }
 
-    // Validate existing ticket sales windows and pricing against the effective feePayer
+    // Validate active ticket sales windows and pricing against the effective feePayer
     for (const tt of existing.ticketTypes) {
+      if (!tt.isActive) continue;
       this.validateTicketConfiguration(tt, effectiveEndsAt);
-      if (tt.isActive) {
-        await this.assertPaidTicketPricingValid(tt.price, effectiveFeePayer);
-      }
+      await this.assertPaidTicketPricingValid(tt.price, effectiveFeePayer);
     }
 
     const effectiveStatus = input.status ?? existing.status;
@@ -761,10 +760,12 @@ export class EventService {
       ) {
         throw new BadRequestError("Cannot publish an event whose end date has already passed.");
       }
-      await this.assertVerifiedPaystackSubaccountForPaidEvent(
-        existing.organizerId,
-        activeTickets
-      );
+      if (!isSuperAdmin && existing.status !== EventStatus.PUBLISHED) {
+        await this.assertVerifiedPaystackSubaccountForPaidEvent(
+          existing.organizerId,
+          activeTickets
+        );
+      }
     }
 
     // If slug is changing, verify uniqueness
@@ -891,10 +892,12 @@ export class EventService {
         );
         await this.assertPaidTicketPricingValid(tt.price ?? 0, event.feePayer);
       }
-      await this.assertVerifiedPaystackSubaccountForPaidEvent(
-        event.organizerId,
-        activeTickets
-      );
+      if (!isSuperAdmin) {
+        await this.assertVerifiedPaystackSubaccountForPaidEvent(
+          event.organizerId,
+          activeTickets
+        );
+      }
     }
 
     const updated = await prisma.event.update({

@@ -3,7 +3,7 @@
 import { useEffect, useState, use, useCallback } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
-import { formatCount, formatMoney } from "@/lib/format";
+import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 
 interface TicketType {
   id: string;
@@ -467,7 +467,7 @@ export default function OrganizerEventDetailPage({
               <div>
                 <span className="text-ink-muted block">Scheduled Date</span>
                 <span className="font-bold text-ink mt-0.5 block">
-                  {new Date(event.startsAt).toLocaleDateString()}
+                  {formatEventDateTime(event.startsAt)}
                 </span>
               </div>
               <div>

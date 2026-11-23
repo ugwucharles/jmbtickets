@@ -372,17 +372,30 @@ export default function AdminOrganizerDetailPage() {
               ) : (
                 <div className="divide-y divide-line text-sm">
                   {org.events.map((ev) => (
-                    <div key={ev.id} className="py-2.5 flex justify-between gap-2">
+                    <div key={ev.id} className="py-2.5 flex items-center justify-between gap-2">
                       <div>
-                        <p className="font-semibold text-ink">{ev.title}</p>
+                        <Link
+                          href={`/admin/events/${ev.id}`}
+                          className="font-semibold text-ink hover:text-accent hover:underline"
+                        >
+                          {ev.title}
+                        </Link>
                         <p className="text-xs text-ink-muted">
                           {new Date(ev.startsAt).toLocaleDateString()} ·{" "}
                           {ev._count.bookings} bookings · {ev._count.tickets} tickets
                         </p>
                       </div>
-                      <span className="badge-v2 badge-v2--neutral self-start">
-                        {ev.status}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="badge-v2 badge-v2--neutral">
+                          {ev.status}
+                        </span>
+                        <Link
+                          href={`/admin/events/${ev.id}`}
+                          className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-2 text-xs"
+                        >
+                          Edit
+                        </Link>
+                      </div>
                     </div>
                   ))}
                 </div>

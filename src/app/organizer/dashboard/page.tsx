@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
-import { formatCount } from "@/lib/format";
+import { formatCount, formatEventDateTime } from "@/lib/format";
 import {
   canUserManageEvents,
   useAuthSession,
@@ -228,11 +228,7 @@ export default function OrganizerDashboardPage() {
 
                       <div className="text-xs text-ink-muted flex flex-wrap items-center gap-x-4 gap-y-1">
                         <span>
-                          📅 {new Date(event.startsAt).toLocaleDateString()} at{" "}
-                          {new Date(event.startsAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
+                          📅 {formatEventDateTime(event.startsAt)}
                         </span>
                         {(event.venue || event.city) && (
                           <span>
