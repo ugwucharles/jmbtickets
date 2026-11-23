@@ -3,10 +3,38 @@ import "./globals.css";
 import { Footer } from "@/components/navigation/footer";
 import { ZoomLock } from "@/components/ui/zoom-lock";
 
+const SITE_URL = (
+  process.env.NEXT_PUBLIC_APP_URL || "https://www.jmbticket.com"
+).replace(/\/+$/, "");
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "JMBTicket Event Ticketing Platform",
   description:
     "Discover concerts, parties, conferences and live events. Buy tickets securely in minutes, or organize your own events with real-time check-ins.",
+  openGraph: {
+    type: "website",
+    siteName: "JMBTickets",
+    title: "JMBTicket Event Ticketing Platform",
+    description:
+      "Discover concerts, parties, conferences and live events. Buy tickets securely in minutes on JMBTickets.",
+    url: SITE_URL,
+    images: [
+      {
+        url: "/brand/icon-512.png",
+        width: 512,
+        height: 512,
+        alt: "JMBTickets",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "JMBTicket Event Ticketing Platform",
+    description:
+      "Discover concerts, parties, conferences and live events. Buy tickets securely in minutes on JMBTickets.",
+    images: ["/brand/icon-512.png"],
+  },
   icons: {
     icon: [
       { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
