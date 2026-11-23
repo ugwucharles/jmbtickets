@@ -337,7 +337,7 @@ export default function PublicEventDetailPage({
                 {event.title}
               </h1>
 
-              <div className="flex flex-wrap items-center gap-y-2 gap-x-6 text-sm text-ink-soft pt-2">
+              <div className="text-sm text-ink-soft pt-2 space-y-1.5">
                 <div className="flex items-center gap-2">
                   <span>📅</span>
                   <span className="font-bold text-ink">
@@ -348,7 +348,9 @@ export default function PublicEventDetailPage({
                       year: "numeric",
                     })}
                   </span>
-                  <span>•</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>🕒</span>
                   <span>
                     {formatEventTime(event.startsAt)}
                     {event.endsAt ? ` – ${formatEventTime(event.endsAt)}` : ""}
@@ -409,16 +411,62 @@ export default function PublicEventDetailPage({
                     </p>
                   </div>
                 ) : (
-                  <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
-                    <p className="font-bold text-ink">
-                      {event.venue || "Venue"}
-                    </p>
-                    {event.address && (
-                      <p className="text-xs text-ink-muted">{event.address}</p>
-                    )}
-                    <p className="text-xs text-ink-muted">
-                      {[event.city, event.country].filter(Boolean).join(", ")}
-                    </p>
+                  <div className="space-y-3">
+                    <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
+                      <p className="font-bold text-ink">
+                        {event.venue || "Venue"}
+                      </p>
+                      {event.address && (
+                        <p className="text-xs text-ink-muted">{event.address}</p>
+                      )}
+                      <p className="text-xs text-ink-muted">
+                        {[event.city, event.country].filter(Boolean).join(", ")}
+                      </p>
+                    </div>
+
+                    {(() => {
+                      const mapQuery = [
+                        event.venue,
+                        event.address,
+                        event.city,
+                        event.country,
+                      ]
+                        .filter(Boolean)
+                        .join(", ")
+                        .trim();
+
+                      if (!mapQuery) return null;
+
+                      const encodedQuery = encodeURIComponent(mapQuery);
+                      const embedUrl = `https://maps.google.com/maps?q=${encodedQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+                      const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodedQuery}`;
+
+                      return (
+                        <div className="space-y-2.5">
+                          <div className="w-full h-56 sm:h-64 rounded-sm overflow-hidden border border-line bg-paper-deep">
+                            <iframe
+                              title={`Map of ${event.venue || event.title}`}
+                              src={embedUrl}
+                              className="w-full h-full border-0"
+                              loading="lazy"
+                              referrerPolicy="no-referrer-when-downgrade"
+                              allowFullScreen
+                            />
+                          </div>
+                          <div>
+                            <a
+                              href={directionsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn-v2 btn-v2--outline btn-v2--sm text-xs inline-flex items-center gap-1.5"
+                            >
+                              <span>📍</span>
+                              <span>Get Directions</span>
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
