@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 interface PurchaseSuccessAnimationProps {
   show: boolean;
@@ -13,18 +13,21 @@ interface PurchaseSuccessAnimationProps {
   targetScrollId?: string;
 }
 
-const CONFETTI_PIECES = [
-  { top: "12%", left: "18%", color: "#f5b93c", size: "w-2.5 h-2.5", rotate: "rotate-12", delay: "0.1s" },
-  { top: "18%", right: "20%", color: "#10b981", size: "w-2 h-3.5", rotate: "-rotate-45", delay: "0.2s" },
-  { top: "30%", left: "12%", color: "#6366f1", size: "w-3 h-2", rotate: "rotate-45", delay: "0.3s" },
-  { top: "28%", right: "14%", color: "#f43f5e", size: "w-2 h-2 rounded-full", rotate: "rotate-0", delay: "0.15s" },
-  { top: "42%", left: "8%", color: "#eab308", size: "w-2.5 h-2", rotate: "rotate-12", delay: "0.35s" },
-  { top: "40%", right: "10%", color: "#06b6d4", size: "w-3 h-2 rounded-full", rotate: "-rotate-12", delay: "0.25s" },
-  { top: "54%", left: "15%", color: "#10b981", size: "w-2 h-2.5", rotate: "rotate-45", delay: "0.4s" },
-  { top: "52%", right: "16%", color: "#f5b93c", size: "w-3 h-3 rounded-full", rotate: "rotate-0", delay: "0.3s" },
-  { top: "66%", left: "18%", color: "#ec4899", size: "w-2.5 h-2.5", rotate: "-rotate-12", delay: "0.2s" },
-  { top: "64%", right: "20%", color: "#8b5cf6", size: "w-2 h-3", rotate: "rotate-12", delay: "0.45s" },
-];
+const CONFETTI_COLORS = ["#f5b93c", "#10b981", "#6366f1", "#f43f5e", "#eab308", "#06b6d4", "#ec4899", "#8b5cf6", "#ffffff"];
+
+function buildConfetti(count: number) {
+  return Array.from({ length: count }, (_, i) => ({
+    id: i,
+    left: Math.random() * 100,
+    size: 6 + Math.random() * 8,
+    isRound: Math.random() > 0.65,
+    color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+    duration: 3 + Math.random() * 3.5,
+    delay: Math.random() * 2.5,
+    drift: (Math.random() - 0.5) * 160,
+    spin: 360 + Math.random() * 720,
+  }));
+}
 
 export function PurchaseSuccessAnimation({
   show,
@@ -37,6 +40,7 @@ export function PurchaseSuccessAnimation({
   targetScrollId = "tickets-section",
 }: PurchaseSuccessAnimationProps) {
   const [mounted, setMounted] = useState(false);
+  const confetti = useMemo(() => buildConfetti(70), []);
 
   useEffect(() => {
     if (show) {
@@ -71,27 +75,29 @@ export function PurchaseSuccessAnimation({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/75 backdrop-blur-md transition-all duration-300"
       onClick={onClose}
     >
+      {/* Full-screen confetti rain */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
+        {confetti.map((c) => (
+          <span
+            key={c.id}
+            className="absolute -top-6 block"
+            style={{
+              left: `${c.left}%`,
+              width: c.size,
+              height: c.isRound ? c.size : c.size * 0.55,
+              borderRadius: c.isRound ? "9999px" : "2px",
+              backgroundColor: c.color,
+              animation: `jmbConfettiFall ${c.duration}s linear ${c.delay}s infinite`,
+              ["--drift" as string]: `${c.drift}px`,
+              ["--spin" as string]: `${c.spin}deg`,
+            }}
+          />
+        ))}
+      </div>
       <div
         className="relative w-full max-w-md bg-paper border border-line-strong rounded-2xl p-6 sm:p-8 text-center shadow-2xl overflow-hidden animate-scale-bounce"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Festive Confetti Particles */}
-        <div className="absolute inset-0 pointer-events-none overflow-hidden">
-          {CONFETTI_PIECES.map((piece, i) => (
-            <span
-              key={i}
-              className={`absolute opacity-80 ${piece.size} ${piece.rotate}`}
-              style={{
-                top: piece.top,
-                left: piece.left,
-                right: piece.right,
-                backgroundColor: piece.color,
-                animation: `jmbFadeUp 0.6s ease-out ${piece.delay} both`,
-              }}
-            />
-          ))}
-        </div>
-
         {/* Ambient Pulsing Halo */}
         <div className="relative mx-auto w-24 h-24 mb-5 flex items-center justify-center">
           <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-emerald-500/30 to-amber/30 blur-xl animate-pulse-glow" />
@@ -125,12 +131,6 @@ export function PurchaseSuccessAnimation({
               />
             </svg>
           </div>
-        </div>
-
-        {/* Verification Status Pill */}
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold mb-3">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-          <span>{isFree ? "Free Registration Confirmed" : "Payment Verified & Confirmed"}</span>
         </div>
 
         {/* Main Title & Subtitle */}

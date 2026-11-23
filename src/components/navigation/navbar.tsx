@@ -38,12 +38,18 @@ export function Navbar() {
   // Lock body scroll when mobile menu is open
   useEffect(() => {
     if (mobileMenuOpen) {
+      document.documentElement.style.overflow = "hidden";
       document.body.style.overflow = "hidden";
+      document.body.style.touchAction = "none";
     } else {
+      document.documentElement.style.overflow = "";
       document.body.style.overflow = "";
+      document.body.style.touchAction = "";
     }
     return () => {
+      document.documentElement.style.overflow = "";
       document.body.style.overflow = "";
+      document.body.style.touchAction = "";
     };
   }, [mobileMenuOpen]);
 
@@ -307,19 +313,8 @@ export function Navbar() {
           {/* Modal panel — centered on screen */}
           <div className="fixed inset-x-4 top-1/2 -translate-y-1/2 z-50 md:hidden">
             <div className="relative bg-plate rounded-2xl shadow-2xl border border-white/10 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-              {/* Close button */}
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition-colors text-white"
-                aria-label="Close menu"
-              >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
 
-              <div className="px-6 pt-8 pb-6 space-y-1">
+              <div className="px-6 py-6 space-y-1">
                 {!isStaffScanner && (
                   <Link
                     href="/events"
