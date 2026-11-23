@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -143,6 +143,37 @@ export function OrganizerShell({
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
+  // Close mobile drawer automatically on route navigation
+  useEffect(() => {
+    setMobileSidebarOpen(false);
+  }, [pathname]);
+
+  // Lock background page scroll while the mobile organizer sidepanel is open
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const html = document.documentElement;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+
+    html.style.overflow = "hidden";
+    html.style.overscrollBehavior = "none";
+
+    const blockTouchScroll = (e: TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest("[data-sidebar-scroll]")) {
+        return;
+      }
+      e.preventDefault();
+    };
+    document.addEventListener("touchmove", blockTouchScroll, { passive: false });
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      document.removeEventListener("touchmove", blockTouchScroll);
+    };
+  }, [mobileSidebarOpen]);
+
   const canManage = canUserManageEvents(user?.role);
 
   const isNavActive = (href: string, exact: boolean) => {
@@ -263,7 +294,7 @@ export function OrganizerShell({
       </div>
 
       {/* 4. Categorized Navigation (Legacy .org-nav) */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-4">
+      <nav data-sidebar-scroll="true" className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-4">
         {filteredGroups.length === 0 ? (
           <p className="text-xs text-ink-muted text-center py-4">No menu matches found</p>
         ) : (
@@ -352,11 +383,12 @@ export function OrganizerShell({
 
       {/* Mobile Drawer */}
       {mobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex overflow-hidden">
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm touch-none animate-in fade-in duration-200"
             onClick={() => setMobileSidebarOpen(false)}
+            onTouchMove={(e) => e.preventDefault()}
             aria-hidden="true"
           />
 

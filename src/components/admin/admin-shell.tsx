@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -55,6 +55,16 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
   {
     label: "Event Operations",
     items: [
+      {
+        href: "/admin/events",
+        label: "Manage Events",
+        exact: false,
+        icon: (
+          <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        ),
+      },
       {
         href: "/admin/organizers",
         label: "Organizers & Hosts",
@@ -143,6 +153,37 @@ export function AdminShell({
   const { user, loading } = useAuthSession();
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  // Close mobile drawer automatically on route navigation
+  useEffect(() => {
+    setMobileSidebarOpen(false);
+  }, [pathname]);
+
+  // Lock background page scroll while the mobile admin sidepanel is open
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const html = document.documentElement;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+
+    html.style.overflow = "hidden";
+    html.style.overscrollBehavior = "none";
+
+    const blockTouchScroll = (e: TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest("[data-sidebar-scroll]")) {
+        return;
+      }
+      e.preventDefault();
+    };
+    document.addEventListener("touchmove", blockTouchScroll, { passive: false });
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      document.removeEventListener("touchmove", blockTouchScroll);
+    };
+  }, [mobileSidebarOpen]);
 
   const isNavActive = (href: string, exact: boolean) => {
     if (exact) return pathname === href;
@@ -285,7 +326,7 @@ export function AdminShell({
       </div>
 
       {/* 4. Categorized Navigation */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-4">
+      <nav data-sidebar-scroll="true" className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-4">
         {filteredGroups.length === 0 ? (
           <p className="text-xs text-white/50 text-center py-4">No menu matches found</p>
         ) : (
@@ -374,16 +415,17 @@ export function AdminShell({
 
       {/* Mobile Drawer */}
       {mobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex overflow-hidden">
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200"
+            className="fixed inset-0 bg-black/75 backdrop-blur-sm touch-none animate-in fade-in duration-200"
             onClick={() => setMobileSidebarOpen(false)}
+            onTouchMove={(e) => e.preventDefault()}
             aria-hidden="true"
           />
 
           {/* Drawer panel */}
-          <div className="relative w-72 max-w-[85vw] h-full shadow-2xl z-10 animate-in slide-in-from-left duration-200">
+          <div className="relative w-72 max-w-[85vw] h-full shadow-2xl z-10 overscroll-contain animate-in slide-in-from-left duration-200">
             {SidebarContent}
           </div>
         </div>
