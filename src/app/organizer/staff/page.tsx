@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
+import { QrAccessGate } from "@/components/organizer/qr-access-gate";
 import {
   canUserManageEvents,
   useAuthSession,
@@ -147,7 +148,7 @@ export default function OrganizerStaffPage() {
         </Link>
       }
     >
-
+      <QrAccessGate>
         {error && (
           <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
             {error}
@@ -291,6 +292,7 @@ export default function OrganizerStaffPage() {
             </div>
           )}
         </div>
+      </QrAccessGate>
     </OrganizerShell>
   );
 }

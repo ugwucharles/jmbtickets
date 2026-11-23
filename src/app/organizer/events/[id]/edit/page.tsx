@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
 import { BannerUploadField } from "@/components/events/banner-upload-field";
+import { AddressAutocomplete } from "@/components/events/address-autocomplete";
+import { htmlToPlainText } from "@/lib/html-text";
 
 export default function EditEventPage({
   params,
@@ -66,7 +68,7 @@ export default function EditEventPage({
           setTitle(ev.title || "");
           setSlug(ev.slug || "");
           setCategory(ev.category || "General");
-          setDescription(ev.description || "");
+          setDescription(htmlToPlainText(ev.description));
           setBannerUrl(ev.bannerUrl || "");
           setFeePayer(ev.feePayer || "CUSTOMER_PAYS");
           setInitialStatus(ev.status || "DRAFT");
@@ -394,10 +396,13 @@ export default function EditEventPage({
                   <label className="label-v2">
                     Street Address
                   </label>
-                  <input
-                    type="text"
+                  <AddressAutocomplete
                     value={address}
-                    onChange={(e) => setAddress(e.target.value)}
+                    onChange={setAddress}
+                    onSelectLocation={(loc) => {
+                      if (loc.city) setCity(loc.city);
+                      if (loc.country) setCountry(loc.country);
+                    }}
                     className="field-v2 bg-paper"
                   />
                 </div>

@@ -267,6 +267,9 @@ export class AdminService {
           isSuspended: true,
           suspendedAt: true,
           suspendedReason: true,
+          qrAccessStatus: true,
+          qrAccessRequestedAt: true,
+          qrAccessReviewedAt: true,
           createdAt: true,
           user: {
             select: {
@@ -346,6 +349,13 @@ export class AdminService {
           isSuspended: o.isSuspended,
           suspendedAt: o.suspendedAt ? o.suspendedAt.toISOString() : null,
           suspendedReason: o.suspendedReason,
+          qrAccessStatus: o.qrAccessStatus,
+          qrAccessRequestedAt: o.qrAccessRequestedAt
+            ? o.qrAccessRequestedAt.toISOString()
+            : null,
+          qrAccessReviewedAt: o.qrAccessReviewedAt
+            ? o.qrAccessReviewedAt.toISOString()
+            : null,
           createdAt: o.createdAt.toISOString(),
           user: {
             ...o.user,

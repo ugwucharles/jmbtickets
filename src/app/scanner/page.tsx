@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import jsQR from "jsqr";
 import { Navbar } from "@/components/navigation/navbar";
+import { QrAccessGate } from "@/components/organizer/qr-access-gate";
 
 interface ScannableEvent {
   id: string;
@@ -536,7 +537,8 @@ export default function QRScannerPage() {
     <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
       <Navbar />
 
-      <main className="flex-1 v2-container py-6 sm:py-10 max-w-4xl mx-auto space-y-6">
+      <QrAccessGate>
+        <main className="flex-1 v2-container py-6 sm:py-10 max-w-4xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-line">
           <div>
@@ -882,7 +884,8 @@ export default function QRScannerPage() {
             </div>
           </>
         )}
-      </main>
+        </main>
+      </QrAccessGate>
     </div>
   );
 }

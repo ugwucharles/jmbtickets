@@ -3,6 +3,8 @@
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { AddressAutocomplete } from "@/components/events/address-autocomplete";
+import { htmlToPlainText } from "@/lib/html-text";
 import { EVENT_CATEGORIES } from "@/constants";
 import {
   formatCount,
@@ -121,7 +123,7 @@ export default function AdminEventManagePage({
   const populateEventForm = useCallback((ev: AdminEventDetail) => {
     setTitle(ev.title);
     setCategory(ev.category || "General");
-    setDescription(ev.description || "");
+    setDescription(htmlToPlainText(ev.description));
     setVenue(ev.venue || "");
     setAddress(ev.address || "");
     setCity(ev.city || "");
@@ -635,10 +637,13 @@ export default function AdminEventManagePage({
                     </div>
                     <div>
                       <label className="label-v2 text-xs">Address</label>
-                      <input
-                        type="text"
+                      <AddressAutocomplete
                         value={address}
-                        onChange={(e) => setAddress(e.target.value)}
+                        onChange={setAddress}
+                        onSelectLocation={(loc) => {
+                          if (loc.city) setCity(loc.city);
+                          if (loc.country) setCountry(loc.country);
+                        }}
                         className="field-v2 bg-paper text-sm"
                       />
                     </div>

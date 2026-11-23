@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { BannerUploadField } from "@/components/events/banner-upload-field";
+import { AddressAutocomplete } from "@/components/events/address-autocomplete";
 
 interface TicketTypeRow {
   name: string;
@@ -431,11 +432,14 @@ export default function CreateEventPage() {
                   <label className="label-v2">
                     Street Address
                   </label>
-                  <input
-                    type="text"
-                    placeholder="123 Main Boulevard, Suite 400"
+                  <AddressAutocomplete
                     value={address}
-                    onChange={(e) => setAddress(e.target.value)}
+                    onChange={setAddress}
+                    onSelectLocation={(loc) => {
+                      if (loc.city) setCity(loc.city);
+                      if (loc.country) setCountry(loc.country);
+                    }}
+                    placeholder="123 Main Boulevard, Suite 400"
                     className="field-v2 bg-paper"
                   />
                 </div>

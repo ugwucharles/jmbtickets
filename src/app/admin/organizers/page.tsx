@@ -14,6 +14,8 @@ interface OrganizerItem {
   isSuspended: boolean;
   suspendedAt: string | null;
   suspendedReason: string | null;
+  qrAccessStatus?: "NONE" | "PENDING" | "APPROVED";
+  qrAccessRequestedAt?: string | null;
   createdAt: string;
   user: {
     id: string;
@@ -99,6 +101,36 @@ export default function AdminOrganizersPage() {
       setBusyId(null);
     }
   };
+
+  const handleQrAccessDecision = async (
+    organizerId: string,
+    action: "APPROVE" | "KEEP_PENDING" | "REVOKE"
+  ) => {
+    setBusyId(organizerId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/organizers/${organizerId}/qr-access`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ action }),
+      });
+      const json = await res.json();
+      if (!json.success) {
+        setError(json.error?.message || "Unable to update QR access status.");
+        return;
+      }
+      await loadOrganizers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const pendingQrRequests = organizers.filter(
+    (o) => o.qrAccessStatus === "PENDING"
+  );
 
   return (
     <AdminShell
@@ -195,6 +227,53 @@ export default function AdminOrganizersPage() {
         </div>
       )}
 
+      {/* Pending QR & Entrance Agent Requests Banner */}
+      {pendingQrRequests.length > 0 && (
+        <div className="card-v2 p-5 bg-amber/10 border border-amber/40 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-ink">
+                ⏳ Pending QR &amp; Entrance Agent Requests ({pendingQrRequests.length})
+              </h2>
+              <p className="text-xs text-ink-soft">
+                Review organizer requests to unlock QR ticket scanning and gate entrance agent management.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {pendingQrRequests.map((org) => (
+              <div
+                key={`qr-req-${org.id}`}
+                className="p-3 rounded-sm bg-paper border border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="text-xs">
+                  <span className="font-bold text-ink">{org.organizationName}</span>{" "}
+                  <span className="text-ink-muted">({org.user.email})</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busyId === org.id}
+                    onClick={() => void handleQrAccessDecision(org.id, "APPROVE")}
+                    className="btn-v2 btn-v2--primary btn-v2--sm"
+                  >
+                    Grant QR Access
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === org.id}
+                    onClick={() => void handleQrAccessDecision(org.id, "KEEP_PENDING")}
+                    className="btn-v2 btn-v2--outline btn-v2--sm"
+                  >
+                    Leave Pending
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Organizer List */}
       {loading ? (
         <div className="space-y-3 animate-pulse">
@@ -229,6 +308,12 @@ export default function AdminOrganizersPage() {
                   {org.isSuspended && (
                     <span className="badge-v2 badge-v2--critical">Suspended</span>
                   )}
+                  {org.qrAccessStatus === "PENDING" && (
+                    <span className="badge-v2 badge-v2--amber">QR Access Pending</span>
+                  )}
+                  {org.qrAccessStatus === "APPROVED" && (
+                    <span className="badge-v2 badge-v2--positive">QR Enabled</span>
+                  )}
                 </div>
                 <p className="text-xs text-ink-muted">
                   Owner: {org.user.firstName} {org.user.lastName} ({org.user.email}) ·
@@ -250,6 +335,26 @@ export default function AdminOrganizersPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {org.qrAccessStatus === "APPROVED" ? (
+                  <button
+                    type="button"
+                    disabled={busyId === org.id}
+                    onClick={() => void handleQrAccessDecision(org.id, "REVOKE")}
+                    className="btn-v2 btn-v2--outline btn-v2--sm"
+                  >
+                    Revoke QR
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busyId === org.id}
+                    onClick={() => void handleQrAccessDecision(org.id, "APPROVE")}
+                    className="btn-v2 btn-v2--primary btn-v2--sm"
+                  >
+                    Grant QR Access
+                  </button>
+                )}
+
                 <Link
                   href={`/admin/organizers/${org.id}`}
                   className="btn-v2 btn-v2--outline btn-v2--sm"
