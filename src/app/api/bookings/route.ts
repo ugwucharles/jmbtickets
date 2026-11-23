@@ -8,6 +8,7 @@ import { BookingService } from "@/lib/bookings/booking-service";
 import { apiError, apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { ForbiddenError } from "@/lib/api/api-error";
+import { assertTicketSalesOpen } from "@/config/sales-pause";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
  */
 export const POST = withErrorHandler(async (req: NextRequest) => {
   requireValidOrigin(req);
+  assertTicketSalesOpen();
 
   const token = extractBearerToken(req);
   let userId: string | null = null;

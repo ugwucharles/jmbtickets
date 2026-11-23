@@ -6,12 +6,20 @@ import {
   NotFoundError,
   TooManyRequestsError,
 } from "@/lib/api/api-error";
+import { generateLegacyTicketPdf } from "@/lib/tickets/ticket-pdf-generator";
+
+export interface EmailAttachment {
+  name: string;
+  mimeType: string;
+  contentBase64: string;
+}
 
 export interface EmailMessage {
   to: string;
   subject: string;
   body: string;
   htmlBody?: string;
+  attachments?: EmailAttachment[];
 }
 
 export interface IssuedTicketEmailItem {
@@ -29,14 +37,23 @@ export interface TicketConfirmationEmailPayload {
   bookingId: string;
   bookingReference: string;
   guestAccessToken?: string | null;
+  bookedAt?: string | null;
   customerName: string;
   customerEmail: string;
+  customerPhone?: string | null;
   eventTitle: string;
+  eventSlug?: string | null;
   eventStartsAt: string;
+  eventEndsAt?: string | null;
   eventVenue: string;
+  eventBannerUrl?: string | null;
   meetingUrl?: string | null;
   websiteTitle?: string | null;
   totalAmount: string;
+  serviceFee?: string | null;
+  feePayer?: "CUSTOMER_PAYS" | "ORGANIZER_PAYS" | null;
+  paymentMethod?: string | null;
+  paymentStatus?: string | null;
   currency: string;
   tickets: IssuedTicketEmailItem[];
 }
@@ -58,11 +75,55 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function buildTicketEmailContent(payload: TicketConfirmationEmailPayload): {
+/**
+ * Legacy `emailShell()` wrapper matching `app/Http/Helpers/Helper.php:784-848`.
+ */
+function wrapInLegacyEmailShell(
+  innerHtml: string,
+  websiteTitle: string,
+  appUrl: string
+): string {
+  const year = new Date().getFullYear();
+  const titleEsc = escapeHtml(websiteTitle);
+  const logoUrl = `${appUrl.replace(/\/+$/, "")}/brand/logo.png`;
+  const font =
+    "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${titleEsc}</title></head>
+<body style="margin:0;padding:0;background:#f4f1ea;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f1ea;">
+  <tr><td align="center" style="padding:32px 16px;">
+    <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"
+           style="width:600px;max-width:100%;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e4dfd2;">
+
+      <tr><td style="height:4px;background:#f5b93c;line-height:4px;font-size:0;">&nbsp;</td></tr>
+
+      <tr><td style="padding:28px 32px 0 32px;">
+        <img src="${escapeHtml(logoUrl)}" alt="${titleEsc}" height="32" style="height:32px;width:auto;border:0;display:block;">
+      </td></tr>
+
+      <tr><td style="padding:24px 32px 32px 32px;font-family:${font};font-size:16px;line-height:1.6;color:#3c3930;">
+        ${innerHtml}
+      </td></tr>
+
+      <tr><td style="padding:20px 32px;background:#faf8f3;border-top:1px solid #e4dfd2;font-family:${font};font-size:12px;line-height:1.5;color:#8a857a;">
+        &copy; ${year} ${titleEsc}. This is an automated message, please do not reply.
+      </td></tr>
+
+    </table>
+  </td></tr>
+</table>
+</body></html>`;
+}
+
+export function buildTicketEmailContent(payload: TicketConfirmationEmailPayload): {
   subject: string;
   body: string;
   htmlBody: string;
 } {
+  const appUrl = getTrustedAppBaseUrl().replace(/\/+$/, "");
   const customerName = payload.customerName?.trim() || "Guest";
   const orderId = payload.bookingReference;
   const title = payload.eventTitle;
@@ -70,6 +131,17 @@ function buildTicketEmailContent(payload: TicketConfirmationEmailPayload): {
   const meetingUrl = payload.meetingUrl?.trim() || null;
 
   const subject = `Your Tickets for ${title} (Order #${orderId})`;
+
+  const downloadLinks = payload.tickets.map((t, idx) => {
+    const label =
+      payload.tickets.length > 1
+        ? `Download ticket ${idx + 1}`
+        : "Download your ticket";
+    const pdfUrl = payload.guestAccessToken
+      ? `${appUrl}/api/tickets/${encodeURIComponent(t.ticketId)}/pdf?token=${encodeURIComponent(payload.guestAccessToken)}`
+      : `${appUrl}/api/tickets/${encodeURIComponent(t.ticketId)}/pdf`;
+    return { label, pdfUrl };
+  });
 
   const bodyLines = [
     `Hi ${customerName},`,
@@ -88,6 +160,13 @@ function buildTicketEmailContent(payload: TicketConfirmationEmailPayload): {
 
   bodyLines.push("", "Best regards.", websiteTitle);
 
+  if (downloadLinks.length > 0) {
+    bodyLines.push("");
+    for (const link of downloadLinks) {
+      bodyLines.push(`${link.label}: ${link.pdfUrl}`);
+    }
+  }
+
   const body = bodyLines.join("\n");
 
   const safeCustomerName = escapeHtml(customerName);
@@ -95,26 +174,100 @@ function buildTicketEmailContent(payload: TicketConfirmationEmailPayload): {
   const safeTitle = escapeHtml(title);
   const safeWebsiteTitle = escapeHtml(websiteTitle);
 
+  const eventTitleHtml = payload.eventSlug
+    ? `<a href="${escapeHtml(`${appUrl}/events/${encodeURIComponent(payload.eventSlug)}`)}" style="color:#0f0e0c;text-decoration:underline;font-weight:600;">${safeTitle}</a>`
+    : safeTitle;
+
   let meetingLinkHtml = "";
   if (meetingUrl) {
     const safeMeetingUrl = escapeHtml(meetingUrl);
     const isSafeHttpUrl = /^https?:\/\//i.test(meetingUrl);
     meetingLinkHtml = isSafeHttpUrl
-      ? `\n      <p style="margin:0 0 16px;word-break:break-word;">Meeting Link: <a href="${safeMeetingUrl}" target="_blank" rel="noopener noreferrer" style="color:#0f0e0c;text-decoration:underline;">${safeMeetingUrl}</a></p>`
-      : `\n      <p style="margin:0 0 16px;word-break:break-word;">Meeting Link: ${safeMeetingUrl}</p>`;
+      ? `\n<p style="margin:0 0 16px;word-break:break-word;">Meeting Link: <a href="${safeMeetingUrl}" target="_blank" rel="noopener noreferrer" style="color:#0f0e0c;text-decoration:underline;">${safeMeetingUrl}</a></p>`
+      : `\n<p style="margin:0 0 16px;word-break:break-word;">Meeting Link: ${safeMeetingUrl}</p>`;
   }
 
-  const htmlBody = `
-    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f0e0c;max-width:600px;width:100%;margin:0 auto;padding:20px;box-sizing:border-box;font-size:15px;line-height:1.6;">
-      <p style="margin:0 0 16px;">Hi <span style="font-weight:600;">${safeCustomerName}</span>,</p>
-      <p style="margin:0 0 16px;">You have successfully enrol in the following event.</p>
-      <p style="margin:0 0 16px;">Booking Id: #${safeOrderId}<br />Event: ${safeTitle}</p>
-      <p style="margin:0 0 16px;">Also, we have attached an invoice in this mail.</p>${meetingLinkHtml}
-      <p style="margin:0;">Best regards.<br />${safeWebsiteTitle}</p>
-    </div>
+  // Exact legacy `TicketPdf::downloadLinksHtml` buttons
+  const downloadButtonsHtml =
+    downloadLinks.length > 0
+      ? `\n<div style="margin-top:24px;">${downloadLinks
+          .map(
+            (link) =>
+              `<a href="${escapeHtml(link.pdfUrl)}" style="display:inline-block;margin:0 8px 8px 0;padding:10px 18px;border-radius:8px;background:#0f0e0c;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;">${escapeHtml(link.label)}</a>`
+          )
+          .join("")}</div>`
+      : "";
+
+  const innerHtml = `
+<p style="margin:0 0 16px;">Hi <span style="font-weight:600;">${safeCustomerName}</span>,</p>
+<p style="margin:0 0 16px;">You have successfully enrol in the following event.</p>
+<p style="margin:0 0 16px;">Booking Id: #${safeOrderId}<br />Event: ${eventTitleHtml}</p>
+<p style="margin:0 0 16px;">Also, we have attached an invoice in this mail.</p>${meetingLinkHtml}
+<p style="margin:0;">Best regards.<br />${safeWebsiteTitle}</p>${downloadButtonsHtml}
   `.trim();
 
+  const htmlBody = wrapInLegacyEmailShell(innerHtml, websiteTitle, appUrl);
+
   return { subject, body, htmlBody };
+}
+
+/**
+ * Builds one legacy V2 E-Ticket PDF attachment per ticket (`{bookingReference}__{index}.pdf`).
+ */
+export async function generateTicketPdfAttachments(
+  payload: TicketConfirmationEmailPayload
+): Promise<EmailAttachment[]> {
+  if (!payload.tickets || payload.tickets.length === 0) {
+    return [];
+  }
+
+  const attachments: EmailAttachment[] = [];
+  const total = payload.tickets.length;
+
+  for (let i = 0; i < total; i++) {
+    const t = payload.tickets[i];
+    try {
+      const generated = await generateLegacyTicketPdf({
+        websiteTitle: payload.websiteTitle || "JMBTickets",
+        bookingReference: payload.bookingReference,
+        bookedAt: payload.bookedAt,
+        customerName: payload.customerName,
+        customerEmail: payload.customerEmail,
+        customerPhone: payload.customerPhone,
+        eventTitle: payload.eventTitle,
+        eventStartsAt: payload.eventStartsAt,
+        eventEndsAt: payload.eventEndsAt,
+        eventVenue: payload.eventVenue,
+        eventBannerUrl: payload.eventBannerUrl,
+        currency: payload.currency,
+        totalAmount: payload.totalAmount,
+        serviceFee: payload.serviceFee,
+        feePayer: payload.feePayer,
+        paymentMethod: payload.paymentMethod,
+        paymentStatus: payload.paymentStatus,
+        ticketNumber: t.ticketNumber,
+        tierName: t.tierName,
+        attendeeName: t.attendeeName,
+        attendeeEmail: t.attendeeEmail,
+        qrPayload: t.qrPayload,
+        ticketIndex: i + 1,
+        ticketTotal: total,
+      });
+
+      attachments.push({
+        name: generated.filename,
+        mimeType: generated.mimeType,
+        contentBase64: generated.base64,
+      });
+    } catch (err) {
+      console.error(
+        `[TicketPdf] Failed to generate PDF attachment for ticket ${t.ticketNumber}:`,
+        err
+      );
+    }
+  }
+
+  return attachments;
 }
 
 export class MockEmailProvider implements EmailProvider {
@@ -170,11 +323,13 @@ export class MockEmailProvider implements EmailProvider {
     payload: TicketConfirmationEmailPayload
   ): Promise<void> {
     const { subject, body, htmlBody } = buildTicketEmailContent(payload);
+    const attachments = await generateTicketPdfAttachments(payload);
     await this.sendEmail({
       to: payload.customerEmail,
       subject,
       body,
       htmlBody,
+      attachments,
     });
   }
 }
@@ -208,25 +363,72 @@ export class ZeptoMailEmailProvider implements EmailProvider {
     return raw;
   }
 
-  async sendEmail(message: EmailMessage): Promise<void> {
-    const response = await fetch(this.getEndpointUrl(), {
+  private async dispatchZeptoRequest(
+    message: EmailMessage,
+    includeAttachments: boolean
+  ): Promise<Response> {
+    const payload: Record<string, unknown> = {
+      from: { address: this.fromEmail, name: "JMBTicket" },
+      to: [{ email_address: { address: message.to } }],
+      subject: message.subject,
+      textbody: message.body,
+      htmlbody: message.htmlBody || `<pre>${message.body}</pre>`,
+    };
+
+    if (
+      includeAttachments &&
+      message.attachments &&
+      message.attachments.length > 0
+    ) {
+      payload.attachments = message.attachments.map((att) => ({
+        content: att.contentBase64,
+        mime_type: att.mimeType,
+        name: att.name,
+      }));
+    }
+
+    return fetch(this.getEndpointUrl(), {
       method: "POST",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
         Authorization: this.formatAuthHeader(),
       },
-      body: JSON.stringify({
-        from: { address: this.fromEmail, name: "JMBTicket" },
-        to: [{ email_address: { address: message.to } }],
-        subject: message.subject,
-        textbody: message.body,
-        htmlbody: message.htmlBody || `<pre>${message.body}</pre>`,
-      }),
+      body: JSON.stringify(payload),
     });
+  }
+
+  async sendEmail(message: EmailMessage): Promise<void> {
+    const hasAttachments = Boolean(
+      message.attachments && message.attachments.length > 0
+    );
+    const response = await this.dispatchZeptoRequest(message, hasAttachments);
 
     if (!response.ok) {
       const errorDetail = await response.text().catch(() => "");
+
+      // Mirror legacy SiteMailer resilience: if gateway rejects payload with attachments
+      // (e.g. HTTP 413 payload too large / attachment rejection), retry cleanly without
+      // attachments because the email body carries direct PDF download buttons.
+      if (
+        hasAttachments &&
+        (response.status === 413 ||
+          response.status === 400 ||
+          response.status === 422)
+      ) {
+        console.warn(
+          `[ZeptoMail] Attachment dispatch returned HTTP ${response.status}; retrying without attachments.`
+        );
+        const fallbackRes = await this.dispatchZeptoRequest(message, false);
+        if (fallbackRes.ok) {
+          return;
+        }
+        const fallbackDetail = await fallbackRes.text().catch(() => "");
+        throw new Error(
+          `ZeptoMail HTTP ${fallbackRes.status} dispatch failure${fallbackDetail ? `: ${fallbackDetail.slice(0, 200)}` : ""}`
+        );
+      }
+
       throw new Error(
         `ZeptoMail HTTP ${response.status} dispatch failure${errorDetail ? `: ${errorDetail.slice(0, 200)}` : ""}`
       );
@@ -267,11 +469,13 @@ export class ZeptoMailEmailProvider implements EmailProvider {
     payload: TicketConfirmationEmailPayload
   ): Promise<void> {
     const { subject, body, htmlBody } = buildTicketEmailContent(payload);
+    const attachments = await generateTicketPdfAttachments(payload);
     await this.sendEmail({
       to: payload.customerEmail,
       subject,
       body,
       htmlBody,
+      attachments,
     });
   }
 }

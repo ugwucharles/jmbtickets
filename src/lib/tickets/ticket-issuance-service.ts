@@ -78,13 +78,23 @@ export class TicketIssuanceService {
               select: {
                 id: true,
                 title: true,
+                slug: true,
                 startsAt: true,
+                endsAt: true,
                 venue: true,
+                address: true,
                 city: true,
                 country: true,
                 isOnline: true,
                 onlineStreamUrl: true,
+                bannerUrl: true,
+                feePayer: true,
               },
+            },
+            payments: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { provider: true, status: true },
             },
             items: {
               include: {
@@ -313,30 +323,55 @@ export class TicketIssuanceService {
           ? "Online Virtual Broadcast"
           : [
               issuedResult.booking.event.venue,
+              issuedResult.booking.event.address,
               issuedResult.booking.event.city,
               issuedResult.booking.event.country,
             ]
               .filter(Boolean)
               .join(", ") || "Venue TBA";
 
+        const totalMinor = Math.round(
+          Number(issuedResult.booking.totalAmount) * 100
+        );
+        const serviceFeeMinor = issuedResult.booking.platformFeeKobo
+          ? Number(issuedResult.booking.platformFeeKobo)
+          : 0;
+        const latestPayment = issuedResult.booking.payments?.[0];
+        const isFree = totalMinor === 0;
+
         emailDispatchResult = await enqueueAndDispatchTicketEmail(
           {
             bookingId: issuedResult.booking.id,
             bookingReference: issuedResult.booking.bookingReference,
             guestAccessToken: issuedResult.booking.guestAccessToken,
+            bookedAt: issuedResult.booking.createdAt.toISOString(),
             customerName:
               issuedResult.booking.customerName || "Valued Attendee",
             customerEmail: issuedResult.booking.customerEmail,
+            customerPhone: issuedResult.booking.customerPhone,
             eventTitle: issuedResult.booking.event.title,
+            eventSlug: issuedResult.booking.event.slug,
             eventStartsAt: issuedResult.booking.event.startsAt.toISOString(),
+            eventEndsAt: issuedResult.booking.event.endsAt.toISOString(),
             eventVenue: venueDisplay,
+            eventBannerUrl: issuedResult.booking.event.bannerUrl,
             meetingUrl: issuedResult.booking.event.isOnline
               ? issuedResult.booking.event.onlineStreamUrl?.trim() || null
               : null,
             websiteTitle: "JMBTickets",
-            totalAmount: fromMinorUnits(
-              Math.round(Number(issuedResult.booking.totalAmount) * 100)
-            ),
+            totalAmount: fromMinorUnits(totalMinor),
+            serviceFee:
+              serviceFeeMinor > 0 ? fromMinorUnits(serviceFeeMinor) : null,
+            feePayer:
+              issuedResult.booking.feePayer ||
+              issuedResult.booking.event.feePayer ||
+              null,
+            paymentMethod: isFree
+              ? "Free"
+              : latestPayment?.provider === "PAYSTACK"
+              ? "Paystack"
+              : latestPayment?.provider || "Paystack",
+            paymentStatus: isFree ? "Free" : "Completed",
             currency: issuedResult.booking.currency,
             tickets: issuedResult.tickets.map((t) => ({
               ticketId: t.id,

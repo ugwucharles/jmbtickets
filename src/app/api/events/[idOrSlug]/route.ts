@@ -3,6 +3,10 @@ import { EventService } from "@/lib/events/event-service";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError } from "@/lib/api/api-error";
+import {
+  isTicketSalesPaused,
+  TICKET_SALES_PAUSED_MESSAGE,
+} from "@/config/sales-pause";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +27,12 @@ export const GET = withErrorHandler(
     }
 
     const event = await EventService.getPublicEvent(idOrSlug.trim());
-    const res = apiSuccess(event);
+    const salesPaused = isTicketSalesPaused();
+    const res = apiSuccess({
+      ...event,
+      salesPaused,
+      salesPausedMessage: salesPaused ? TICKET_SALES_PAUSED_MESSAGE : null,
+    });
     res.headers.set("Cache-Control", "no-store, max-age=0");
     return res;
   }

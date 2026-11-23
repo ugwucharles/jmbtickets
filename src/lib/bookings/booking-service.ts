@@ -16,6 +16,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "@/lib/api/api-error";
+import { assertTicketSalesOpen } from "@/config/sales-pause";
 import { CreateBookingInput } from "@/lib/validations/booking.schema";
 import {
   reserveInventoryAtomically,
@@ -46,6 +47,8 @@ export class BookingService {
     input: CreateBookingInput,
     now: Date = new Date()
   ) {
+    assertTicketSalesOpen();
+
     let user: {
       id: string;
       email: string;

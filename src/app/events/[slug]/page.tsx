@@ -37,6 +37,8 @@ interface PublicEventDetail {
   bannerUrl?: string | null;
   currency: string;
   feePayer?: "CUSTOMER_PAYS" | "ORGANIZER_PAYS";
+  salesPaused?: boolean;
+  salesPausedMessage?: string | null;
   ticketTypes: PublicTicketType[];
   organizer: {
     id: string;
@@ -172,6 +174,14 @@ export default function PublicEventDetailPage({
     e.preventDefault();
     if (!event) return;
     setBookingError(null);
+
+    if (event.salesPaused) {
+      setBookingError(
+        event.salesPausedMessage ||
+          "Ticket sales are temporarily unavailable. Please check back shortly."
+      );
+      return;
+    }
 
     if (selectedItems.length === 0) {
       setBookingError("Please select at least one ticket.");
@@ -463,6 +473,19 @@ export default function PublicEventDetailPage({
                 )}
               </div>
 
+              {event.salesPaused && (
+                <div
+                  role="status"
+                  className="p-4 rounded-sm bg-amber/15 border border-amber/40 text-xs text-ink space-y-1"
+                >
+                  <p className="font-bold text-ink">Ticket Sales Paused</p>
+                  <p className="text-ink-soft leading-relaxed">
+                    {event.salesPausedMessage ||
+                      "Ticket sales are temporarily unavailable. Please check back shortly."}
+                  </p>
+                </div>
+              )}
+
               {bookingError && (
                 <div
                   role="alert"
@@ -530,7 +553,7 @@ export default function PublicEventDetailPage({
                                 )}
                               </div>
 
-                              {statusInfo.available && (
+                              {statusInfo.available && !event.salesPaused && (
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
@@ -609,14 +632,24 @@ export default function PublicEventDetailPage({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={selectedItems.length === 0}
-                    onClick={handleProceedToReview}
-                    className="btn-v2 btn-v2--primary w-full"
-                  >
-                    Review & Checkout →
-                  </button>
+                  {event.salesPaused ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="btn-v2 btn-v2--outline w-full opacity-60 cursor-not-allowed"
+                    >
+                      Ticket Sales Temporarily Unavailable
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={selectedItems.length === 0}
+                      onClick={handleProceedToReview}
+                      className="btn-v2 btn-v2--primary w-full"
+                    >
+                      Review & Checkout →
+                    </button>
+                  )}
                 </>
               ) : (
                 <form onSubmit={handleCreateBooking} className="space-y-4">

@@ -32,6 +32,7 @@ import {
 } from "@/lib/payments/payment-providers";
 import { toMinorUnits } from "@/lib/utils";
 import { InitializePaymentInput } from "@/lib/validations/payment.schema";
+import { assertTicketSalesOpen } from "@/config/sales-pause";
 import {
   LedgerService,
   SYSTEM_LEDGER_ACCOUNTS,
@@ -242,6 +243,10 @@ export class PaymentService {
       };
     }
 
+    // Block initializing any brand-new payment checkout while sales are paused
+    // (already-initiated pending sessions above are allowed to complete without interruption)
+    assertTicketSalesOpen();
+
     // Resolve & validate organizer payment account
     const accountResolution = await this.resolveOrganizerPaymentAccount(
       booking.event.organizerId,
@@ -368,6 +373,8 @@ export class PaymentService {
     actorOrUserId: string | { userId?: string | null; guestAccessToken?: string },
     options?: TicketIssuanceOptions
   ) {
+    assertTicketSalesOpen();
+
     const actor =
       typeof actorOrUserId === "string"
         ? { userId: actorOrUserId }

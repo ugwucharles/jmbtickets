@@ -5,6 +5,7 @@ import { PaymentService } from "@/lib/payments/payment-service";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError } from "@/lib/api/api-error";
+import { assertTicketSalesOpen } from "@/config/sales-pause";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ function extractBearerToken(req: NextRequest): string | undefined {
 export const POST = withErrorHandler(
   async (req: NextRequest, context: { params: Promise<{ id: string }> }) => {
     requireValidOrigin(req);
+    assertTicketSalesOpen();
 
     const { id } = await context.params;
     if (!id || !id.trim()) {

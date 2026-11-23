@@ -67,3 +67,13 @@ export class TooManyRequestsError extends AppError {
     super(message, 429, code, details);
   }
 }
+
+export class ServiceUnavailableError extends AppError {
+  constructor(
+    message = "Service temporarily unavailable",
+    code = "SERVICE_UNAVAILABLE",
+    details?: unknown
+  ) {
+    super(message, 503, code, details);
+  }
+}
