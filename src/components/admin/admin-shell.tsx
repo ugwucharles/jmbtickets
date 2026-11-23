@@ -415,7 +415,7 @@ export function AdminShell({
 
       {/* Mobile Drawer */}
       {mobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex overflow-hidden">
+        <div className="fixed inset-0 z-50 lg:hidden flex justify-end overflow-hidden">
           {/* Backdrop */}
           <div
             className="fixed inset-0 bg-black/75 backdrop-blur-sm touch-none animate-in fade-in duration-200"
@@ -425,7 +425,7 @@ export function AdminShell({
           />
 
           {/* Drawer panel */}
-          <div className="relative w-72 max-w-[85vw] h-full shadow-2xl z-10 overscroll-contain animate-in slide-in-from-left duration-200">
+          <div className="relative w-72 max-w-[85vw] h-full shadow-2xl z-10 overscroll-contain animate-in slide-in-from-right duration-200">
             {SidebarContent}
           </div>
         </div>
