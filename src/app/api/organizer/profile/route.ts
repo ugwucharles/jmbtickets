@@ -5,13 +5,22 @@ import { requireValidOrigin } from "@/lib/auth/csrf";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { prisma } from "@/lib/prisma";
+import { isCleanDisplayName } from "@/lib/validations/auth.schema";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
 const organizerProfileSchema = z
   .object({
-    organizationName: z.string().trim().min(2).max(100),
+    organizationName: z
+      .string()
+      .trim()
+      .min(2)
+      .max(100)
+      .refine(
+        isCleanDisplayName,
+        "Organization name cannot contain HTML tags or links."
+      ),
     description: z.string().trim().max(1000).optional().nullable(),
     contactEmail: z.string().trim().email(),
     contactPhone: z.string().trim().optional().nullable(),

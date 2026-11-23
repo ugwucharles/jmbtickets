@@ -1,10 +1,29 @@
 import { z } from "zod";
 import { UserRole } from "@prisma/client";
 
+const SPAM_OR_HTML_PATTERN =
+  /[<>]|https?:\/\/|www\.|href\s*=|javascript:|hs=[a-f0-9]{16,}/i;
+
+export function isCleanDisplayName(value: string): boolean {
+  return !SPAM_OR_HTML_PATTERN.test(value);
+}
+
+const cleanNameError = "Cannot contain HTML tags, links, or promotional URLs.";
+
 export const registerSchema = z
   .object({
-    firstName: z.string().trim().min(1, "First name is required").max(50),
-    lastName: z.string().trim().min(1, "Last name is required").max(50),
+    firstName: z
+      .string()
+      .trim()
+      .min(1, "First name is required")
+      .max(50)
+      .refine(isCleanDisplayName, cleanNameError),
+    lastName: z
+      .string()
+      .trim()
+      .min(1, "Last name is required")
+      .max(50)
+      .refine(isCleanDisplayName, cleanNameError),
     email: z
       .string()
       .trim()
@@ -19,7 +38,12 @@ export const registerSchema = z
     passwordConfirmation: z.string().min(1, "Password confirmation is required"),
     phone: z.string().trim().optional(),
     accountType: z.enum(["CUSTOMER", "ORGANIZER"]).optional(),
-    organizationName: z.string().trim().max(100).optional(),
+    organizationName: z
+      .string()
+      .trim()
+      .max(100)
+      .refine((v) => !v || isCleanDisplayName(v), cleanNameError)
+      .optional(),
     // Client-supplied role is never trusted; accepted only to safely ignore legacy/tampered payloads
     role: z.nativeEnum(UserRole).optional(),
   })

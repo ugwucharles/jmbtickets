@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PaymentProvider } from "@prisma/client";
+import { isCleanDisplayName } from "@/lib/validations/auth.schema";
 
 export const adminOrganizerListQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
@@ -36,17 +37,23 @@ export const adminCreateOrganizerSchema = z
       .string()
       .trim()
       .min(2, "Organization name must be at least 2 characters.")
-      .max(120, "Organization name must be at most 120 characters."),
+      .max(120, "Organization name must be at most 120 characters.")
+      .refine(
+        isCleanDisplayName,
+        "Organization name cannot contain HTML tags or links."
+      ),
     firstName: z
       .string()
       .trim()
       .min(1, "Owner first name is required.")
-      .max(60),
+      .max(60)
+      .refine(isCleanDisplayName, "First name cannot contain HTML tags or links."),
     lastName: z
       .string()
       .trim()
       .min(1, "Owner last name is required.")
-      .max(60),
+      .max(60)
+      .refine(isCleanDisplayName, "Last name cannot contain HTML tags or links."),
     email: z
       .string()
       .trim()
