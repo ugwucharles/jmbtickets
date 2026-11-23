@@ -118,7 +118,7 @@ export function QrAccessGate({ children }: QrAccessGateProps) {
                 onClick={() => void loadStatus()}
                 className="btn-v2 btn-v2--outline btn-v2--sm w-full"
               >
-                Check Approval Status
+                Approval Pending
               </button>
             </>
           ) : (
