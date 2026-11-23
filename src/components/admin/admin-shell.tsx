@@ -390,14 +390,23 @@ export function AdminShell({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setMobileSidebarOpen(true)}
-            className="p-2 rounded-lg bg-white/10 border border-white/15 text-white flex items-center gap-1.5 text-xs font-bold"
-            aria-label="Open admin menu"
+            onClick={() => setMobileSidebarOpen((open) => !open)}
+            className="relative w-10 h-10 flex items-center justify-center focus:outline-none active:scale-95 transition-transform"
+            aria-label="Toggle admin menu"
+            aria-expanded={mobileSidebarOpen}
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-            <span>Admin Menu</span>
+            <span className="relative block w-5 h-3.5">
+              <span
+                className={`absolute right-0 h-[2.5px] rounded-full bg-white transition-all duration-300 ease-out ${
+                  mobileSidebarOpen ? "top-1/2 -translate-y-1/2 w-5 rotate-45" : "top-0 w-5"
+                }`}
+              />
+              <span
+                className={`absolute right-0 h-[2.5px] rounded-full bg-amber transition-all duration-300 ease-out ${
+                  mobileSidebarOpen ? "top-1/2 -translate-y-1/2 w-5 -rotate-45" : "top-2.5 w-3"
+                }`}
+              />
+            </span>
           </button>
         </div>
       </header>
