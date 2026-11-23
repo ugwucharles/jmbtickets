@@ -5,6 +5,11 @@ import Link from "next/link";
 import jsQR from "jsqr";
 import { Navbar } from "@/components/navigation/navbar";
 import { QrAccessGate } from "@/components/organizer/qr-access-gate";
+import {
+  ScanFeedbackAnimation,
+  ScanFeedbackState,
+} from "@/components/scanner/scan-feedback-animation";
+import { formatEventDateTime } from "@/lib/format";
 
 interface ScannableEvent {
   id: string;
@@ -184,6 +189,19 @@ export default function QRScannerPage() {
   const [scanOutcome, setScanOutcome] = useState<ScanOutcomeDisplay | null>(
     null
   );
+  const [activeFeedback, setActiveFeedback] =
+    useState<ScanFeedbackState | null>(null);
+  const feedbackSeqRef = useRef(0);
+
+  const presentScanOutcome = useCallback((outcome: ScanOutcomeDisplay) => {
+    setScanOutcome(outcome);
+    feedbackSeqRef.current += 1;
+    setActiveFeedback({ ...outcome, id: feedbackSeqRef.current });
+  }, []);
+
+  const dismissFeedbackOverlay = useCallback(() => {
+    setActiveFeedback(null);
+  }, []);
 
   // Recent scan summary
   const [summary, setSummary] = useState<{
@@ -329,7 +347,7 @@ export default function QRScannerPage() {
 
         if (res.ok && json.success && json.data) {
           const ticket = json.data.ticket;
-          setScanOutcome({
+          presentScanOutcome({
             tone: "success",
             heading: "Valid Ticket — Check-In Successful",
             code: "SUCCESS",
@@ -342,7 +360,7 @@ export default function QRScannerPage() {
           });
           setManualTicketNumber("");
         } else {
-          setScanOutcome(
+          presentScanOutcome(
             mapApiErrorToOutcome(
               res.status,
               json?.error?.code || "SCAN_FAILED",
@@ -354,7 +372,7 @@ export default function QRScannerPage() {
 
         void loadEventScans(selectedEventId);
       } catch (err) {
-        setScanOutcome({
+        presentScanOutcome({
           tone: "error",
           heading: "Network Error",
           code: "NETWORK_ERROR",
@@ -367,7 +385,7 @@ export default function QRScannerPage() {
         setVerifying(false);
       }
     },
-    [loadEventScans, selectedEventId]
+    [loadEventScans, presentScanOutcome, selectedEventId]
   );
 
   const scanVideoFrame = useCallback(() => {
@@ -383,7 +401,8 @@ export default function QRScannerPage() {
       video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
       video.videoWidth > 0 &&
       video.videoHeight > 0 &&
-      !verifying
+      !verifying &&
+      !activeFeedback
     ) {
       lastFrameTimeRef.current = now;
       canvas.width = video.videoWidth;
@@ -393,14 +412,14 @@ export default function QRScannerPage() {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: "dontInvert",
+          inversionAttempts: "attemptBoth",
         });
 
         if (decoded?.data) {
           const payload = decoded.data.trim();
           const last = lastScannedRef.current;
           const isSameRecent =
-            last && last.payload === payload && Date.now() - last.at < 2800;
+            last && last.payload === payload && Date.now() - last.at < 4000;
 
           if (!isSameRecent && payload.length > 0) {
             lastScannedRef.current = { payload, at: Date.now() };
@@ -411,7 +430,7 @@ export default function QRScannerPage() {
     }
 
     rafRef.current = requestAnimationFrame(scanVideoFrame);
-  }, [submitVerification, verifying]);
+  }, [activeFeedback, submitVerification, verifying]);
 
   useEffect(() => {
     if (cameraStatus === "active") {
@@ -672,7 +691,7 @@ export default function QRScannerPage() {
                           <div>
                             <span className="text-ink-muted">Checked In: </span>
                             <span className="text-ink">
-                              {new Date(scanOutcome.checkedInAt).toLocaleString()}
+                              {formatEventDateTime(scanOutcome.checkedInAt)} (WAT)
                             </span>
                           </div>
                         )}
@@ -886,6 +905,11 @@ export default function QRScannerPage() {
         )}
         </main>
       </QrAccessGate>
+
+      <ScanFeedbackAnimation
+        feedback={activeFeedback}
+        onDismiss={dismissFeedbackOverlay}
+      />
     </div>
   );
 }

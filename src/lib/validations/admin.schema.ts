@@ -5,22 +5,100 @@ export const adminOrganizerListQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
   verified: z.enum(["ALL", "VERIFIED", "UNVERIFIED"]).default("ALL"),
   status: z.enum(["ALL", "ACTIVE", "SUSPENDED"]).default("ALL"),
+  qrAccess: z.enum(["ALL", "APPROVED", "PENDING", "NONE"]).default("ALL"),
   page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 
 export const adminOrganizerActionSchema = z
   .object({
-    action: z.enum(["SUSPEND"], {
-      errorMap: () => ({
-        message: "Only SUSPEND is supported as an organizer account-control action.",
-      }),
-    }),
-    reason: z
+    action: z.enum(["VERIFY", "UNVERIFY", "SUSPEND", "REACTIVATE"]),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (
+      data.action === "SUSPEND" &&
+      (!data.reason || data.reason.trim().length < 3)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reason"],
+        message:
+          "A suspension reason (at least 3 characters) is required when suspending an organizer.",
+      });
+    }
+  });
+
+export const adminCreateOrganizerSchema = z
+  .object({
+    organizationName: z
       .string()
       .trim()
-      .min(3, "A suspension reason (at least 3 characters) is required when suspending an organizer.")
-      .max(500),
+      .min(2, "Organization name must be at least 2 characters.")
+      .max(120, "Organization name must be at most 120 characters."),
+    firstName: z
+      .string()
+      .trim()
+      .min(1, "Owner first name is required.")
+      .max(60),
+    lastName: z
+      .string()
+      .trim()
+      .min(1, "Owner last name is required.")
+      .max(60),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email("Please provide a valid login email address."),
+    username: z
+      .string()
+      .trim()
+      .max(40, "Username must be at most 40 characters.")
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined))
+      .refine(
+        (val) =>
+          val === undefined ||
+          (val.length >= 3 && /^[a-zA-Z0-9._-]+$/.test(val)),
+        {
+          message:
+            "Username must be at least 3 characters and contain only letters, numbers, dots, underscores, or hyphens.",
+        }
+      ),
+    phone: z
+      .string()
+      .trim()
+      .max(30)
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    contactEmail: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined))
+      .refine(
+        (val) =>
+          val === undefined || z.string().email().safeParse(val).success,
+        { message: "Contact email must be a valid email address." }
+      ),
+    contactPhone: z
+      .string()
+      .trim()
+      .max(30)
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters long.")
+      .max(128, "Password must be at most 128 characters long.")
+      .regex(/[A-Z]/, "Password must contain at least one uppercase letter.")
+      .regex(/[a-z]/, "Password must contain at least one lowercase letter.")
+      .regex(/[0-9]/, "Password must contain at least one number."),
+    isVerified: z.boolean().default(true),
+    grantQrAccess: z.boolean().default(false),
   })
   .strict();
 
@@ -76,6 +154,7 @@ export const adminPaymentAccountListQuerySchema = z.object({
 });
 
 export type AdminOrganizerActionInput = z.infer<typeof adminOrganizerActionSchema>;
+export type AdminCreateOrganizerInput = z.infer<typeof adminCreateOrganizerSchema>;
 export type AdminAnalyticsQueryInput = z.infer<typeof adminAnalyticsQuerySchema>;
 export type StaffAssignmentCreateInput = z.infer<typeof staffAssignmentCreateSchema>;
 export type AdminPaymentAccountUpdateInput = z.infer<typeof adminPaymentAccountUpdateSchema>;

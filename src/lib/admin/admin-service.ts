@@ -4,9 +4,18 @@ import {
   EventStatus,
   PaymentStatus,
   Prisma,
+  QrAccessStatus,
   TicketStatus,
+  UserRole,
 } from "@prisma/client";
-import { BadRequestError, NotFoundError } from "@/lib/api/api-error";
+import {
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+} from "@/lib/api/api-error";
+import { hashPassword } from "@/lib/auth/password";
+import { slugify } from "@/lib/events/event-service";
+import type { AdminCreateOrganizerInput } from "@/lib/validations/admin.schema";
 import { DEFAULT_CURRENCY } from "@/constants";
 
 function formatDayKey(date: Date): string {
@@ -221,11 +230,12 @@ export class AdminService {
     search?: string;
     verified?: "ALL" | "VERIFIED" | "UNVERIFIED";
     status?: "ALL" | "ACTIVE" | "SUSPENDED";
+    qrAccess?: "ALL" | "APPROVED" | "PENDING" | "NONE";
     page?: number;
     pageSize?: number;
   }) {
     const page = filters.page ?? 1;
-    const pageSize = filters.pageSize ?? 20;
+    const pageSize = filters.pageSize ?? 25;
     const skip = (page - 1) * pageSize;
 
     const where: Prisma.OrganizerProfileWhereInput = {};
@@ -235,6 +245,10 @@ export class AdminService {
     if (filters.status === "SUSPENDED") where.isSuspended = true;
     else if (filters.status === "ACTIVE") where.isSuspended = false;
 
+    if (filters.qrAccess && filters.qrAccess !== "ALL") {
+      where.qrAccessStatus = filters.qrAccess as QrAccessStatus;
+    }
+
     if (filters.search) {
       const q = filters.search.trim();
       if (q) {
@@ -243,6 +257,7 @@ export class AdminService {
           { slug: { contains: q, mode: "insensitive" } },
           { contactEmail: { contains: q, mode: "insensitive" } },
           { user: { email: { contains: q, mode: "insensitive" } } },
+          { user: { username: { contains: q, mode: "insensitive" } } },
           { user: { firstName: { contains: q, mode: "insensitive" } } },
           { user: { lastName: { contains: q, mode: "insensitive" } } },
         ];
@@ -275,6 +290,7 @@ export class AdminService {
             select: {
               id: true,
               email: true,
+              username: true,
               firstName: true,
               lastName: true,
               isActive: true,
@@ -401,12 +417,16 @@ export class AdminService {
         isSuspended: true,
         suspendedAt: true,
         suspendedReason: true,
+        qrAccessStatus: true,
+        qrAccessRequestedAt: true,
+        qrAccessReviewedAt: true,
         createdAt: true,
         updatedAt: true,
         user: {
           select: {
             id: true,
             email: true,
+            username: true,
             firstName: true,
             lastName: true,
             phone: true,
@@ -537,6 +557,12 @@ export class AdminService {
         suspendedAt: organizer.suspendedAt
           ? organizer.suspendedAt.toISOString()
           : null,
+        qrAccessRequestedAt: organizer.qrAccessRequestedAt
+          ? organizer.qrAccessRequestedAt.toISOString()
+          : null,
+        qrAccessReviewedAt: organizer.qrAccessReviewedAt
+          ? organizer.qrAccessReviewedAt.toISOString()
+          : null,
         createdAt: organizer.createdAt.toISOString(),
         updatedAt: organizer.updatedAt.toISOString(),
         user: {
@@ -580,22 +606,158 @@ export class AdminService {
   }
 
   /**
-   * Executes SUSPEND on an organizer profile.
-   * Separate VERIFY, UNVERIFY, and REACTIVATE actions are disabled per client requirements.
+   * Creates a new ORGANIZER user + OrganizerProfile directly from the Admin panel.
+   * Marks emailVerified immediately, optionally verifies the organizer and/or grants QR access,
+   * and writes an AuditLog record in the same transaction.
+   */
+  static async createOrganizerAccount(
+    actorUserId: string,
+    input: AdminCreateOrganizerInput
+  ) {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const normalizedUsername = input.username?.trim() || null;
+
+    const existingEmail = await prisma.user.findFirst({
+      where: {
+        email: { equals: normalizedEmail, mode: "insensitive" },
+      },
+      select: { id: true },
+    });
+    if (existingEmail) {
+      throw new ConflictError(
+        "An account with this email address already exists."
+      );
+    }
+
+    if (normalizedUsername) {
+      const existingUsername = await prisma.user.findFirst({
+        where: {
+          username: { equals: normalizedUsername, mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+      if (existingUsername) {
+        throw new ConflictError("This username is already taken.");
+      }
+    }
+
+    const baseSlug =
+      slugify(input.organizationName) ||
+      slugify(`${input.firstName}-${input.lastName}`) ||
+      "organizer";
+    let slug = baseSlug;
+    let suffix = 0;
+    while (await prisma.organizerProfile.findUnique({ where: { slug }, select: { id: true } })) {
+      suffix += 1;
+      slug = `${baseSlug}-${Date.now().toString(36).slice(-4)}${suffix > 1 ? `-${suffix}` : ""}`;
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    const now = new Date();
+    const qrAccessStatus = input.grantQrAccess
+      ? QrAccessStatus.APPROVED
+      : QrAccessStatus.NONE;
+
+    const created = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          email: normalizedEmail,
+          username: normalizedUsername,
+          passwordHash,
+          firstName: input.firstName.trim(),
+          lastName: input.lastName.trim(),
+          phone: input.phone || null,
+          role: UserRole.ORGANIZER,
+          emailVerified: now,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          role: true,
+          isActive: true,
+          createdAt: true,
+        },
+      });
+
+      const profile = await tx.organizerProfile.create({
+        data: {
+          userId: user.id,
+          organizationName: input.organizationName.trim(),
+          slug,
+          contactEmail: input.contactEmail || normalizedEmail,
+          contactPhone: input.contactPhone || input.phone || null,
+          isVerified: input.isVerified,
+          isSuspended: false,
+          qrAccessStatus,
+          qrAccessReviewedAt: input.grantQrAccess ? now : null,
+        },
+        select: {
+          id: true,
+          userId: true,
+          organizationName: true,
+          slug: true,
+          contactEmail: true,
+          contactPhone: true,
+          isVerified: true,
+          isSuspended: true,
+          qrAccessStatus: true,
+          qrAccessRequestedAt: true,
+          qrAccessReviewedAt: true,
+          createdAt: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: actorUserId,
+          action: "ORGANIZER_CREATED_BY_ADMIN",
+          entityType: "OrganizerProfile",
+          entityId: profile.id,
+          metadata: {
+            organizationName: profile.organizationName,
+            slug: profile.slug,
+            ownerEmail: user.email,
+            username: user.username,
+            isVerified: profile.isVerified,
+            qrAccessStatus: profile.qrAccessStatus,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      return { user, profile };
+    });
+
+    return {
+      ...created.profile,
+      qrAccessRequestedAt: created.profile.qrAccessRequestedAt
+        ? created.profile.qrAccessRequestedAt.toISOString()
+        : null,
+      qrAccessReviewedAt: created.profile.qrAccessReviewedAt
+        ? created.profile.qrAccessReviewedAt.toISOString()
+        : null,
+      createdAt: created.profile.createdAt.toISOString(),
+      user: {
+        ...created.user,
+        createdAt: created.user.createdAt.toISOString(),
+      },
+    };
+  }
+
+  /**
+   * Executes VERIFY, UNVERIFY, SUSPEND, or REACTIVATE on an organizer profile.
    * Never deletes bookings or ticket records when suspending. Always records AuditLog.
    */
   static async performOrganizerAction(params: {
     organizerId: string;
     actorUserId: string;
-    action: "SUSPEND";
+    action: "VERIFY" | "UNVERIFY" | "SUSPEND" | "REACTIVATE";
     reason?: string;
   }) {
-    if (params.action !== "SUSPEND") {
-      throw new BadRequestError(
-        "Only organizer suspension is supported as an account-control action."
-      );
-    }
-
     const existing = await prisma.organizerProfile.findUnique({
       where: { id: params.organizerId },
       select: {
@@ -611,12 +773,42 @@ export class AdminService {
       throw new NotFoundError("Organizer profile not found.");
     }
 
-    const updateData: Prisma.OrganizerProfileUpdateInput = {
-      isSuspended: true,
-      suspendedAt: new Date(),
-      suspendedReason: params.reason?.trim() || "Suspended by Super Admin",
-    };
-    const auditAction = "ORGANIZER_SUSPENDED";
+    let updateData: Prisma.OrganizerProfileUpdateInput;
+    let auditAction: string;
+
+    switch (params.action) {
+      case "VERIFY":
+        updateData = { isVerified: true };
+        auditAction = "ORGANIZER_VERIFIED";
+        break;
+      case "UNVERIFY":
+        updateData = { isVerified: false };
+        auditAction = "ORGANIZER_UNVERIFIED";
+        break;
+      case "SUSPEND":
+        if (!params.reason || params.reason.trim().length < 3) {
+          throw new BadRequestError(
+            "A suspension reason (at least 3 characters) is required when suspending an organizer."
+          );
+        }
+        updateData = {
+          isSuspended: true,
+          suspendedAt: new Date(),
+          suspendedReason: params.reason.trim(),
+        };
+        auditAction = "ORGANIZER_SUSPENDED";
+        break;
+      case "REACTIVATE":
+        updateData = {
+          isSuspended: false,
+          suspendedAt: null,
+          suspendedReason: null,
+        };
+        auditAction = "ORGANIZER_REACTIVATED";
+        break;
+      default:
+        throw new BadRequestError("Unsupported organizer governance action.");
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       const record = await tx.organizerProfile.update({
@@ -645,7 +837,7 @@ export class AdminService {
             newVerified: record.isVerified,
             previousSuspended: existing.isSuspended,
             newSuspended: record.isSuspended,
-            reason: params.reason || null,
+            reason: params.reason?.trim() || null,
           } as Prisma.InputJsonValue,
         },
       });

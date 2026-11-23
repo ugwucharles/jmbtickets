@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import { formatCount } from "@/lib/format";
 
 interface OrganizerDetailResponse {
   organizer: {
@@ -18,10 +19,14 @@ interface OrganizerDetailResponse {
     isSuspended: boolean;
     suspendedAt: string | null;
     suspendedReason: string | null;
+    qrAccessStatus?: "NONE" | "PENDING" | "APPROVED";
+    qrAccessRequestedAt?: string | null;
+    qrAccessReviewedAt?: string | null;
     createdAt: string;
     user: {
       id: string;
       email: string;
+      username?: string | null;
       firstName: string;
       lastName: string;
       phone: string | null;
@@ -78,6 +83,7 @@ export default function AdminOrganizerDetailPage() {
   const [detail, setDetail] = useState<OrganizerDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
 
@@ -88,6 +94,7 @@ export default function AdminOrganizerDetailPage() {
     try {
       const res = await fetch(`/api/admin/organizers/${organizerId}`, {
         credentials: "include",
+        cache: "no-store",
       });
       const json = await res.json();
       if (json.success) {
@@ -111,6 +118,7 @@ export default function AdminOrganizerDetailPage() {
   ) => {
     setBusy(true);
     setError(null);
+    setFeedback(null);
     try {
       const res = await fetch(`/api/admin/organizers/${organizerId}`, {
         method: "PATCH",
@@ -127,6 +135,45 @@ export default function AdminOrganizerDetailPage() {
         return;
       }
       setReason("");
+      const messages: Record<typeof action, string> = {
+        VERIFY: "Organizer verified. They can now create and publish events.",
+        UNVERIFY: "Organizer verification removed.",
+        SUSPEND: "Organizer account suspended.",
+        REACTIVATE: "Organizer account reactivated.",
+      };
+      setFeedback(messages[action]);
+      await loadDetail();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQrAccessDecision = async (
+    action: "APPROVE" | "KEEP_PENDING" | "REVOKE"
+  ) => {
+    setBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/organizers/${organizerId}/qr-access`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ action }),
+      });
+      const json = await res.json();
+      if (!json.success) {
+        setError(json.error?.message || "Failed to update QR access status.");
+        return;
+      }
+      const messages: Record<typeof action, string> = {
+        APPROVE: "QR Scanner & Entrance Agents access granted.",
+        KEEP_PENDING: "QR access status kept pending.",
+        REVOKE: "QR Scanner & Entrance Agents access removed for this organizer.",
+      };
+      setFeedback(messages[action]);
       await loadDetail();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
@@ -141,6 +188,7 @@ export default function AdminOrganizerDetailPage() {
   ) => {
     setBusy(true);
     setError(null);
+    setFeedback(null);
     try {
       const res = await fetch(`/api/admin/payment-accounts/${accountId}`, {
         method: "PATCH",
@@ -167,7 +215,9 @@ export default function AdminOrganizerDetailPage() {
     <AdminShell
       title={org?.organizationName || "Organizer Inspection"}
       description={
-        org ? `Profile slug: ${org.slug} · Owner: ${org.user.email}` : "Loading organizer profile..."
+        org
+          ? `Profile slug: ${org.slug} · Owner: ${org.user.email}`
+          : "Loading organizer profile..."
       }
       actions={
         <Link href="/admin/organizers" className="btn-v2 btn-v2--outline btn-v2--sm">
@@ -178,6 +228,19 @@ export default function AdminOrganizerDetailPage() {
       {error && (
         <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
           {error}
+        </div>
+      )}
+
+      {feedback && (
+        <div className="p-4 rounded-sm bg-positive/10 border border-positive/30 text-sm text-positive flex items-center justify-between gap-3">
+          <span>{feedback}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-xs font-semibold underline shrink-0"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -202,6 +265,67 @@ export default function AdminOrganizerDetailPage() {
                 ) : (
                   <span className="badge-v2 badge-v2--positive">Active Account</span>
                 )}
+                {org.qrAccessStatus === "APPROVED" ? (
+                  <span className="badge-v2 badge-v2--positive">QR Enabled</span>
+                ) : org.qrAccessStatus === "PENDING" ? (
+                  <span className="badge-v2 badge-v2--amber">QR Access Pending</span>
+                ) : (
+                  <span className="badge-v2 badge-v2--neutral">No QR Access</span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!org.isVerified ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void performOrgAction("VERIFY")}
+                    className="btn-v2 btn-v2--primary btn-v2--sm"
+                  >
+                    Verify Organizer
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void performOrgAction("UNVERIFY")}
+                    className="btn-v2 btn-v2--outline btn-v2--sm"
+                  >
+                    Revoke Verification
+                  </button>
+                )}
+
+                {org.qrAccessStatus === "APPROVED" ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleQrAccessDecision("REVOKE")}
+                    className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
+                  >
+                    Remove QR Access
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleQrAccessDecision("APPROVE")}
+                      className="btn-v2 btn-v2--primary btn-v2--sm"
+                    >
+                      Grant QR Access
+                    </button>
+                    {org.qrAccessStatus === "PENDING" && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleQrAccessDecision("REVOKE")}
+                        className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
+                      >
+                        Deny QR Request
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             </div>
 
@@ -224,13 +348,23 @@ export default function AdminOrganizerDetailPage() {
                 </button>
               </div>
             ) : (
-              <p className="text-xs text-critical">
-                Suspended at{" "}
-                {org.suspendedAt
-                  ? new Date(org.suspendedAt).toLocaleString()
-                  : "N/A"}{" "}
-                — Reason: {org.suspendedReason || "No reason recorded"}
-              </p>
+              <div className="pt-3 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-critical">
+                  Suspended at{" "}
+                  {org.suspendedAt
+                    ? new Date(org.suspendedAt).toLocaleString()
+                    : "N/A"}{" "}
+                  — Reason: {org.suspendedReason || "No reason recorded"}
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void performOrgAction("REACTIVATE")}
+                  className="btn-v2 btn-v2--primary btn-v2--sm shrink-0"
+                >
+                  Reactivate Account
+                </button>
+              </div>
             )}
           </div>
 
@@ -238,12 +372,18 @@ export default function AdminOrganizerDetailPage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="card-v2 p-5 bg-paper space-y-2 text-sm">
               <h2 className="font-display text-lg font-bold text-ink">
-                Profile & Contact Info
+                Profile &amp; Contact Info
               </h2>
               <p>
                 <span className="font-semibold text-ink">Owner:</span>{" "}
                 {org.user.firstName} {org.user.lastName} ({org.user.email})
               </p>
+              {org.user.username && (
+                <p>
+                  <span className="font-semibold text-ink">Username:</span> @
+                  {org.user.username}
+                </p>
+              )}
               <p>
                 <span className="font-semibold text-ink">Contact Email:</span>{" "}
                 {org.contactEmail}
@@ -263,19 +403,19 @@ export default function AdminOrganizerDetailPage() {
 
             <div className="card-v2 p-5 bg-paper space-y-2 text-sm">
               <h2 className="font-display text-lg font-bold text-ink">
-                Booking & Gross Volume Summary
+                Booking &amp; Gross Volume Summary
               </h2>
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div>
                   <span className="text-xs text-ink-muted block">Total Bookings</span>
                   <span className="font-display text-xl font-bold text-ink">
-                    {detail.bookingSummary.totalBookings}
+                    {formatCount(detail.bookingSummary.totalBookings)}
                   </span>
                 </div>
                 <div>
                   <span className="text-xs text-ink-muted block">Confirmed</span>
                   <span className="font-display text-xl font-bold text-positive">
-                    {detail.bookingSummary.confirmedBookings}
+                    {formatCount(detail.bookingSummary.confirmedBookings)}
                   </span>
                 </div>
                 <div>
@@ -283,9 +423,9 @@ export default function AdminOrganizerDetailPage() {
                     Pending / Cancelled / Refunded
                   </span>
                   <span className="font-semibold text-ink">
-                    {detail.bookingSummary.pendingBookings} /{" "}
-                    {detail.bookingSummary.cancelledBookings} /{" "}
-                    {detail.bookingSummary.refundedBookings}
+                    {formatCount(detail.bookingSummary.pendingBookings)} /{" "}
+                    {formatCount(detail.bookingSummary.cancelledBookings)} /{" "}
+                    {formatCount(detail.bookingSummary.refundedBookings)}
                   </span>
                 </div>
                 <div>
@@ -365,14 +505,17 @@ export default function AdminOrganizerDetailPage() {
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             <div className="card-v2 p-5 bg-paper space-y-3">
               <h2 className="font-display text-lg font-bold text-ink">
-                Events ({org.events.length})
+                Events ({formatCount(org.events.length)})
               </h2>
               {org.events.length === 0 ? (
                 <p className="text-sm text-ink-muted">No events created yet.</p>
               ) : (
                 <div className="divide-y divide-line text-sm">
                   {org.events.map((ev) => (
-                    <div key={ev.id} className="py-2.5 flex items-center justify-between gap-2">
+                    <div
+                      key={ev.id}
+                      className="py-2.5 flex items-center justify-between gap-2"
+                    >
                       <div>
                         <Link
                           href={`/admin/events/${ev.id}`}
@@ -382,7 +525,8 @@ export default function AdminOrganizerDetailPage() {
                         </Link>
                         <p className="text-xs text-ink-muted">
                           {new Date(ev.startsAt).toLocaleDateString()} ·{" "}
-                          {ev._count.bookings} bookings · {ev._count.tickets} tickets
+                          {formatCount(ev._count.bookings)} bookings ·{" "}
+                          {formatCount(ev._count.tickets)} tickets
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -404,7 +548,7 @@ export default function AdminOrganizerDetailPage() {
 
             <div className="card-v2 p-5 bg-paper space-y-3">
               <h2 className="font-display text-lg font-bold text-ink">
-                Governance & Audit History
+                Governance &amp; Audit History
               </h2>
               {detail.auditLogs.length === 0 ? (
                 <p className="text-sm text-ink-muted">No audit logs found.</p>

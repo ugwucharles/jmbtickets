@@ -117,23 +117,20 @@ export class TicketScanService {
       if (!actor.organizerProfile?.id) {
         return [];
       }
-      let suspended = actor.organizerProfile.isSuspended;
-      let suspendedReason = actor.organizerProfile.suspendedReason;
-      if (suspended === undefined) {
-        const orgProfile = await prisma.organizerProfile.findUnique({
-          where: { id: actor.organizerProfile.id },
-          select: { isSuspended: true, suspendedReason: true },
-        });
-        suspended = orgProfile?.isSuspended;
-        suspendedReason = orgProfile?.suspendedReason;
-      }
-      if (suspended) {
+      const orgProfile = await prisma.organizerProfile.findUnique({
+        where: { id: actor.organizerProfile.id },
+        select: { isSuspended: true, suspendedReason: true, qrAccessStatus: true },
+      });
+      if (orgProfile?.isSuspended) {
         throw new ForbiddenError(
-          suspendedReason
-            ? `Organizer account is suspended: ${suspendedReason}`
+          orgProfile.suspendedReason
+            ? `Organizer account is suspended: ${orgProfile.suspendedReason}`
             : "Your organizer account is suspended and cannot access scanner event listings.",
           "ORGANIZER_SUSPENDED"
         );
+      }
+      if (!orgProfile || orgProfile.qrAccessStatus !== "APPROVED") {
+        return [];
       }
       return prisma.event.findMany({
         where: {
@@ -285,7 +282,7 @@ export class TicketScanService {
       if (actor.organizerProfile?.id === event.organizerId) {
         const orgProfile = await prisma.organizerProfile.findUnique({
           where: { id: event.organizerId },
-          select: { isSuspended: true, suspendedReason: true },
+          select: { isSuspended: true, suspendedReason: true, qrAccessStatus: true },
         });
         if (orgProfile?.isSuspended) {
           throw new ForbiddenError(
@@ -293,6 +290,12 @@ export class TicketScanService {
               ? `Organizer account is suspended: ${orgProfile.suspendedReason}`
               : "Your organizer account is suspended and cannot perform organizer operations.",
             "ORGANIZER_SUSPENDED"
+          );
+        }
+        if (!orgProfile || orgProfile.qrAccessStatus !== "APPROVED") {
+          throw new ForbiddenError(
+            "QR scanner privileges require administrator approval.",
+            "QR_ACCESS_NOT_APPROVED"
           );
         }
         return event;
@@ -345,7 +348,8 @@ export class TicketScanService {
     );
 
     const qrRaw = input.qrPayload?.trim();
-    const manualNumber = input.ticketNumber?.trim().toUpperCase();
+    const manualRaw = input.ticketNumber?.trim();
+    const manualNumber = manualRaw?.toUpperCase();
 
     if (!qrRaw && !manualNumber) {
       throw new BadRequestError(
@@ -364,7 +368,14 @@ export class TicketScanService {
       signature: string;
     } | null = null;
 
-    if (qrRaw && !decodeTicketQRPayload(qrRaw)) {
+    const decodedQrEnvelope = qrRaw ? decodeTicketQRPayload(qrRaw) : null;
+    const isWrappedLegacyQr = Boolean(
+      decodedQrEnvelope &&
+        decodedQrEnvelope.data.keyId === "legacy-v1" &&
+        decodedQrEnvelope.signature === "LEGACY_TICKET_MIGRATED"
+    );
+
+    if (qrRaw && !decodedQrEnvelope) {
       if (qrRaw.includes("__")) {
         if (
           qrRaw.includes("___") ||
@@ -380,18 +391,22 @@ export class TicketScanService {
       }
     }
 
-    const legacyMatch = qrRaw ? qrRaw.match(LEGACY_QR_REGEX) : null;
-    const isLegacyQr = Boolean(legacyMatch);
+    const legacyMatch = qrRaw
+      ? qrRaw.match(LEGACY_QR_REGEX)
+      : manualRaw
+      ? manualRaw.match(LEGACY_QR_REGEX)
+      : null;
+    const isLegacyQr = Boolean(legacyMatch) || isWrappedLegacyQr;
 
     let ticketRecord: ScannedTicketRecord | null = null;
 
-    if (isLegacyQr) {
-      const legacyBookingRef = legacyMatch![1].trim();
-      const legacyIndex = parseInt(legacyMatch![2], 10);
+    if (legacyMatch) {
+      const legacyBookingRef = legacyMatch[1].trim();
+      const legacyIndex = parseInt(legacyMatch[2], 10);
 
       if (legacyIndex < 1 || !Number.isInteger(legacyIndex)) {
         throw new BadRequestError(
-          `Invalid ticket index: "${legacyMatch![2]}" must be a positive integer.`,
+          `Invalid ticket index: "${legacyMatch[2]}" must be a positive integer.`,
           "INVALID_TICKET_INDEX"
         );
       }
@@ -455,6 +470,13 @@ export class TicketScanService {
 
       ticketRecord = matched;
       lookupTicketNumber = ticketRecord.ticketNumber;
+    } else if (isWrappedLegacyQr && decodedQrEnvelope) {
+      // Handles any legacy-v1 JMBT1 QR rendered before buildTicketQrPayload switched to raw legacy format
+      lookupTicketNumber = decodedQrEnvelope.data.ticketNumber.trim();
+      verifiedQrData = {
+        ...decodedQrEnvelope.data,
+        signature: decodedQrEnvelope.signature,
+      };
     } else if (qrRaw) {
       const verification = verifyTicketQRPayloadServerSide(
         qrRaw,
@@ -486,26 +508,30 @@ export class TicketScanService {
         );
       }
 
-      const decoded = decodeTicketQRPayload(qrRaw);
-      if (!decoded) {
+      if (!decodedQrEnvelope) {
         throw new BadRequestError(
           "Invalid or tampered QR: Payload could not be decoded.",
           "MALFORMED_QR"
         );
       }
 
-      lookupTicketNumber = verification.data.ticketNumber.trim().toUpperCase();
+      lookupTicketNumber = verification.data.ticketNumber.trim();
       verifiedQrData = {
         ...verification.data,
-        signature: decoded.signature,
+        signature: decodedQrEnvelope.signature,
       };
     } else {
-      lookupTicketNumber = manualNumber!;
+      lookupTicketNumber = manualRaw!;
     }
 
     if (!ticketRecord && lookupTicketNumber) {
-      ticketRecord = await prisma.individualTicket.findUnique({
-        where: { ticketNumber: lookupTicketNumber },
+      ticketRecord = await prisma.individualTicket.findFirst({
+        where: {
+          ticketNumber: {
+            equals: lookupTicketNumber,
+            mode: "insensitive",
+          },
+        },
         include: {
           ticketType: { select: { id: true, name: true } },
           event: { select: { id: true, title: true } },
@@ -535,6 +561,10 @@ export class TicketScanService {
       );
     }
 
+    const isMigratedLegacyTicketRecord =
+      ticketRecord.keyId === "legacy-v1" &&
+      ticketRecord.signature === "LEGACY_TICKET_MIGRATED";
+
     // Cross-verify QR payload metadata against canonical database row
     if (verifiedQrData) {
       if (verifiedQrData.eventId !== ticketRecord.eventId) {
@@ -554,7 +584,7 @@ export class TicketScanService {
           "INVALID_SIGNATURE"
         );
       }
-    } else if (!isLegacyQr) {
+    } else if (!isLegacyQr && !isMigratedLegacyTicketRecord) {
       // Manual ticket-number lookup still enforces trusted public key registry + signature integrity
       const reconstructedPayload = buildTicketQrPayload(ticketRecord);
       const manualCryptoCheck = verifyTicketQRPayloadServerSide(

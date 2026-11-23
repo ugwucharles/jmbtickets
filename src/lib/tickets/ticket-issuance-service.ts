@@ -25,6 +25,15 @@ export function buildTicketQrPayload(ticket: {
   keyId: string;
   signature: string;
 }): string {
+  // Migrated legacy PHP tickets use their exact legacy `<bookingRef>__<index>` payload
+  // so both old PHP PDFs and newly rendered PDFs/modals scan identically at the gate.
+  if (
+    ticket.keyId === "legacy-v1" &&
+    ticket.signature === "LEGACY_TICKET_MIGRATED"
+  ) {
+    return ticket.ticketNumber;
+  }
+
   return encodeTicketQRPayload(
     {
       ticketNumber: ticket.ticketNumber,
