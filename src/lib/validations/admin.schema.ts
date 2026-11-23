@@ -118,18 +118,43 @@ export const adminAnalyticsQuerySchema = z.object({
 export const staffAssignmentCreateSchema = z
   .object({
     organizerId: z.string().trim().min(1).optional(),
-    eventId: z.string().trim().min(1).optional().nullable(),
-    userId: z.string().trim().min(1).optional(),
-    email: z.string().trim().toLowerCase().email("Valid staff email is required").optional(),
-    firstName: z.string().trim().min(1).max(50).optional(),
-    lastName: z.string().trim().min(1).max(50).optional(),
+    eventId: z
+      .string()
+      .trim()
+      .optional()
+      .nullable()
+      .transform((val) => (val && val.length > 0 ? val : null)),
+    userId: z
+      .string()
+      .trim()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email("Valid staff email is required")
+      .optional(),
+    firstName: z
+      .string()
+      .trim()
+      .max(50, "First name must be at most 50 characters")
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
+    lastName: z
+      .string()
+      .trim()
+      .max(50, "Last name must be at most 50 characters")
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined)),
     password: z
       .string()
-      .min(8, "Password must be at least 8 characters long")
-      .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
-      .regex(/[a-z]/, "Password must contain at least one lowercase letter")
-      .regex(/[0-9]/, "Password must contain at least one number")
-      .optional(),
+      .max(128, "Password must be at most 128 characters")
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : undefined))
+      .refine((val) => val === undefined || val.length >= 6, {
+        message: "Password must be at least 6 characters long",
+      }),
   })
   .strict()
   .refine((data) => Boolean(data.userId || data.email), {

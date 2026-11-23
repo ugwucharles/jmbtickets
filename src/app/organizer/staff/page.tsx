@@ -98,7 +98,17 @@ export default function OrganizerStaffPage() {
       });
       const json = await res.json();
       if (!json.success) {
-        setError(json.error?.message || "Unable to assign staff scanner.");
+        const detailMsg = Array.isArray(json.error?.details)
+          ? json.error.details
+              .map((d: { field?: string; message?: string }) =>
+                d.field ? `${d.field}: ${d.message}` : d.message
+              )
+              .filter(Boolean)
+              .join(" · ")
+          : null;
+        setError(
+          detailMsg || json.error?.message || "Unable to assign staff scanner."
+        );
         return;
       }
       setSuccessMsg("Scanner staff assigned successfully.");

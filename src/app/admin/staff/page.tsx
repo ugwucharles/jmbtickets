@@ -49,6 +49,7 @@ export default function AdminStaffManagementPage() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -101,10 +102,23 @@ export default function AdminStaffManagementPage() {
       });
       const json = await res.json();
       if (!json.success) {
-        setError(json.error?.message || "Failed to assign staff.");
+        const detailMsg = Array.isArray(json.error?.details)
+          ? json.error.details
+              .map((d: { field?: string; message?: string }) =>
+                d.field ? `${d.field}: ${d.message}` : d.message
+              )
+              .filter(Boolean)
+              .join(" · ")
+          : null;
+        setError(
+          detailMsg || json.error?.message || "Failed to assign staff."
+        );
         return;
       }
-      setSuccessMsg("Staff scanner assignment created.");
+      const assignedEmail = email.trim().toLowerCase();
+      setSuccessMsg(
+        `Staff scanner assigned (${assignedEmail}). They can sign in at /login and open /scanner immediately.`
+      );
       setEmail("");
       setFirstName("");
       setLastName("");
@@ -227,41 +241,50 @@ export default function AdminStaffManagementPage() {
 
           <div>
             <label className="text-xs font-semibold text-ink block mb-1">
-              First Name (if new)
+              First Name (optional)
             </label>
             <input
               type="text"
               value={firstName}
               onChange={(e) => setFirstName(e.target.value)}
-              placeholder="Ada"
+              placeholder="Ada (optional)"
               className="input-v2 w-full"
             />
           </div>
 
           <div>
             <label className="text-xs font-semibold text-ink block mb-1">
-              Last Name (if new)
+              Last Name (optional)
             </label>
             <input
               type="text"
               value={lastName}
               onChange={(e) => setLastName(e.target.value)}
-              placeholder="Okafor"
+              placeholder="Okafor (optional)"
               className="input-v2 w-full"
             />
           </div>
 
           <div>
             <label className="text-xs font-semibold text-ink block mb-1">
-              Password (if new)
+              Password (if new — min 6 chars)
             </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Min 8 chars, Aa1"
-              className="input-v2 w-full"
-            />
+            <div className="flex gap-1.5">
+              <input
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Min 6 characters"
+                className="input-v2 w-full"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="btn-v2 btn-v2--outline btn-v2--sm shrink-0"
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
           </div>
         </div>
 

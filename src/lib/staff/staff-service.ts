@@ -226,21 +226,27 @@ export class StaffManagementService {
       : null;
 
     if (!staffUser) {
-      if (!params.email || !params.firstName || !params.lastName || !params.password) {
+      if (!params.email || !params.password) {
         throw new BadRequestError(
-          "Staff account not found. To provision a new STAFF_SCANNER account, provide email, firstName, lastName, and password.",
+          "Staff account not found. To create a new STAFF_SCANNER account, provide email and password (min 6 characters).",
           "STAFF_PROVISIONING_FIELDS_REQUIRED"
         );
       }
 
+      const normalizedEmail = params.email.trim().toLowerCase();
+      const emailPrefix = normalizedEmail.split("@")[0] || "Gate";
+      const fallbackFirstName =
+        emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1, 30);
+
       const hashed = await hashPassword(params.password);
       const createdUser = await prisma.user.create({
         data: {
-          email: params.email.trim().toLowerCase(),
-          firstName: params.firstName.trim(),
-          lastName: params.lastName.trim(),
+          email: normalizedEmail,
+          firstName: params.firstName?.trim() || fallbackFirstName,
+          lastName: params.lastName?.trim() || "Scanner",
           passwordHash: hashed,
           role: UserRole.STAFF_SCANNER,
+          emailVerified: new Date(),
           isActive: true,
         },
         select: {
