@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Footer } from "@/components/navigation/footer";
+import { ZoomLock } from "@/components/ui/zoom-lock";
 
 export const metadata: Metadata = {
   title: "JMBTicket Event Ticketing Platform",
@@ -20,6 +21,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  viewportFit: "cover",
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({
@@ -30,6 +33,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full">
       <body className="antialiased bg-paper text-ink-soft font-sans min-h-screen flex flex-col selection:bg-amber selection:text-ink">
+        <ZoomLock />
         <div className="flex-1 flex flex-col">{children}</div>
         <Footer />
       </body>

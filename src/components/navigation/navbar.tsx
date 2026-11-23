@@ -53,6 +53,21 @@ export function Navbar() {
     };
   }, [mobileMenuOpen]);
 
+  // Tint the browser status bar (time/date area) to match the dimmed overlay
+  useEffect(() => {
+    let meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.appendChild(meta);
+    }
+    const original = meta.content || "#ffffff";
+    if (mobileMenuOpen) meta.content = "#666666";
+    return () => {
+      if (meta) meta.content = original;
+    };
+  }, [mobileMenuOpen]);
+
   const isActive = (path: string) => {
     if (path === "/" && pathname === "/") return true;
     if (path !== "/" && pathname.startsWith(path)) return true;
@@ -284,7 +299,7 @@ export function Navbar() {
               {/* Top Dash — white on dark bg, dark on light bg */}
               <span
                 className={`absolute right-0 h-[2.5px] rounded-full transition-all duration-300 ease-out ${
-                  isWhiteBg ? "bg-ink" : "bg-white"
+                  isWhiteBg && !mobileMenuOpen ? "bg-ink" : "bg-white"
                 } ${
                   mobileMenuOpen ? "top-1/2 -translate-y-1/2 w-5 rotate-45" : "top-0 w-5"
                 }`}
