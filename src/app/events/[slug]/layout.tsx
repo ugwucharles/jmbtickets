@@ -1,11 +1,32 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { EventStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { formatEventDate, formatEventTime } from "@/lib/format";
 
-const SITE_URL = (
-  process.env.NEXT_PUBLIC_APP_URL || "https://www.jmbticket.com"
-).replace(/\/+$/, "");
+const DEFAULT_SITE_URL = "https://www.jmbticket.com";
+
+async function resolvePublicSiteUrl(): Promise<string> {
+  try {
+    const h = await headers();
+    const host = (h.get("x-forwarded-host") || h.get("host") || "").trim();
+    if (
+      host &&
+      !host.startsWith("localhost") &&
+      !host.startsWith("127.0.0.1") &&
+      !host.endsWith(".vercel.app")
+    ) {
+      return `https://${host}`;
+    }
+  } catch {
+    // ignore outside request scope
+  }
+  const envUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
+  if (envUrl && !envUrl.includes(".vercel.app") && !envUrl.includes("localhost")) {
+    return envUrl;
+  }
+  return DEFAULT_SITE_URL;
+}
 
 function stripHtml(raw: string): string {
   return raw
@@ -63,9 +84,10 @@ export async function generateMetadata({
       };
     }
 
-    const eventUrl = `${SITE_URL}/events/${encodeURIComponent(event.slug)}`;
+    const siteUrl = await resolvePublicSiteUrl();
+    const eventUrl = `${siteUrl}/events/${encodeURIComponent(event.slug)}`;
     const version = event.updatedAt.getTime();
-    const ogImageUrl = `${SITE_URL}/api/events/${encodeURIComponent(
+    const ogImageUrl = `${siteUrl}/api/events/${encodeURIComponent(
       event.slug
     )}/og-image?v=${version}`;
 

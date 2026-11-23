@@ -3,9 +3,12 @@ import "./globals.css";
 import { Footer } from "@/components/navigation/footer";
 import { ZoomLock } from "@/components/ui/zoom-lock";
 
-const SITE_URL = (
+const RAW_SITE_URL = (
   process.env.NEXT_PUBLIC_APP_URL || "https://www.jmbticket.com"
 ).replace(/\/+$/, "");
+const SITE_URL = RAW_SITE_URL.includes(".vercel.app")
+  ? "https://www.jmbticket.com"
+  : RAW_SITE_URL;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

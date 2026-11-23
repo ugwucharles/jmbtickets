@@ -169,8 +169,7 @@ export async function GET(
     }
   }
 
-  const origin =
-    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "") || req.nextUrl.origin;
+  const origin = req.nextUrl.origin;
   const loaded = await loadBannerBuffer(bannerUrl, origin);
   if (!loaded) {
     return new NextResponse("Not Found", { status: 404 });
