@@ -10,14 +10,14 @@ export const TICKET_SALES_PAUSED_MESSAGE =
  * 1. Environment variable `TICKET_SALES_PAUSED`:
  *    - "false" or "0" => sales OPEN
  *    - "true" or "1"  => sales PAUSED
- * 2. Fallback default: `DEFAULT_TICKET_SALES_PAUSED` (currently `true` — sales PAUSED).
+ * 2. Fallback default: `DEFAULT_TICKET_SALES_PAUSED` (currently `false` — sales OPEN).
  *
- * To re-enable ticket sales without a major code change:
- * - Option A (instant via Vercel): Set `TICKET_SALES_PAUSED=false` in Production
+ * To pause ticket sales without a major code change:
+ * - Option A (instant via Vercel): Set `TICKET_SALES_PAUSED=true` in Production
  *   Environment Variables and redeploy.
- * - Option B (in code): Change `DEFAULT_TICKET_SALES_PAUSED` below to `false` and deploy.
+ * - Option B (in code): Change `DEFAULT_TICKET_SALES_PAUSED` below to `true` and deploy.
  */
-const DEFAULT_TICKET_SALES_PAUSED = true;
+const DEFAULT_TICKET_SALES_PAUSED = false;
 
 export function isTicketSalesPaused(): boolean {
   const raw = process.env.TICKET_SALES_PAUSED?.trim().toLowerCase();
