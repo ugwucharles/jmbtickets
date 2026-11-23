@@ -48,7 +48,6 @@ interface PublicEventDetail {
     description?: string | null;
     logoUrl?: string | null;
     website?: string | null;
-    contactEmail: string;
     isVerified: boolean;
   };
 }
@@ -386,16 +385,6 @@ export default function PublicEventDetailPage({
                   </span>
                 </div>
               </div>
-
-              <span className="text-xs text-ink-muted">
-                Contact:{" "}
-                <a
-                  href={`mailto:${event.organizer.contactEmail}`}
-                  className="text-accent hover:underline font-semibold"
-                >
-                  {event.organizer.contactEmail}
-                </a>
-              </span>
             </div>
           </div>
         </div>

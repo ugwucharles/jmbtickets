@@ -218,7 +218,6 @@ export class EventService {
             slug: true,
             description: true,
             logoUrl: true,
-            contactEmail: true,
             website: true,
             isVerified: true,
           },

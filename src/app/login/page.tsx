@@ -39,6 +39,8 @@ export default function LoginPage() {
       let targetRedirect =
         role === "SUPER_ADMIN"
           ? "/admin"
+          : role === "ORGANIZER"
+          ? "/organizer/dashboard"
           : role === "STAFF_SCANNER"
           ? "/scanner"
           : "/profile";
