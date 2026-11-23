@@ -99,6 +99,8 @@ export default function AdminFinancialsPage() {
   const [tab, setTab] = useState<
     "overview" | "payments" | "exceptions" | "journals" | "refunds" | "audit"
   >("overview");
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const LEDGER_PAGE_SIZE = 10;
   const [data, setData] = useState<AdminFinancialOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -131,7 +133,7 @@ export default function AdminFinancialsPage() {
   return (
     <AdminShell
       title="Platform Financial Management"
-      description="SUPER_ADMIN ledger inspection, Paystack payment monitoring, reconciliation exceptions, double-entry journals, and refund approvals."
+      description="Paystack payment monitoring, ledger accounts, reconciliation exceptions, double-entry journals, and refund approvals."
     >
       {!isSuperAdmin && !authLoading ? (
         <div className="p-5 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
@@ -218,9 +220,26 @@ export default function AdminFinancialsPage() {
                   </div>
 
                   <div className="card-v2 p-5 bg-paper space-y-3">
-                    <h2 className="font-display text-base font-bold text-ink">
-                      Ledger Accounts ({data.ledgerAccounts.length})
-                    </h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="font-display text-base font-bold text-ink">
+                        Ledger Accounts ({data.ledgerAccounts.length})
+                      </h2>
+                      {data.ledgerAccounts.length > 0 && (
+                        <span className="text-xs text-ink-muted">
+                          Showing{" "}
+                          {Math.min(
+                            (ledgerPage - 1) * LEDGER_PAGE_SIZE + 1,
+                            data.ledgerAccounts.length
+                          )}
+                          –
+                          {Math.min(
+                            ledgerPage * LEDGER_PAGE_SIZE,
+                            data.ledgerAccounts.length
+                          )}{" "}
+                          of {data.ledgerAccounts.length}
+                        </span>
+                      )}
+                    </div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead>
@@ -232,7 +251,12 @@ export default function AdminFinancialsPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
-                          {data.ledgerAccounts.map((a) => (
+                          {data.ledgerAccounts
+                            .slice(
+                              (ledgerPage - 1) * LEDGER_PAGE_SIZE,
+                              ledgerPage * LEDGER_PAGE_SIZE
+                            )
+                            .map((a) => (
                             <tr key={a.id}>
                               <td className="py-2 pr-3 font-mono text-ink">
                                 {a.code}
@@ -249,6 +273,50 @@ export default function AdminFinancialsPage() {
                         </tbody>
                       </table>
                     </div>
+                    {data.ledgerAccounts.length > LEDGER_PAGE_SIZE && (
+                      <div className="flex items-center justify-between pt-2 border-t border-line text-xs">
+                        <span className="text-ink-muted">
+                          Page {ledgerPage} of{" "}
+                          {Math.ceil(
+                            data.ledgerAccounts.length / LEDGER_PAGE_SIZE
+                          )}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={ledgerPage <= 1}
+                            onClick={() =>
+                              setLedgerPage((p) => Math.max(1, p - 1))
+                            }
+                            className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
+                          >
+                            Previous
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              ledgerPage >=
+                              Math.ceil(
+                                data.ledgerAccounts.length / LEDGER_PAGE_SIZE
+                              )
+                            }
+                            onClick={() =>
+                              setLedgerPage((p) =>
+                                Math.min(
+                                  Math.ceil(
+                                    data.ledgerAccounts.length / LEDGER_PAGE_SIZE
+                                  ),
+                                  p + 1
+                                )
+                              )
+                            }
+                            className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
+                          >
+                            Next
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
