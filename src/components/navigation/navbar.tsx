@@ -76,6 +76,8 @@ export function Navbar() {
   const canScanTickets = canUserAccessScanner(user?.role);
   const isSuperAdmin = canUserAccessSuperAdmin(user?.role);
   const isStaffScanner = user?.role === "STAFF_SCANNER";
+  const showOrganizerNav =
+    canManageEvents && !isSuperAdmin && user?.role !== "ADMIN";
 
   const handleSignOut = () => {
     void signOutClient();
@@ -204,7 +206,7 @@ export function Navbar() {
               </Link>
             )}
 
-            {canManageEvents && (
+            {showOrganizerNav && (
               <>
                 <Link
                   href="/organizer/dashboard"
@@ -463,7 +465,7 @@ export function Navbar() {
                       </Link>
                     )}
 
-                    {canManageEvents && (
+                    {showOrganizerNav && (
                       <>
                         <Link
                           href="/organizer/dashboard"
