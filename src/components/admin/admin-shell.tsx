@@ -252,12 +252,11 @@ export function AdminShell({
           <p className="font-display text-sm font-bold text-white truncate leading-tight">
             {user.firstName ? `${user.firstName} ${user.lastName || ""}` : user.email}
           </p>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber">
+          <div className="mt-0.5 space-y-0.5">
+            <span className="block text-[10px] font-extrabold uppercase tracking-widest text-amber whitespace-nowrap">
               Super Admin
             </span>
-            <span className="text-white/30">•</span>
-            <span className="text-[10px] text-white/60 truncate">
+            <span className="block text-[11px] text-white/60 truncate">
               {user.email}
             </span>
           </div>
