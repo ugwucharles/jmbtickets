@@ -11,12 +11,49 @@ import {
   useAuthSession,
 } from "@/lib/auth/use-auth-session";
 
+function formatKoboNgn(koboStr: string | undefined): string {
+  const kobo = BigInt(koboStr || "0");
+  const naira = Number(kobo) / 100;
+  return new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    maximumFractionDigits: 2,
+  }).format(naira);
+}
+
+interface EventSalesBreakdown {
+  eventId: string;
+  title: string;
+  slug: string;
+  status: string;
+  startsAt: string;
+  currency: string;
+  ticketsSold: number;
+  totalCapacity: number;
+  availableCapacity: number;
+  completedOrders: number;
+  grossSalesKobo: string;
+  platformCommissionKobo: string;
+  organizerProceedsKobo: string;
+}
+
 interface DashboardData {
   profile: {
     organizationName: string;
     slug: string;
     isVerified: boolean;
   };
+  salesSummary?: {
+    totalTicketsSold: number;
+    completedOrders: number;
+    grossSalesKobo: string;
+    platformCommissionKobo: string;
+    processingFeesKobo: string;
+    organizerProceedsKobo: string;
+    completedPaymentCount: number;
+    failedPaymentCount: number;
+  };
+  salesByEvent?: EventSalesBreakdown[];
   stats: {
     totalEvents: number;
     publishedEvents: number;
@@ -178,9 +215,9 @@ export default function OrganizerDashboardPage() {
           </div>
         )}
 
-        {/* Metrics Grid */}
+        {/* Metrics Grid — Sales & Events Overview */}
         {loading ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
@@ -189,53 +226,142 @@ export default function OrganizerDashboardPage() {
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="card-v2 p-5 bg-paper">
               <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
-                Total Events
+                Total Sold (Gross)
               </span>
-              <p className="font-display text-3xl font-extrabold text-ink mt-2">
-                {data?.stats.totalEvents ?? 0}
+              <p className="font-display text-2xl sm:text-3xl font-extrabold text-ink mt-2">
+                {formatKoboNgn(data?.salesSummary?.grossSalesKobo)}
               </p>
               <span className="text-xs text-ink-muted mt-1 block">
-                Created all-time
+                Commission:{" "}
+                {formatKoboNgn(data?.salesSummary?.platformCommissionKobo)}
               </span>
             </div>
 
             <div className="card-v2 p-5 bg-paper">
               <span className="text-xs font-bold uppercase tracking-wider text-positive block">
-                Published
+                Your Proceeds (Net)
               </span>
-              <p className="font-display text-3xl font-extrabold text-positive mt-2">
-                {data?.stats.publishedEvents ?? 0}
+              <p className="font-display text-2xl sm:text-3xl font-extrabold text-positive mt-2">
+                {formatKoboNgn(data?.salesSummary?.organizerProceedsKobo)}
               </p>
               <span className="text-xs text-ink-muted mt-1 block">
-                Live & discoverable
-              </span>
-            </div>
-
-            <div className="card-v2 p-5 bg-paper">
-              <span className="text-xs font-bold uppercase tracking-wider text-notice block">
-                Drafts
-              </span>
-              <p className="font-display text-3xl font-extrabold text-notice mt-2">
-                {data?.stats.draftEvents ?? 0}
-              </p>
-              <span className="text-xs text-ink-muted mt-1 block">
-                Preparation stage
+                All-time across all events
               </span>
             </div>
 
             <div className="card-v2 p-5 bg-paper">
               <span className="text-xs font-bold uppercase tracking-wider text-accent block">
-                Upcoming
+                Tickets Sold
               </span>
-              <p className="font-display text-3xl font-extrabold text-accent mt-2">
-                {data?.stats.upcomingEvents ?? 0}
+              <p className="font-display text-2xl sm:text-3xl font-extrabold text-ink mt-2">
+                {formatCount(data?.salesSummary?.totalTicketsSold ?? 0)}
               </p>
               <span className="text-xs text-ink-muted mt-1 block">
-                Scheduled future dates
+                {formatCount(data?.salesSummary?.completedOrders ?? 0)} confirmed
+                order(s)
               </span>
+            </div>
+
+            <div className="card-v2 p-5 bg-paper">
+              <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
+                Events
+              </span>
+              <p className="font-display text-2xl sm:text-3xl font-extrabold text-ink mt-2">
+                {formatCount(data?.stats.totalEvents ?? 0)}
+              </p>
+              <span className="text-xs text-ink-muted mt-1 block">
+                {formatCount(data?.stats.publishedEvents ?? 0)} live •{" "}
+                {formatCount(data?.stats.upcomingEvents ?? 0)} upcoming •{" "}
+                {formatCount(data?.stats.draftEvents ?? 0)} draft
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Sales Breakdown by Event */}
+        {!loading && data?.salesByEvent && data.salesByEvent.length > 0 && (
+          <div className="card-v2 bg-paper overflow-hidden">
+            <div className="p-5 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-bold text-ink">
+                  Sales by Event
+                </h2>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  All-time tickets sold and revenue totals for each of your events.
+                </p>
+              </div>
+              <Link
+                href="/organizer/financials"
+                className="text-xs font-bold uppercase tracking-wider text-accent hover:underline"
+              >
+                Full Transactions →
+              </Link>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-line bg-paper-alt text-ink-muted uppercase tracking-wider">
+                    <th className="py-3 px-4">Event</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Tickets Sold</th>
+                    <th className="py-3 px-4 text-right">Orders</th>
+                    <th className="py-3 px-4 text-right">Total Sold</th>
+                    <th className="py-3 px-4 text-right">Your Proceeds</th>
+                    <th className="py-3 px-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {data.salesByEvent.map((ev) => (
+                    <tr key={ev.eventId} className="hover:bg-paper-alt transition-colors">
+                      <td className="py-3 px-4">
+                        <Link
+                          href={`/organizer/events/${ev.eventId}`}
+                          className="font-semibold text-ink hover:text-accent block"
+                        >
+                          {ev.title}
+                        </Link>
+                        <span className="text-[11px] text-ink-muted">
+                          {formatEventDateTime(ev.startsAt)}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={getStatusBadge(ev.status)}>
+                          {ev.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-bold text-ink">
+                        {formatCount(ev.ticketsSold)}
+                        {ev.totalCapacity > 0 && (
+                          <span className="font-normal text-ink-muted">
+                            {" "}
+                            / {formatCount(ev.totalCapacity)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right text-ink-soft">
+                        {formatCount(ev.completedOrders)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-semibold text-ink">
+                        {formatKoboNgn(ev.grossSalesKobo)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-bold text-positive">
+                        {formatKoboNgn(ev.organizerProceedsKobo)}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <Link
+                          href={`/organizer/financials?eventId=${encodeURIComponent(ev.eventId)}`}
+                          className="text-xs font-semibold text-accent hover:underline"
+                        >
+                          View Sales
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}

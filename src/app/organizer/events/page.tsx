@@ -31,6 +31,22 @@ interface OrganizerEvent {
     bookings: number;
     tickets: number;
   };
+  sales?: {
+    ticketsSold: number;
+    completedOrders: number;
+    grossSalesKobo: string;
+    organizerProceedsKobo: string;
+  };
+}
+
+function formatKoboNgn(koboStr: string | undefined): string {
+  const kobo = BigInt(koboStr || "0");
+  const naira = Number(kobo) / 100;
+  return new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    maximumFractionDigits: 2,
+  }).format(naira);
 }
 
 function OrganizerEventsListContent() {
@@ -301,13 +317,21 @@ function OrganizerEventsListContent() {
                         </span>
                       </div>
 
-                      <div className="pt-1 flex items-center gap-2 text-xs text-ink-muted">
-                        <span className="font-semibold text-ink">
-                          {event.ticketTypes.length} Ticket Tiers
+                      <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
+                        <span className="font-bold text-ink">
+                          Sold: {formatCount(event.sales?.ticketsSold ?? 0)} ticket(s)
+                        </span>
+                        <span>•</span>
+                        <span className="font-bold text-positive">
+                          Total Sold: {formatKoboNgn(event.sales?.grossSalesKobo)}
+                        </span>
+                        <span>•</span>
+                        <span className="font-semibold text-ink-soft">
+                          Your Proceeds: {formatKoboNgn(event.sales?.organizerProceedsKobo)}
                         </span>
                         <span>•</span>
                         <span>
-                          Public URL: /events/{event.slug}
+                          {event.ticketTypes.length} Tier(s)
                         </span>
                       </div>
                     </div>

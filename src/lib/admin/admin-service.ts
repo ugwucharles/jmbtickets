@@ -309,6 +309,26 @@ export class AdminService {
               id: true,
             },
           },
+          paymentAccounts: {
+            where: {
+              provider: "PAYSTACK",
+            },
+            orderBy: [
+              { isVerified: "desc" },
+              { isDefault: "desc" },
+              { createdAt: "desc" },
+            ],
+            select: {
+              id: true,
+              providerAccountId: true,
+              bankName: true,
+              accountName: true,
+              accountNumberLast4: true,
+              isVerified: true,
+              isPayoutEligible: true,
+              isDefault: true,
+            },
+          },
         },
       }),
     ]);
@@ -377,6 +397,10 @@ export class AdminService {
             ...o.user,
             createdAt: o.user.createdAt.toISOString(),
           },
+          paystackSubaccount:
+            o.paymentAccounts.find((a) => a.isVerified && a.isPayoutEligible) ??
+            o.paymentAccounts[0] ??
+            null,
           stats: {
             eventCount: o._count.events,
             paymentAccountCount: o._count.paymentAccounts,

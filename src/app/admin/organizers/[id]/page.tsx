@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import { AdminAddSubaccountModal } from "@/components/admin/admin-add-subaccount-modal";
 import { formatCount } from "@/lib/format";
 
 interface OrganizerDetailResponse {
@@ -86,6 +87,7 @@ export default function AdminOrganizerDetailPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
+  const [addSubaccountOpen, setAddSubaccountOpen] = useState(false);
 
   const loadDetail = useCallback(async () => {
     if (!organizerId) return;
@@ -440,9 +442,30 @@ export default function AdminOrganizerDetailPage() {
 
           {/* Payment Account Configurations */}
           <div className="card-v2 p-5 bg-paper space-y-3">
-            <h2 className="font-display text-lg font-bold text-ink">
-              Payment Account Configurations
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-bold text-ink">
+                Payment Account Configurations
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                {!org.isSuspended && (
+                  <button
+                    type="button"
+                    onClick={() => setAddSubaccountOpen(true)}
+                    className="btn-v2 btn-v2--primary btn-v2--sm"
+                  >
+                    + Add Paystack Subaccount
+                  </button>
+                )}
+                {!org.isSuspended && (
+                  <Link
+                    href={`/admin/events/new?organizerId=${encodeURIComponent(org.id)}`}
+                    className="btn-v2 btn-v2--outline btn-v2--sm"
+                  >
+                    + Add Event for Organizer
+                  </Link>
+                )}
+              </div>
+            </div>
             {org.paymentAccounts.length === 0 ? (
               <p className="text-sm text-ink-muted">
                 No payment subaccounts configured by this organizer.
@@ -572,6 +595,24 @@ export default function AdminOrganizerDetailPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {org && (
+        <AdminAddSubaccountModal
+          open={addSubaccountOpen}
+          onClose={() => setAddSubaccountOpen(false)}
+          lockedOrganizer={{
+            id: org.id,
+            organizationName: org.organizationName,
+            email: org.user.email,
+          }}
+          onCreated={(created) => {
+            setFeedback(
+              `Paystack subaccount ${created.providerAccountId} connected and verified for ${org.organizationName}.`
+            );
+            void loadDetail();
+          }}
+        />
       )}
     </AdminShell>
   );

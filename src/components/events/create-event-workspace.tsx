@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { BannerUploadField } from "@/components/events/banner-upload-field";
 import { AddressAutocomplete } from "@/components/events/address-autocomplete";
+import {
+  AdminAddSubaccountModal,
+  CreatedAdminPaymentAccount,
+} from "@/components/admin/admin-add-subaccount-modal";
 
 interface TicketTypeRow {
   name: string;
@@ -15,11 +19,33 @@ interface TicketTypeRow {
   maxPerBooking: number;
 }
 
-interface CreateEventWorkspaceProps {
-  mode: "admin" | "organizer";
+interface AdminOrganizerOption {
+  id: string;
+  organizationName: string;
+  email: string;
+  isVerified: boolean;
+  isSuspended: boolean;
+  paystackSubaccount: {
+    id: string;
+    providerAccountId: string;
+    bankName: string | null;
+    accountName: string | null;
+    accountNumberLast4: string | null;
+    isVerified: boolean;
+    isPayoutEligible: boolean;
+    isDefault: boolean;
+  } | null;
 }
 
-export function CreateEventWorkspace({ mode }: CreateEventWorkspaceProps) {
+interface CreateEventWorkspaceProps {
+  mode: "admin" | "organizer";
+  initialOrganizerId?: string;
+}
+
+export function CreateEventWorkspace({
+  mode,
+  initialOrganizerId,
+}: CreateEventWorkspaceProps) {
   const router = useRouter();
   const isAdminMode = mode === "admin";
   const backHref = isAdminMode ? "/admin/events" : "/organizer/events";
@@ -31,7 +57,67 @@ export function CreateEventWorkspace({ mode }: CreateEventWorkspaceProps) {
   const [bannerUploading, setBannerUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Admin mode: organizer selection + Paystack subaccount readiness
+  const [organizers, setOrganizers] = useState<AdminOrganizerOption[]>([]);
+  const [organizerSearch, setOrganizerSearch] = useState("");
+  const [selectedOrganizerId, setSelectedOrganizerId] = useState(
+    initialOrganizerId || ""
+  );
+  const [subaccountModalOpen, setSubaccountModalOpen] = useState(false);
+  const [subaccountNotice, setSubaccountNotice] = useState<string | null>(null);
+
+  const loadAdminOrganizers = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/organizers?pageSize=100&status=ACTIVE", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (res.status === 401) {
+        window.location.href = `/login?redirect=${encodeURIComponent(loginRedirect)}`;
+        return;
+      }
+      const json = await res.json();
+      if (!json.success) {
+        setAuthBlockedMessage(
+          json.error?.message ||
+            "Super Admin privileges are required to create events on behalf of organizers."
+        );
+        return;
+      }
+      const mapped: AdminOrganizerOption[] = (json.data || []).map(
+        (o: {
+          id: string;
+          organizationName: string;
+          isVerified: boolean;
+          isSuspended: boolean;
+          user?: { email?: string };
+          paystackSubaccount?: AdminOrganizerOption["paystackSubaccount"];
+        }) => ({
+          id: o.id,
+          organizationName: o.organizationName,
+          email: o.user?.email || "",
+          isVerified: Boolean(o.isVerified),
+          isSuspended: Boolean(o.isSuspended),
+          paystackSubaccount: o.paystackSubaccount ?? null,
+        })
+      );
+      mapped.sort((a, b) =>
+        a.organizationName.localeCompare(b.organizationName)
+      );
+      setOrganizers(mapped);
+    } catch {
+      setAuthBlockedMessage("Unable to load registered organizers.");
+    } finally {
+      setAuthChecking(false);
+    }
+  }, [loginRedirect]);
+
   useEffect(() => {
+    if (isAdminMode) {
+      void loadAdminOrganizers();
+      return;
+    }
+
     fetch("/api/organizer/profile", { credentials: "include" })
       .then((res) => {
         if (res.status === 401) {
@@ -53,7 +139,27 @@ export function CreateEventWorkspace({ mode }: CreateEventWorkspaceProps) {
         setAuthBlockedMessage("Unable to verify your session.");
       })
       .finally(() => setAuthChecking(false));
-  }, [loginRedirect]);
+  }, [isAdminMode, loadAdminOrganizers, loginRedirect]);
+
+  const filteredOrganizers = useMemo(() => {
+    const q = organizerSearch.trim().toLowerCase();
+    if (!q) return organizers;
+    return organizers.filter(
+      (o) =>
+        o.organizationName.toLowerCase().includes(q) ||
+        o.email.toLowerCase().includes(q)
+    );
+  }, [organizers, organizerSearch]);
+
+  const selectedOrganizer = useMemo(
+    () => organizers.find((o) => o.id === selectedOrganizerId) || null,
+    [organizers, selectedOrganizerId]
+  );
+
+  const selectedHasVerifiedPaystack = Boolean(
+    selectedOrganizer?.paystackSubaccount?.isVerified &&
+      selectedOrganizer?.paystackSubaccount?.isPayoutEligible
+  );
 
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Concerts");
@@ -121,6 +227,22 @@ export function CreateEventWorkspace({ mode }: CreateEventWorkspaceProps) {
     setSubmitting(true);
 
     try {
+      if (isAdminMode && !selectedOrganizerId) {
+        throw new Error("Please select an organizer to assign this event to.");
+      }
+
+      const hasPaidTier = ticketTypes.some((t) => Number(t.price) > 0);
+      if (
+        isAdminMode &&
+        status === "PUBLISHED" &&
+        hasPaidTier &&
+        !selectedHasVerifiedPaystack
+      ) {
+        throw new Error(
+          "This organizer does not have a verified Paystack subaccount yet. Add their Paystack subaccount above before publishing a paid event, or save as Draft first."
+        );
+      }
+
       if (new Date(endsAt) <= new Date(startsAt)) {
         throw new Error("Event end time must be after the start time.");
       }
@@ -162,11 +284,16 @@ export function CreateEventWorkspace({ mode }: CreateEventWorkspaceProps) {
         })),
       };
 
-      const res = await fetch("/api/organizer/events", {
+      const endpoint = isAdminMode ? "/api/admin/events" : "/api/organizer/events";
+      const submitBody = isAdminMode
+        ? { ...payload, organizerId: selectedOrganizerId }
+        : payload;
+
+      const res = await fetch(endpoint, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(submitBody),
       });
 
       const json = await res.json();
@@ -215,6 +342,132 @@ export function CreateEventWorkspace({ mode }: CreateEventWorkspaceProps) {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-8">
+        {/* Admin Mode: Required Event Organizer Selector + Live Paystack Subaccount Status */}
+        {isAdminMode && (
+          <div className="card-v2 bg-paper p-6 sm:p-8 space-y-4 border-amber/30">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-ink flex items-center gap-2.5">
+                <span className="w-6 h-6 rounded-full bg-ink text-amber font-bold inline-flex items-center justify-center text-xs">
+                  ★
+                </span>
+                Event Organizer &amp; Payout Routing
+              </h2>
+              <Link
+                href="/admin/organizers?create=1"
+                className="text-xs font-semibold text-accent hover:underline"
+              >
+                + Register New Organizer
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="admin-org-search" className="label-v2">
+                  Filter Organizers
+                </label>
+                <input
+                  id="admin-org-search"
+                  type="search"
+                  value={organizerSearch}
+                  onChange={(e) => setOrganizerSearch(e.target.value)}
+                  placeholder="Search by brand name or email..."
+                  className="field-v2 bg-paper"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="admin-org-select" className="label-v2">
+                  Select Organizer *
+                </label>
+                <select
+                  id="admin-org-select"
+                  required
+                  value={selectedOrganizerId}
+                  onChange={(e) => {
+                    setSelectedOrganizerId(e.target.value);
+                    setSubaccountNotice(null);
+                  }}
+                  className="field-v2 bg-paper"
+                >
+                  <option value="">-- Choose an organizer --</option>
+                  {filteredOrganizers.map((o) => {
+                    const ready = Boolean(
+                      o.paystackSubaccount?.isVerified &&
+                        o.paystackSubaccount?.isPayoutEligible
+                    );
+                    return (
+                      <option key={o.id} value={o.id}>
+                        {o.organizationName} ({o.email})
+                        {ready ? " — Paystack Ready" : " — No Subaccount"}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            </div>
+
+            {subaccountNotice && (
+              <div className="p-3 rounded-sm bg-positive-soft border border-positive/30 text-xs text-positive font-medium">
+                {subaccountNotice}
+              </div>
+            )}
+
+            {selectedOrganizer && (
+              selectedHasVerifiedPaystack && selectedOrganizer.paystackSubaccount ? (
+                <div className="p-4 rounded-sm bg-positive-soft border border-positive/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="badge-v2 badge-v2--positive">
+                        ✓ Paystack Ready
+                      </span>
+                      <span className="font-bold text-ink">
+                        {selectedOrganizer.organizationName}
+                      </span>
+                    </div>
+                    <p className="text-ink-soft">
+                      Ticket sales will split directly to{" "}
+                      <strong className="text-ink">
+                        {selectedOrganizer.paystackSubaccount.bankName || "Paystack"}
+                        {selectedOrganizer.paystackSubaccount.accountNumberLast4
+                          ? ` ••••${selectedOrganizer.paystackSubaccount.accountNumberLast4}`
+                          : ""}
+                      </strong>{" "}
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        ({selectedOrganizer.paystackSubaccount.providerAccountId})
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-sm bg-amber-tint border border-amber/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="badge-v2 badge-v2--notice">
+                        ⚠ No Paystack Subaccount Linked
+                      </span>
+                      <span className="font-bold text-ink">
+                        {selectedOrganizer.organizationName}
+                      </span>
+                    </div>
+                    <p className="text-ink-soft">
+                      Paid events require a verified Paystack subaccount before publishing so
+                      ticket funds route directly to the organizer. You can add their
+                      subaccount right now or save this event as a Draft.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSubaccountModalOpen(true)}
+                    className="btn-v2 btn-v2--primary btn-v2--sm shrink-0"
+                  >
+                    + Add Paystack Subaccount
+                  </button>
+                </div>
+              )
+            )}
+          </div>
+        )}
+
         {/* Section 1: Basic Information */}
         <div className="card-v2 bg-paper p-6 sm:p-8 space-y-5">
           <h2 className="font-display text-base font-bold text-ink flex items-center gap-2.5">
@@ -620,6 +873,43 @@ export function CreateEventWorkspace({ mode }: CreateEventWorkspaceProps) {
           </div>
         </div>
       </form>
+
+      {isAdminMode && selectedOrganizer && (
+        <AdminAddSubaccountModal
+          open={subaccountModalOpen}
+          onClose={() => setSubaccountModalOpen(false)}
+          lockedOrganizer={{
+            id: selectedOrganizer.id,
+            organizationName: selectedOrganizer.organizationName,
+            email: selectedOrganizer.email,
+          }}
+          onCreated={(created: CreatedAdminPaymentAccount) => {
+            setOrganizers((prev) =>
+              prev.map((o) =>
+                o.id === selectedOrganizer.id
+                  ? {
+                      ...o,
+                      paystackSubaccount: {
+                        id: created.id,
+                        providerAccountId: created.providerAccountId,
+                        bankName: created.bankName,
+                        accountName: created.accountName,
+                        accountNumberLast4: created.accountNumberLast4,
+                        isVerified: created.isVerified,
+                        isPayoutEligible: created.isPayoutEligible,
+                        isDefault: created.isDefault,
+                      },
+                    }
+                  : o
+              )
+            );
+            setSubaccountNotice(
+              `Paystack subaccount ${created.providerAccountId} connected for ${selectedOrganizer.organizationName}. You can now publish this event.`
+            );
+            setError(null);
+          }}
+        />
+      )}
     </div>
   );
 }

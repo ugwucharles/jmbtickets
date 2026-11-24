@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { AdminAddSubaccountModal } from "@/components/admin/admin-add-subaccount-modal";
 
 interface AdminPaymentAccountItem {
   id: string;
@@ -32,6 +33,8 @@ export default function AdminPaymentAccountsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [addModalOpen, setAddModalOpen] = useState(false);
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -90,8 +93,29 @@ export default function AdminPaymentAccountsPage() {
   return (
     <AdminShell
       title="Payment Accounts Inspection"
-      description="Inspect organizer Paystack subaccount status without exposing gateway secret credentials."
+      description="Inspect and provision organizer Paystack subaccounts without exposing gateway secret credentials."
+      actions={
+        <button
+          type="button"
+          onClick={() => setAddModalOpen(true)}
+          className="btn-v2 btn-v2--primary btn-v2--sm"
+        >
+          + Add Organizer Subaccount
+        </button>
+      }
     >
+      {feedback && (
+        <div className="p-4 rounded-sm bg-positive/10 border border-positive/30 text-sm text-positive flex items-center justify-between gap-3">
+          <span>{feedback}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-xs font-semibold underline shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -207,6 +231,19 @@ export default function AdminPaymentAccountsPage() {
           ))}
         </div>
       )}
+
+      <AdminAddSubaccountModal
+        open={addModalOpen}
+        onClose={() => setAddModalOpen(false)}
+        onCreated={(created) => {
+          setFeedback(
+            `Paystack subaccount ${created.providerAccountId} (${created.bankName || "Paystack"}${
+              created.accountNumberLast4 ? ` ••••${created.accountNumberLast4}` : ""
+            }) added and verified.`
+          );
+          void loadAccounts();
+        }}
+      />
     </AdminShell>
   );
 }

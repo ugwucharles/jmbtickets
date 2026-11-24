@@ -1,10 +1,14 @@
 import { NextRequest } from "next/server";
 import { EventStatus, Prisma } from "@prisma/client";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdminRole } from "@/lib/auth/authorization";
+import { requireValidOrigin } from "@/lib/auth/csrf";
+import { EventService } from "@/lib/events/event-service";
+import { createEventSchema } from "@/lib/validations/event.schema";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
-import { BadRequestError } from "@/lib/api/api-error";
+import { BadRequestError, NotFoundError } from "@/lib/api/api-error";
 
 export const dynamic = "force-dynamic";
 
@@ -146,4 +150,80 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
   });
   res.headers.set("Cache-Control", "no-store, max-age=0");
   return res;
+});
+
+const adminOrganizerIdSchema = z
+  .string()
+  .trim()
+  .min(1, "Please select an organizer for this event.");
+
+/**
+ * POST /api/admin/events
+ * Allows SUPER_ADMIN to create (and optionally publish) an event directly under a selected organizer's profile.
+ * Preserves all pricing, ticket-tier, and verified-Paystack-subaccount payout checks for the target organizer.
+ */
+export const POST = withErrorHandler(async (req: NextRequest) => {
+  requireValidOrigin(req);
+
+  const authHeader = req.headers.get("authorization");
+  const bearerToken = authHeader?.startsWith("Bearer ")
+    ? authHeader.slice(7)
+    : undefined;
+
+  const admin = await requireSuperAdminRole(bearerToken);
+
+  const rawBody = (await req.json()) as Record<string, unknown> | null;
+  if (!rawBody || typeof rawBody !== "object") {
+    throw new BadRequestError("Invalid request body.");
+  }
+
+  const organizerId = adminOrganizerIdSchema.parse(rawBody.organizerId);
+  const restBody = { ...rawBody };
+  delete restBody.organizerId;
+  const eventInput = createEventSchema.parse(restBody);
+
+  const targetOrganizer = await prisma.organizerProfile.findUnique({
+    where: { id: organizerId },
+    select: {
+      id: true,
+      organizationName: true,
+      isSuspended: true,
+      suspendedReason: true,
+    },
+  });
+
+  if (!targetOrganizer) {
+    throw new NotFoundError("Selected organizer profile was not found.");
+  }
+
+  if (targetOrganizer.isSuspended) {
+    throw new BadRequestError(
+      targetOrganizer.suspendedReason
+        ? `Cannot create an event for a suspended organizer: ${targetOrganizer.suspendedReason}`
+        : "Cannot create an event for a suspended organizer."
+    );
+  }
+
+  const created = await EventService.createEvent(
+    targetOrganizer.id,
+    eventInput,
+    true
+  );
+
+  await prisma.auditLog.create({
+    data: {
+      userId: admin.id,
+      action: "ADMIN_CREATED_EVENT",
+      entityType: "Event",
+      entityId: created.id,
+      metadata: {
+        organizerId: targetOrganizer.id,
+        organizationName: targetOrganizer.organizationName,
+        title: created.title,
+        status: created.status,
+      },
+    },
+  });
+
+  return apiSuccess(created, undefined, 201);
 });

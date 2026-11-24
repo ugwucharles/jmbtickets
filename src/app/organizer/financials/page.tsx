@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
-import { formatCount } from "@/lib/format";
+import { formatCount, formatEventDateTime } from "@/lib/format";
 
 function formatKobo(koboStr: string | undefined): string {
   const kobo = BigInt(koboStr || "0");
@@ -16,9 +17,28 @@ function formatKobo(koboStr: string | undefined): string {
   }).format(naira);
 }
 
+interface EventSalesRow {
+  eventId: string;
+  title: string;
+  slug: string;
+  status: string;
+  startsAt: string;
+  currency: string;
+  ticketsSold: number;
+  totalCapacity: number;
+  availableCapacity: number;
+  completedOrders: number;
+  grossSalesKobo: string;
+  platformCommissionKobo: string;
+  organizerProceedsKobo: string;
+}
+
 interface OrganizerFinancialsPayload {
+  selectedEventId: string | null;
+  totalTransactionCount: number;
   summary: {
     totalTicketsSold: number;
+    completedOrders: number;
     grossBookingKobo: string;
     platformCommissionKobo: string;
     processingFeesKobo: string;
@@ -29,6 +49,7 @@ interface OrganizerFinancialsPayload {
     failedPaymentCount: number;
     pendingRefundCount: number;
   };
+  salesByEvent: EventSalesRow[];
   settlementAccounts: Array<{
     id: string;
     providerAccountId: string;
@@ -70,7 +91,25 @@ interface OrganizerFinancialsPayload {
   }>;
 }
 
-export default function OrganizerFinancialsPage() {
+function getStatusBadge(status: string) {
+  switch (status) {
+    case "PUBLISHED":
+      return "badge-v2 badge-v2--positive";
+    case "DRAFT":
+      return "badge-v2 badge-v2--notice";
+    case "CANCELLED":
+    case "SUSPENDED":
+      return "badge-v2 badge-v2--critical";
+    default:
+      return "badge-v2 badge-v2--neutral";
+  }
+}
+
+function OrganizerFinancialsContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedEventId = searchParams.get("eventId")?.trim() || "";
+
   const { user, loading: authLoading } = useAuthSession();
   const canManage =
     user?.role === "ORGANIZER" ||
@@ -85,7 +124,11 @@ export default function OrganizerFinancialsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/organizer/financials", {
+      const url = selectedEventId
+        ? `/api/organizer/financials?eventId=${encodeURIComponent(selectedEventId)}`
+        : "/api/organizer/financials";
+      const res = await fetch(url, {
+        credentials: "include",
         cache: "no-store",
       });
       const json = await res.json();
@@ -100,7 +143,7 @@ export default function OrganizerFinancialsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedEventId]);
 
   useEffect(() => {
     if (!authLoading && canManage) {
@@ -110,21 +153,22 @@ export default function OrganizerFinancialsPage() {
     }
   }, [authLoading, canManage, loadData]);
 
-  if (loading) {
-    return (
-      <OrganizerShell
-        title="Organizer Financials"
-        description="Track ticket sales, platform commissions, Paystack processing fees, organizer proceeds, and refunds."
-      >
-        <div className="h-40 card-v2 bg-paper animate-pulse" />
-      </OrganizerShell>
-    );
-  }
+  const handleSelectEvent = (nextEventId: string) => {
+    if (nextEventId) {
+      router.replace(`/organizer/financials?eventId=${encodeURIComponent(nextEventId)}`);
+    } else {
+      router.replace("/organizer/financials");
+    }
+  };
+
+  const activeEventRow = selectedEventId
+    ? data?.salesByEvent.find((e) => e.eventId === selectedEventId) ?? null
+    : null;
 
   return (
     <OrganizerShell
-      title="Organizer Financials"
-      description="Track ticket sales, platform commissions, Paystack processing fees, organizer proceeds, and refunds."
+      title="Transactions & Sales"
+      description="All-time ticket sales, revenue breakdown per event, platform commissions, and Paystack settlement proceeds."
       actions={
         <Link
           href="/organizer/payment-accounts"
@@ -134,16 +178,61 @@ export default function OrganizerFinancialsPage() {
         </Link>
       }
     >
+      {error && (
+        <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
+          {error}
+        </div>
+      )}
 
-        {error && (
-          <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
-            {error}
+      {loading && !data ? (
+        <div className="space-y-4 animate-pulse">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-24 card-v2 bg-paper" />
+            ))}
           </div>
-        )}
+          <div className="h-48 card-v2 bg-paper" />
+        </div>
+      ) : (
+        data && (
+          <div className="space-y-6">
+            {/* Event Filter Bar */}
+            {data.salesByEvent.length > 0 && (
+              <div className="card-v2 p-4 bg-paper flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-ink-soft">
+                  Showing all-time totals for:{" "}
+                  <strong className="text-ink">
+                    {activeEventRow ? activeEventRow.title : "All Events"}
+                  </strong>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Filter transactions by event"
+                    value={selectedEventId}
+                    onChange={(e) => handleSelectEvent(e.target.value)}
+                    className="field-v2 bg-paper text-xs py-1.5 min-w-[220px]"
+                  >
+                    <option value="">All Events ({data.salesByEvent.length})</option>
+                    {data.salesByEvent.map((ev) => (
+                      <option key={ev.eventId} value={ev.eventId}>
+                        {ev.title} ({formatCount(ev.ticketsSold)} sold)
+                      </option>
+                    ))}
+                  </select>
+                  {selectedEventId && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectEvent("")}
+                      className="btn-v2 btn-v2--ghost btn-v2--sm"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
-        {data && (
-          <>
-            {/* Summary Metrics */}
+            {/* Summary Metrics (All-Time — No 100-Payment Cap) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="card-v2 p-4 bg-paper">
                 <div className="text-xs text-ink-muted">Total Tickets Sold</div>
@@ -151,13 +240,13 @@ export default function OrganizerFinancialsPage() {
                   {formatCount(data.summary.totalTicketsSold)}
                 </div>
                 <div className="text-[11px] text-ink-muted mt-1">
-                  {formatCount(data.summary.completedPaymentCount)} completed /{" "}
+                  {formatCount(data.summary.completedOrders)} order(s) •{" "}
                   {formatCount(data.summary.failedPaymentCount)} failed
                 </div>
               </div>
 
               <div className="card-v2 p-4 bg-paper">
-                <div className="text-xs text-ink-muted">Gross Bookings</div>
+                <div className="text-xs text-ink-muted">Total Sold (Gross)</div>
                 <div className="font-display text-2xl font-bold text-ink mt-1">
                   {formatKobo(data.summary.grossBookingKobo)}
                 </div>
@@ -167,26 +256,137 @@ export default function OrganizerFinancialsPage() {
               </div>
 
               <div className="card-v2 p-4 bg-paper">
-                <div className="text-xs text-ink-muted">Organizer Proceeds</div>
+                <div className="text-xs text-ink-muted">Your Proceeds (Net)</div>
                 <div className="font-display text-2xl font-bold text-positive mt-1">
                   {formatKobo(data.summary.organizerProceedsKobo)}
                 </div>
                 <div className="text-[11px] text-ink-muted mt-1">
-                  Ledger Memo: {formatKobo(data.summary.ledgerMemoBalanceKobo)}
+                  Direct Paystack split earnings
                 </div>
               </div>
 
               <div className="card-v2 p-4 bg-paper">
                 <div className="text-xs text-ink-muted">
-                  Paystack Fees & Refunds
+                  Gateway Fees & Refunds
                 </div>
                 <div className="font-display text-xl font-bold text-ink mt-1">
-                  {formatKobo(data.summary.totalRefundedKobo)} refunded
+                  {formatKobo(data.summary.processingFeesKobo)}
                 </div>
                 <div className="text-[11px] text-ink-muted mt-1">
-                  Gateway Fees: {formatKobo(data.summary.processingFeesKobo)} •{" "}
-                  {data.summary.pendingRefundCount} active refund(s)
+                  Refunded: {formatKobo(data.summary.totalRefundedKobo)}
                 </div>
+              </div>
+            </div>
+
+            {/* Per-Event Sales Breakdown */}
+            <div className="card-v2 p-5 bg-paper space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-base font-bold text-ink">
+                    Sales Breakdown by Event ({data.salesByEvent.length})
+                  </h2>
+                  <p className="text-xs text-ink-muted">
+                    Exact all-time tickets sold and amount sold for every event.
+                  </p>
+                </div>
+                {selectedEventId && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectEvent("")}
+                    className="text-xs font-semibold text-accent hover:underline self-start sm:self-center"
+                  >
+                    Show all events
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-line text-ink-muted uppercase tracking-wider">
+                      <th className="py-2.5 pr-3">Event</th>
+                      <th className="py-2.5 pr-3">Status</th>
+                      <th className="py-2.5 pr-3 text-right">Tickets Sold</th>
+                      <th className="py-2.5 pr-3 text-right">Orders</th>
+                      <th className="py-2.5 pr-3 text-right">Total Sold</th>
+                      <th className="py-2.5 pr-3 text-right">Commission</th>
+                      <th className="py-2.5 pr-3 text-right">Your Proceeds</th>
+                      <th className="py-2.5 text-right">Filter</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {data.salesByEvent.map((ev) => {
+                      const isSelected = selectedEventId === ev.eventId;
+                      return (
+                        <tr
+                          key={ev.eventId}
+                          className={
+                            isSelected ? "bg-amber-tint/70" : "hover:bg-paper-alt"
+                          }
+                        >
+                          <td className="py-3 pr-3">
+                            <Link
+                              href={`/organizer/events/${ev.eventId}`}
+                              className="font-semibold text-ink hover:text-accent block"
+                            >
+                              {ev.title}
+                            </Link>
+                            <span className="text-[11px] text-ink-muted">
+                              {formatEventDateTime(ev.startsAt)}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-3">
+                            <span className={getStatusBadge(ev.status)}>
+                              {ev.status}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-3 text-right font-bold text-ink">
+                            {formatCount(ev.ticketsSold)}
+                            {ev.totalCapacity > 0 && (
+                              <span className="font-normal text-ink-muted">
+                                {" "}
+                                / {formatCount(ev.totalCapacity)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 pr-3 text-right text-ink-soft">
+                            {formatCount(ev.completedOrders)}
+                          </td>
+                          <td className="py-3 pr-3 text-right font-semibold text-ink">
+                            {formatKobo(ev.grossSalesKobo)}
+                          </td>
+                          <td className="py-3 pr-3 text-right text-ink-muted">
+                            {formatKobo(ev.platformCommissionKobo)}
+                          </td>
+                          <td className="py-3 pr-3 text-right font-bold text-positive">
+                            {formatKobo(ev.organizerProceedsKobo)}
+                          </td>
+                          <td className="py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSelectEvent(isSelected ? "" : ev.eventId)
+                              }
+                              className="text-xs font-semibold text-accent hover:underline"
+                            >
+                              {isSelected ? "Showing" : "Filter"}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {data.salesByEvent.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={8}
+                          className="py-6 text-center text-ink-muted"
+                        >
+                          No events created yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
 
@@ -240,20 +440,29 @@ export default function OrganizerFinancialsPage() {
 
             {/* Transactions Table */}
             <div className="card-v2 p-5 bg-paper space-y-3">
-              <h2 className="font-display text-base font-bold text-ink">
-                Transaction History ({data.transactions.length})
-              </h2>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="font-display text-base font-bold text-ink">
+                  Transaction History ({formatCount(data.totalTransactionCount)})
+                </h2>
+                {data.totalTransactionCount > data.transactions.length && (
+                  <span className="text-xs text-ink-muted">
+                    Showing latest {formatCount(data.transactions.length)} of{" "}
+                    {formatCount(data.totalTransactionCount)} (summary totals include all-time sales)
+                  </span>
+                )}
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-line text-ink-muted uppercase tracking-wider">
                       <th className="py-2 pr-3">Booking</th>
                       <th className="py-2 pr-3">Event</th>
+                      <th className="py-2 pr-3 text-right">Tickets</th>
                       <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3">Gross</th>
-                      <th className="py-2 pr-3">Commission</th>
-                      <th className="py-2 pr-3">Paystack Fee</th>
-                      <th className="py-2 pr-3">Your Proceeds</th>
+                      <th className="py-2 pr-3 text-right">Gross</th>
+                      <th className="py-2 pr-3 text-right">Commission</th>
+                      <th className="py-2 pr-3 text-right">Paystack Fee</th>
+                      <th className="py-2 text-right">Your Proceeds</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
@@ -263,17 +472,20 @@ export default function OrganizerFinancialsPage() {
                           {t.bookingReference}
                         </td>
                         <td className="py-2.5 pr-3 text-ink">{t.eventTitle}</td>
+                        <td className="py-2.5 pr-3 text-right text-ink">
+                          {formatCount(t.ticketCount)}
+                        </td>
                         <td className="py-2.5 pr-3 font-semibold">{t.status}</td>
-                        <td className="py-2.5 pr-3">
+                        <td className="py-2.5 pr-3 text-right">
                           {formatKobo(t.amountKobo)}
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td className="py-2.5 pr-3 text-right">
                           {formatKobo(t.platformCommissionKobo)}
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td className="py-2.5 pr-3 text-right">
                           {formatKobo(t.paystackFeeKobo)}
                         </td>
-                        <td className="py-2.5 pr-3 font-bold text-positive">
+                        <td className="py-2.5 text-right font-bold text-positive">
                           {formatKobo(t.organizerProceedsKobo)}
                         </td>
                       </tr>
@@ -281,7 +493,7 @@ export default function OrganizerFinancialsPage() {
                     {data.transactions.length === 0 && (
                       <tr>
                         <td
-                          colSpan={7}
+                          colSpan={8}
                           className="py-6 text-center text-ink-muted"
                         >
                           No payment transactions recorded yet.
@@ -293,58 +505,70 @@ export default function OrganizerFinancialsPage() {
               </div>
             </div>
 
-            {/* Refunds Table */}
-            <div className="card-v2 p-5 bg-paper space-y-3">
-              <h2 className="font-display text-base font-bold text-ink">
-                Refund History ({data.refunds.length})
-              </h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-line text-ink-muted uppercase tracking-wider">
-                      <th className="py-2 pr-3">Booking</th>
-                      <th className="py-2 pr-3">Event</th>
-                      <th className="py-2 pr-3">Amount</th>
-                      <th className="py-2 pr-3">Type</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3">Reason</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {data.refunds.map((r) => (
-                      <tr key={r.id}>
-                        <td className="py-2.5 pr-3 font-mono text-ink">
-                          {r.bookingReference}
-                        </td>
-                        <td className="py-2.5 pr-3">{r.eventTitle}</td>
-                        <td className="py-2.5 pr-3 font-bold">
-                          {formatKobo(r.amountKobo)}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          {r.isPartial ? "Partial" : "Full"}
-                        </td>
-                        <td className="py-2.5 pr-3 font-semibold">{r.status}</td>
-                        <td className="py-2.5 pr-3 text-ink-muted">
-                          {r.reason}
-                        </td>
+            {/* Historical Refunds Table (only show if any historical refund records exist) */}
+            {data.refunds.length > 0 && (
+              <div className="card-v2 p-5 bg-paper space-y-3">
+                <h2 className="font-display text-base font-bold text-ink">
+                  Historical Refund Records ({data.refunds.length})
+                </h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-line text-ink-muted uppercase tracking-wider">
+                        <th className="py-2 pr-3">Booking</th>
+                        <th className="py-2 pr-3">Event</th>
+                        <th className="py-2 pr-3">Amount</th>
+                        <th className="py-2 pr-3">Type</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 pr-3">Reason</th>
                       </tr>
-                    ))}
-                    {data.refunds.length === 0 && (
-                      <tr>
-                        <td
-                          colSpan={6}
-                          className="py-6 text-center text-ink-muted"
-                        >
-                          No refunds recorded.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {data.refunds.map((r) => (
+                        <tr key={r.id}>
+                          <td className="py-2.5 pr-3 font-mono text-ink">
+                            {r.bookingReference}
+                          </td>
+                          <td className="py-2.5 pr-3">{r.eventTitle}</td>
+                          <td className="py-2.5 pr-3 font-bold">
+                            {formatKobo(r.amountKobo)}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {r.isPartial ? "Partial" : "Full"}
+                          </td>
+                          <td className="py-2.5 pr-3 font-semibold">
+                            {r.status}
+                          </td>
+                          <td className="py-2.5 pr-3 text-ink-muted">
+                            {r.reason}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
-          </>
-        )}
+            )}
+          </div>
+        )
+      )}
     </OrganizerShell>
+  );
+}
+
+export default function OrganizerFinancialsPage() {
+  return (
+    <Suspense
+      fallback={
+        <OrganizerShell
+          title="Transactions & Sales"
+          description="Loading organizer sales and transactions..."
+        >
+          <div className="h-40 card-v2 bg-paper animate-pulse" />
+        </OrganizerShell>
+      }
+    >
+      <OrganizerFinancialsContent />
+    </Suspense>
   );
 }

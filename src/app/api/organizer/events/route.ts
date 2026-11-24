@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { requireOrganizerRole } from "@/lib/auth/authorization";
 import { getOrCreateOrganizerProfile, EventService } from "@/lib/events/event-service";
+import { FinancialReportingService } from "@/lib/finance/financial-reporting-service";
 import { createEventSchema } from "@/lib/validations/event.schema";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { apiSuccess } from "@/lib/api/api-response";
@@ -52,7 +53,43 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     pageSize: Number.isFinite(pageSize) ? pageSize : 10,
   });
 
-  const res = apiSuccess(result.events, result.meta);
+  const eventIds = result.events.map((e) => e.id);
+  const salesByEventMap = new Map<
+    string,
+    {
+      ticketsSold: number;
+      completedOrders: number;
+      grossSalesKobo: string;
+      organizerProceedsKobo: string;
+    }
+  >();
+
+  if (eventIds.length > 0) {
+    const overview = await FinancialReportingService.getOrganizerSalesOverview(
+      organizerProfile.id,
+      eventIds
+    );
+    for (const row of overview.salesByEvent) {
+      salesByEventMap.set(row.eventId, {
+        ticketsSold: row.ticketsSold,
+        completedOrders: row.completedOrders,
+        grossSalesKobo: row.grossSalesKobo,
+        organizerProceedsKobo: row.organizerProceedsKobo,
+      });
+    }
+  }
+
+  const enrichedEvents = result.events.map((ev) => ({
+    ...ev,
+    sales: salesByEventMap.get(ev.id) ?? {
+      ticketsSold: 0,
+      completedOrders: 0,
+      grossSalesKobo: "0",
+      organizerProceedsKobo: "0",
+    },
+  }));
+
+  const res = apiSuccess(enrichedEvents, result.meta);
   res.headers.set("Cache-Control", "no-store, max-age=0");
   return res;
 });

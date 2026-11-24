@@ -7,17 +7,312 @@ import { prisma } from "@/lib/prisma";
 import { getOrganizerSubaccountMemoCode } from "@/lib/finance/ledger-service";
 import { toMinorUnits } from "@/lib/utils";
 
+export interface OrganizerEventSalesRow {
+  eventId: string;
+  title: string;
+  slug: string;
+  status: string;
+  startsAt: Date;
+  currency: string;
+  ticketsSold: number;
+  totalCapacity: number;
+  availableCapacity: number;
+  completedOrders: number;
+  grossSalesKobo: string;
+  platformCommissionKobo: string;
+  organizerProceedsKobo: string;
+}
+
+export interface OrganizerSalesOverview {
+  totals: {
+    totalTicketsSold: number;
+    completedOrders: number;
+    grossSalesKobo: string;
+    platformCommissionKobo: string;
+    processingFeesKobo: string;
+    organizerProceedsKobo: string;
+    completedPaymentCount: number;
+    failedPaymentCount: number;
+  };
+  salesByEvent: OrganizerEventSalesRow[];
+}
+
 export class FinancialReportingService {
   /**
-   * Organizer-isolated financial dashboard summary, transaction history,
-   * refund history, and settlement subaccount status.
+   * Computes accurate all-time organizer sales totals and per-event breakdown
+   * with NO row cap (aggregates every completed payment and confirmed free booking).
    */
-  static async getOrganizerFinancials(organizerId: string) {
-    const [payments, refunds, paymentAccounts, memoAccount] = await Promise.all([
+  static async getOrganizerSalesOverview(
+    organizerId: string,
+    eventIdsFilter?: string[]
+  ): Promise<OrganizerSalesOverview> {
+    const eventWhere = {
+      organizerId,
+      ...(eventIdsFilter && eventIdsFilter.length > 0
+        ? { id: { in: eventIdsFilter } }
+        : {}),
+    };
+
+    const [events, allPayments, freeConfirmedBookings] = await Promise.all([
+      prisma.event.findMany({
+        where: eventWhere,
+        orderBy: [{ startsAt: "desc" }],
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          status: true,
+          startsAt: true,
+          currency: true,
+          ticketTypes: {
+            select: {
+              totalCapacity: true,
+              availableCapacity: true,
+            },
+          },
+        },
+      }),
       prisma.payment.findMany({
         where: {
-          booking: { event: { organizerId } },
+          booking: {
+            event: eventWhere,
+          },
         },
+        select: {
+          id: true,
+          bookingId: true,
+          status: true,
+          amount: true,
+          amountKobo: true,
+          platformCommissionKobo: true,
+          paystackFeeKobo: true,
+          organizerProceedsKobo: true,
+          booking: {
+            select: {
+              eventId: true,
+              status: true,
+              expectedTicketCount: true,
+              platformFeeKobo: true,
+              organizerProceedsKobo: true,
+            },
+          },
+        },
+      }),
+      prisma.booking.findMany({
+        where: {
+          event: eventWhere,
+          status: BookingStatus.CONFIRMED,
+          requiresManualReview: false,
+          totalAmount: 0,
+          payments: { none: {} },
+        },
+        select: {
+          id: true,
+          eventId: true,
+          expectedTicketCount: true,
+        },
+      }),
+    ]);
+
+    const perEventMap = new Map<
+      string,
+      {
+        eventId: string;
+        title: string;
+        slug: string;
+        status: string;
+        startsAt: Date;
+        currency: string;
+        ticketsSold: number;
+        totalCapacity: number;
+        availableCapacity: number;
+        completedOrders: number;
+        grossSalesKobo: bigint;
+        platformCommissionKobo: bigint;
+        organizerProceedsKobo: bigint;
+      }
+    >();
+
+    for (const ev of events) {
+      const totalCapacity = ev.ticketTypes.reduce(
+        (acc, t) => acc + t.totalCapacity,
+        0
+      );
+      const availableCapacity = ev.ticketTypes.reduce(
+        (acc, t) => acc + t.availableCapacity,
+        0
+      );
+      perEventMap.set(ev.id, {
+        eventId: ev.id,
+        title: ev.title,
+        slug: ev.slug,
+        status: ev.status,
+        startsAt: ev.startsAt,
+        currency: ev.currency,
+        ticketsSold: 0,
+        totalCapacity,
+        availableCapacity,
+        completedOrders: 0,
+        grossSalesKobo: 0n,
+        platformCommissionKobo: 0n,
+        organizerProceedsKobo: 0n,
+      });
+    }
+
+    let totalTicketsSold = 0;
+    let completedOrders = 0;
+    let grossSalesKobo = 0n;
+    let platformCommissionKobo = 0n;
+    let processingFeesKobo = 0n;
+    let organizerProceedsKobo = 0n;
+    let completedPaymentCount = 0;
+    let failedPaymentCount = 0;
+
+    // Track counted bookingIds so multi-payment retries never double-count tickets/orders
+    const countedBookingIds = new Set<string>();
+
+    for (const p of allPayments) {
+      if (p.status === PaymentStatus.FAILED) {
+        failedPaymentCount++;
+        continue;
+      }
+
+      if (
+        p.status === PaymentStatus.COMPLETED ||
+        p.status === PaymentStatus.REFUNDED
+      ) {
+        if (p.status === PaymentStatus.COMPLETED) {
+          completedPaymentCount++;
+        }
+
+        const amtKobo =
+          p.amountKobo ?? BigInt(toMinorUnits(p.amount.toString()));
+        const commKobo =
+          p.platformCommissionKobo ?? p.booking.platformFeeKobo ?? 0n;
+        const procFeeKobo = p.paystackFeeKobo ?? 0n;
+        const orgKobo =
+          p.organizerProceedsKobo ??
+          p.booking.organizerProceedsKobo ??
+          amtKobo - commKobo;
+
+        grossSalesKobo += amtKobo;
+        platformCommissionKobo += commKobo;
+        processingFeesKobo += procFeeKobo;
+        organizerProceedsKobo += orgKobo;
+
+        const evRow = perEventMap.get(p.booking.eventId);
+        if (evRow) {
+          evRow.grossSalesKobo += amtKobo;
+          evRow.platformCommissionKobo += commKobo;
+          evRow.organizerProceedsKobo += orgKobo;
+        }
+
+        if (
+          !countedBookingIds.has(p.bookingId) &&
+          (p.booking.status === BookingStatus.CONFIRMED ||
+            p.booking.status === BookingStatus.REFUNDED)
+        ) {
+          countedBookingIds.add(p.bookingId);
+          const qty = p.booking.expectedTicketCount || 0;
+          totalTicketsSold += qty;
+          completedOrders += 1;
+          if (evRow) {
+            evRow.ticketsSold += qty;
+            evRow.completedOrders += 1;
+          }
+        }
+      }
+    }
+
+    // Include confirmed free-ticket bookings (₦0) in tickets sold & order counts
+    for (const fb of freeConfirmedBookings) {
+      if (countedBookingIds.has(fb.id)) continue;
+      countedBookingIds.add(fb.id);
+      const qty = fb.expectedTicketCount || 0;
+      totalTicketsSold += qty;
+      completedOrders += 1;
+      const evRow = perEventMap.get(fb.eventId);
+      if (evRow) {
+        evRow.ticketsSold += qty;
+        evRow.completedOrders += 1;
+      }
+    }
+
+    const salesByEvent: OrganizerEventSalesRow[] = Array.from(
+      perEventMap.values()
+    )
+      .sort((a, b) => {
+        if (b.grossSalesKobo !== a.grossSalesKobo) {
+          return b.grossSalesKobo > a.grossSalesKobo ? 1 : -1;
+        }
+        if (b.ticketsSold !== a.ticketsSold) {
+          return b.ticketsSold - a.ticketsSold;
+        }
+        return b.startsAt.getTime() - a.startsAt.getTime();
+      })
+      .map((row) => ({
+        eventId: row.eventId,
+        title: row.title,
+        slug: row.slug,
+        status: row.status,
+        startsAt: row.startsAt,
+        currency: row.currency,
+        ticketsSold: row.ticketsSold,
+        totalCapacity: row.totalCapacity,
+        availableCapacity: row.availableCapacity,
+        completedOrders: row.completedOrders,
+        grossSalesKobo: row.grossSalesKobo.toString(),
+        platformCommissionKobo: row.platformCommissionKobo.toString(),
+        organizerProceedsKobo: row.organizerProceedsKobo.toString(),
+      }));
+
+    return {
+      totals: {
+        totalTicketsSold,
+        completedOrders,
+        grossSalesKobo: grossSalesKobo.toString(),
+        platformCommissionKobo: platformCommissionKobo.toString(),
+        processingFeesKobo: processingFeesKobo.toString(),
+        organizerProceedsKobo: organizerProceedsKobo.toString(),
+        completedPaymentCount,
+        failedPaymentCount,
+      },
+      salesByEvent,
+    };
+  }
+
+  /**
+   * Organizer-isolated financial dashboard summary, per-event sales breakdown,
+   * transaction history, refund history, and settlement subaccount status.
+   */
+  static async getOrganizerFinancials(organizerId: string, eventId?: string) {
+    const cleanEventId = eventId?.trim() || undefined;
+    const paymentWhere = {
+      booking: {
+        event: { organizerId },
+        ...(cleanEventId ? { eventId: cleanEventId } : {}),
+      },
+    };
+    const refundWhere = {
+      organizerId,
+      ...(cleanEventId ? { booking: { eventId: cleanEventId } } : {}),
+    };
+
+    const [
+      allEventsOverview,
+      scopedOverview,
+      payments,
+      totalTransactionCount,
+      refunds,
+      paymentAccounts,
+      memoAccount,
+    ] = await Promise.all([
+      this.getOrganizerSalesOverview(organizerId),
+      cleanEventId
+        ? this.getOrganizerSalesOverview(organizerId, [cleanEventId])
+        : Promise.resolve(null),
+      prisma.payment.findMany({
+        where: paymentWhere,
         include: {
           booking: {
             select: {
@@ -45,8 +340,9 @@ export class FinancialReportingService {
         orderBy: { createdAt: "desc" },
         take: 100,
       }),
+      prisma.payment.count({ where: paymentWhere }),
       prisma.refund.findMany({
-        where: { organizerId },
+        where: refundWhere,
         include: {
           booking: {
             select: {
@@ -83,41 +379,9 @@ export class FinancialReportingService {
       }),
     ]);
 
-    let totalTicketsSold = 0;
-    let grossBookingKobo = 0n;
-    let platformCommissionKobo = 0n;
-    let processingFeesKobo = 0n;
-    let organizerProceedsKobo = 0n;
+    const activeTotals = (scopedOverview ?? allEventsOverview).totals;
+
     let totalRefundedKobo = 0n;
-
-    for (const p of payments) {
-      if (
-        p.status === PaymentStatus.COMPLETED ||
-        p.status === PaymentStatus.REFUNDED
-      ) {
-        const amtKobo =
-          p.amountKobo ?? BigInt(toMinorUnits(p.amount.toString()));
-        const commKobo =
-          p.platformCommissionKobo ?? p.booking.platformFeeKobo ?? 0n;
-        const procFeeKobo = p.paystackFeeKobo ?? 0n;
-        const orgKobo =
-          p.organizerProceedsKobo ??
-          p.booking.organizerProceedsKobo ??
-          amtKobo - commKobo;
-
-        if (
-          p.booking.status === BookingStatus.CONFIRMED ||
-          p.booking.status === BookingStatus.REFUNDED
-        ) {
-          totalTicketsSold += p.booking.expectedTicketCount;
-        }
-        grossBookingKobo += amtKobo;
-        platformCommissionKobo += commKobo;
-        processingFeesKobo += procFeeKobo;
-        organizerProceedsKobo += orgKobo;
-      }
-    }
-
     for (const r of refunds) {
       if (r.status === RefundStatus.COMPLETED) {
         totalRefundedKobo += r.amountKobo;
@@ -125,20 +389,19 @@ export class FinancialReportingService {
     }
 
     return {
+      selectedEventId: cleanEventId ?? null,
+      totalTransactionCount,
       summary: {
-        totalTicketsSold,
-        grossBookingKobo: grossBookingKobo.toString(),
-        platformCommissionKobo: platformCommissionKobo.toString(),
-        processingFeesKobo: processingFeesKobo.toString(),
-        organizerProceedsKobo: organizerProceedsKobo.toString(),
+        totalTicketsSold: activeTotals.totalTicketsSold,
+        completedOrders: activeTotals.completedOrders,
+        grossBookingKobo: activeTotals.grossSalesKobo,
+        platformCommissionKobo: activeTotals.platformCommissionKobo,
+        processingFeesKobo: activeTotals.processingFeesKobo,
+        organizerProceedsKobo: activeTotals.organizerProceedsKobo,
         totalRefundedKobo: totalRefundedKobo.toString(),
         ledgerMemoBalanceKobo: (memoAccount?.balanceKobo ?? 0n).toString(),
-        completedPaymentCount: payments.filter(
-          (p) => p.status === PaymentStatus.COMPLETED
-        ).length,
-        failedPaymentCount: payments.filter(
-          (p) => p.status === PaymentStatus.FAILED
-        ).length,
+        completedPaymentCount: activeTotals.completedPaymentCount,
+        failedPaymentCount: activeTotals.failedPaymentCount,
         pendingRefundCount: refunds.filter(
           (r) =>
             r.status === RefundStatus.REQUESTED ||
@@ -146,6 +409,7 @@ export class FinancialReportingService {
             r.status === RefundStatus.PROCESSING
         ).length,
       },
+      salesByEvent: allEventsOverview.salesByEvent,
       settlementAccounts: paymentAccounts,
       transactions: payments.map((p) => ({
         id: p.id,
