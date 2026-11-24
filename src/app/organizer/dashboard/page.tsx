@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
+import { ResendVerificationButton } from "@/components/account/resend-verification-button";
 import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 import {
   canUserManageEvents,
@@ -155,6 +156,27 @@ export default function OrganizerDashboardPage() {
           {error}
         </div>
       )}
+
+      {!loading &&
+        user &&
+        (!user.emailVerified || (data && !data.profile.isVerified)) && (
+          <div className="card-v2 bg-amber-tint border-amber/40 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="font-display text-sm sm:text-base font-bold text-ink">
+                We have sent an email to verify your account
+              </h2>
+              <p className="text-xs sm:text-sm text-ink-soft">
+                Check <strong className="text-ink">{user.email}</strong> (and your spam
+                folder) to verify your account and unlock event creation, payouts, and
+                team management.{" "}
+                <strong className="text-ink">The verification link expires in 10 minutes.</strong>
+              </p>
+            </div>
+            <div className="shrink-0">
+              <ResendVerificationButton variant="primary" />
+            </div>
+          </div>
+        )}
 
         {/* Metrics Grid */}
         {loading ? (

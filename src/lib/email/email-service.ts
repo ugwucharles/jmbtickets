@@ -270,6 +270,48 @@ export async function generateTicketPdfAttachments(
   return attachments;
 }
 
+function buildVerificationEmailContent(
+  name: string,
+  verificationUrl: string,
+  appUrl: string
+): { subject: string; body: string; htmlBody: string } {
+  const safeName = escapeHtml(name || "there");
+  const safeUrl = escapeHtml(verificationUrl);
+  const subject = "Verify your JMBTicket account";
+
+  const body = [
+    `Hello ${name || "there"},`,
+    "",
+    "Welcome to JMBTicket! Please verify your email address by opening the link below:",
+    verificationUrl,
+    "",
+    "This verification link expires in 10 minutes.",
+    "",
+    "If you did not create a JMBTicket account, you can safely ignore this email.",
+  ].join("\n");
+
+  const innerHtml = `
+    <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:#0f0e0c;">Verify your email address</h1>
+    <p style="margin:0 0 16px;">Hello ${safeName},</p>
+    <p style="margin:0 0 20px;">Thanks for signing up on <strong>JMBTicket</strong>. Please click the button below to verify your email address and activate your account.</p>
+    <div style="margin:24px 0;">
+      <a href="${safeUrl}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:#0f0e0c;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;">Verify Email Address</a>
+    </div>
+    <p style="margin:0 0 16px;padding:12px 14px;background:#fdf5e4;border:1px solid #f5b93c;border-radius:8px;font-size:13px;color:#5e3f00;">
+      <strong>Expires in 10 minutes:</strong> For your security, this verification link is only valid for 10 minutes. If it expires, you can request a fresh link from JMBTicket.
+    </p>
+    <p style="margin:0 0 8px;font-size:13px;color:#6b6760;">If the button doesn&apos;t work, copy and paste this link into your browser:</p>
+    <p style="margin:0 0 16px;font-size:12px;word-break:break-all;color:#0f0e0c;"><a href="${safeUrl}" style="color:#0f0e0c;text-decoration:underline;">${safeUrl}</a></p>
+    <p style="margin:0;font-size:12px;color:#8a857a;">If you did not create a JMBTicket account, you can safely ignore this email.</p>
+  `;
+
+  return {
+    subject,
+    body,
+    htmlBody: wrapInLegacyEmailShell(innerHtml, "JMBTicket", appUrl),
+  };
+}
+
 export class MockEmailProvider implements EmailProvider {
   public readonly providerName = "mock" as const;
   public outbox: EmailMessage[] = [];
@@ -294,12 +336,17 @@ export class MockEmailProvider implements EmailProvider {
   ): Promise<void> {
     const appUrl = getTrustedAppBaseUrl();
     const verificationUrl = `${appUrl}/verify-email?token=${token}`;
+    const { subject, body, htmlBody } = buildVerificationEmailContent(
+      name,
+      verificationUrl,
+      appUrl
+    );
 
     await this.sendEmail({
       to,
-      subject: "Verify your JMBTicket account",
-      body: `Hello ${name},\n\nPlease verify your email address by clicking the link below:\n${verificationUrl}\n\nThis link will expire in 24 hours.`,
-      htmlBody: `<p>Hello ${name},</p><p>Please verify your email address by clicking the link below:</p><p><a href="${verificationUrl}">${verificationUrl}</a></p><p>This link expires in 24 hours.</p>`,
+      subject,
+      body,
+      htmlBody,
     });
   }
 
@@ -442,11 +489,16 @@ export class ZeptoMailEmailProvider implements EmailProvider {
   ): Promise<void> {
     const appUrl = getTrustedAppBaseUrl();
     const verificationUrl = `${appUrl}/verify-email?token=${token}`;
+    const { subject, body, htmlBody } = buildVerificationEmailContent(
+      name,
+      verificationUrl,
+      appUrl
+    );
     await this.sendEmail({
       to,
-      subject: "Verify your JMBTicket account",
-      body: `Hello ${name},\n\nVerify your account: ${verificationUrl}`,
-      htmlBody: `<p>Hello ${name},</p><p><a href="${verificationUrl}">Verify your email address</a></p>`,
+      subject,
+      body,
+      htmlBody,
     });
   }
 

@@ -114,10 +114,10 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     return { ...createdUser, organizerProfile: null };
   });
 
-  // Generate single-use email verification token
+  // Generate single-use email verification token (expires in 10 minutes)
   const rawVerificationToken = generateRandomToken();
   const tokenHash = hashToken(rawVerificationToken);
-  const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+  const verificationExpiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
   await prisma.emailVerificationToken.create({
     data: {
@@ -146,7 +146,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   return apiSuccess(
     {
       user,
-      message: "Registration successful. Please check your email to verify your account.",
+      verificationExpiresInMinutes: 10,
+      message:
+        "We have sent an email to verify your account. The link expires in 10 minutes.",
     },
     undefined,
     201

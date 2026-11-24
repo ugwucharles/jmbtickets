@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Suspense, useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { formatCount, formatEventDateTime } from "@/lib/format";
 
@@ -32,7 +33,13 @@ interface OrganizerEvent {
   };
 }
 
-export default function OrganizerEventsListPage() {
+function OrganizerEventsListContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawEventType = (searchParams.get("event_type") || "").toLowerCase();
+  const eventTypeFilter: "all" | "venue" | "online" =
+    rawEventType === "venue" || rawEventType === "online" ? rawEventType : "all";
+
   const [events, setEvents] = useState<OrganizerEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -48,6 +55,7 @@ export default function OrganizerEventsListPage() {
     const params = new URLSearchParams();
     if (search.trim()) params.set("search", search.trim());
     if (statusFilter !== "ALL") params.set("status", statusFilter);
+    if (eventTypeFilter !== "all") params.set("event_type", eventTypeFilter);
 
     fetch(`/api/organizer/events?${params.toString()}`, {
       credentials: "include",
@@ -78,7 +86,7 @@ export default function OrganizerEventsListPage() {
         });
       })
       .finally(() => setLoading(false));
-  }, [search, statusFilter]);
+  }, [search, statusFilter, eventTypeFilter]);
 
   useEffect(() => {
     fetchEvents();
@@ -132,19 +140,49 @@ export default function OrganizerEventsListPage() {
     }
   };
 
+  const pageTitle =
+    eventTypeFilter === "venue"
+      ? "Venue Events"
+      : eventTypeFilter === "online"
+      ? "Online Events"
+      : "All Events";
+
   return (
     <OrganizerShell
-      title="Events Management"
+      title={pageTitle}
       description="Create, update, and manage ticket allocations across all your events."
       actions={
         <Link
           href="/organizer/events/new"
           className="btn-v2 btn-v2--primary btn-v2--sm"
         >
-          + Create New Event
+          + Add Event
         </Link>
       }
     >
+      {/* Event Type Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { key: "all", label: "All Events", href: "/organizer/events" },
+            { key: "venue", label: "Venue Events", href: "/organizer/events?event_type=venue" },
+            { key: "online", label: "Online Events", href: "/organizer/events?event_type=online" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => router.push(item.href)}
+            className={`px-3 py-1.5 rounded-sm text-xs font-bold transition-colors ${
+              eventTypeFilter === item.key
+                ? "bg-ink text-paper"
+                : "bg-paper-alt text-ink-soft border border-line hover:text-ink"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
         {feedback && (
           <div
@@ -167,7 +205,7 @@ export default function OrganizerEventsListPage() {
                 onClick={() => setStatusFilter(filter)}
                 className={`py-1.5 px-3.5 rounded-xs text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
                   statusFilter === filter
-                    ? "bg-ink text-white"
+                    ? "bg-ink text-paper"
                     : "bg-paper-alt text-ink-soft hover:text-ink hover:bg-paper-deep border border-line"
                 }`}
               >
@@ -344,5 +382,19 @@ export default function OrganizerEventsListPage() {
           </div>
         )}
     </OrganizerShell>
+  );
+}
+
+export default function OrganizerEventsListPage() {
+  return (
+    <Suspense
+      fallback={
+        <OrganizerShell title="All Events" description="Loading events...">
+          <div className="h-32 bg-paper-deep rounded-sm animate-pulse" />
+        </OrganizerShell>
+      }
+    >
+      <OrganizerEventsListContent />
+    </Suspense>
   );
 }

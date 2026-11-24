@@ -10,9 +10,11 @@ const LEGACY_REDIRECT_DESTINATION = "https://jmbticket.com/";
  * - Strictly excludes all valid Next.js routes (`/`, `/events`, `/events/:slug`,
  *   `/bookings/*`, `/tickets/*`, `/login`, `/register`, `/forgot-password`,
  *   `/reset-password`, `/verify-email`, `/profile`, `/scanner`, `/organizer/dashboard`,
- *   `/organizer/events/*`, `/organizer/financials`, `/organizer/payment-accounts`,
- *   `/organizer/staff`, `/admin`, `/admin/analytics`, `/admin/bookings`,
- *   `/admin/financials`, `/admin/organizers/*`, `/admin/payment-accounts`,
+ *   `/organizer/events/*`, `/organizer/bookings`, `/organizer/financials`,
+ *   `/organizer/payment-accounts`, `/organizer/staff`, `/organizer/profile`,
+ *   `/organizer/change-password`, `/admin`, `/admin/analytics`, `/admin/bookings`,
+ *   `/admin/events/*`, `/admin/financials`, `/admin/organizers/*`,
+ *   `/admin/payment-accounts`, `/admin/profile`, `/admin/change-password`,
  *   `/admin/settings`, `/admin/staff`), all `/api/*` endpoints (webhooks, health, APIs),
  *   and all static assets (`/_next/*`, `/legacy-flyers/*`, `/brand/*`).
  * - Uses temporary redirects (`permanent: false` => HTTP 307) while migration is finalized.
@@ -41,7 +43,6 @@ const LEGACY_PHP_REDIRECT_SOURCES: string[] = [
   "/organizer/register",
   "/organizer/forget-password",
   "/organizer/reset-password",
-  "/organizer/change-password",
   "/organizer/edit-profile",
   "/organizer/logout",
   "/organizer/withdraw",

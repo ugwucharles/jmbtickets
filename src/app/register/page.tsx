@@ -3,11 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { notifyAuthChanged } from "@/lib/auth/use-auth-session";
+import { ResendVerificationButton } from "@/components/account/resend-verification-button";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [organizationName, setOrganizationName] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -17,6 +16,7 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -58,8 +58,7 @@ export default function RegisterPage() {
       }
 
       notifyAuthChanged();
-      router.push("/organizer/dashboard");
-      router.refresh();
+      setRegisteredEmail(data.data?.user?.email || email.trim().toLowerCase());
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "An unexpected error occurred."
@@ -67,6 +66,67 @@ export default function RegisterPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  if (registeredEmail) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center p-4 bg-paper-alt text-ink-soft">
+        <div className="w-full max-w-md p-8 sm:p-10 space-y-6 card-v2 bg-paper shadow-sm text-center my-8">
+          <Link href="/" className="inline-block py-1">
+            <Image
+              src="/brand/logo.png"
+              alt="JMBTicket"
+              width={145}
+              height={32}
+              className="h-9 w-auto mx-auto"
+              priority
+            />
+          </Link>
+
+          <div className="w-14 h-14 rounded-full bg-amber-tint border border-amber/40 text-accent flex items-center justify-center mx-auto">
+            <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            </svg>
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-bold text-ink">
+              We have sent an email to verify your account
+            </h1>
+            <p className="text-sm text-ink-soft leading-relaxed">
+              Check your inbox at{" "}
+              <strong className="text-ink">{registeredEmail}</strong> and click the
+              verification link to activate your organizer account.
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-sm bg-amber-tint border border-amber/40 text-xs text-accent font-medium">
+            This verification link expires in <strong>10 minutes</strong>. If you don&apos;t
+            see the email, check your spam folder or resend below.
+          </div>
+
+          <div className="pt-1 flex flex-col items-center gap-3">
+            <ResendVerificationButton
+              email={registeredEmail}
+              variant="outline"
+              className="w-full justify-center"
+            />
+            <Link
+              href="/organizer/dashboard"
+              className="btn-v2 btn-v2--primary w-full justify-center"
+            >
+              Continue to Organizer Dashboard →
+            </Link>
+            <Link
+              href="/profile"
+              className="text-xs font-semibold text-ink-muted hover:text-ink"
+            >
+              Go to Account Settings
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

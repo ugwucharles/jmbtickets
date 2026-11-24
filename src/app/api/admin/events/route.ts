@@ -39,6 +39,10 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
 
   const search = searchParams.get("search")?.trim() || undefined;
   const organizerId = searchParams.get("organizerId")?.trim() || undefined;
+  const eventTypeParam = searchParams.get("event_type")?.trim().toLowerCase();
+  if (eventTypeParam && eventTypeParam !== "venue" && eventTypeParam !== "online") {
+    throw new BadRequestError(`Invalid event_type filter: ${eventTypeParam}`);
+  }
   const pageRaw = parseInt(searchParams.get("page") || "1", 10);
   const pageSizeRaw = parseInt(searchParams.get("pageSize") || "50", 10);
   const page = Number.isFinite(pageRaw) ? Math.max(1, pageRaw) : 1;
@@ -52,6 +56,11 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
       ? { status: statusParam as EventStatus }
       : { status: { not: EventStatus.ARCHIVED } }),
     ...(organizerId ? { organizerId } : {}),
+    ...(eventTypeParam === "venue"
+      ? { isOnline: false }
+      : eventTypeParam === "online"
+      ? { isOnline: true }
+      : {}),
     ...(search
       ? {
           OR: [

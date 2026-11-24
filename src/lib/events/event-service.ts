@@ -299,6 +299,7 @@ export class EventService {
     organizerId: string,
     options?: {
       status?: EventStatus;
+      isOnline?: boolean;
       search?: string;
       page?: number;
       pageSize?: number;
@@ -311,6 +312,9 @@ export class EventService {
     const where: Prisma.EventWhereInput = {
       organizerId,
       ...(options?.status ? { status: options.status } : {}),
+      ...(typeof options?.isOnline === "boolean"
+        ? { isOnline: options.isOnline }
+        : {}),
       ...(options?.search
         ? {
             OR: [

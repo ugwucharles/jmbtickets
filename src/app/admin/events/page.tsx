@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 
@@ -65,7 +66,13 @@ function getStatusBadge(status: string) {
   }
 }
 
-export default function AdminEventsPage() {
+function AdminEventsPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawEventType = (searchParams.get("event_type") || "").toLowerCase();
+  const eventTypeFilter: "all" | "venue" | "online" =
+    rawEventType === "venue" || rawEventType === "online" ? rawEventType : "all";
+
   const [events, setEvents] = useState<AdminEventListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +87,7 @@ export default function AdminEventsPage() {
       const params = new URLSearchParams();
       params.set("pageSize", "100");
       if (statusFilter !== "ALL") params.set("status", statusFilter);
+      if (eventTypeFilter !== "all") params.set("event_type", eventTypeFilter);
       if (appliedSearch.trim()) params.set("search", appliedSearch.trim());
 
       const res = await fetch(`/api/admin/events?${params.toString()}`, {
@@ -96,7 +104,7 @@ export default function AdminEventsPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, appliedSearch]);
+  }, [statusFilter, eventTypeFilter, appliedSearch]);
 
   useEffect(() => {
     void fetchEvents();
@@ -107,18 +115,48 @@ export default function AdminEventsPage() {
     setAppliedSearch(searchInput.trim());
   };
 
+  const pageTitle =
+    eventTypeFilter === "venue"
+      ? "Venue Events"
+      : eventTypeFilter === "online"
+      ? "Online Events"
+      : "All Events";
+
   return (
     <AdminShell
-      title="Manage Events"
+      title={pageTitle}
       description="Inspect and edit any platform event, update ticket tiers and prices, adjust inventory capacities, or control publication status."
       actions={
-        <Link href="/organizer/events/new" className="btn-v2 btn-v2--primary btn-v2--sm">
-          + Create Event
+        <Link href="/admin/events/new" className="btn-v2 btn-v2--primary btn-v2--sm">
+          + Add Event
         </Link>
       }
     >
       {/* Filters */}
       <div className="card-v2 bg-paper p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { key: "all", label: "All Events", href: "/admin/events" },
+              { key: "venue", label: "Venue Events", href: "/admin/events?event_type=venue" },
+              { key: "online", label: "Online Events", href: "/admin/events?event_type=online" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => router.push(item.href)}
+              className={`px-3 py-1.5 rounded-sm text-xs font-bold transition-colors ${
+                eventTypeFilter === item.key
+                  ? "bg-ink text-paper"
+                  : "bg-paper-alt text-ink-soft border border-line hover:text-ink"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
         <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2.5">
           <input
             type="text"
@@ -154,11 +192,11 @@ export default function AdminEventsPage() {
               onClick={() => setStatusFilter(status)}
               className={`px-3 py-1.5 rounded-sm text-xs font-bold uppercase tracking-wider transition-colors ${
                 statusFilter === status
-                  ? "bg-ink text-white"
+                  ? "bg-ink text-paper"
                   : "bg-paper-alt text-ink-soft border border-line hover:text-ink"
               }`}
             >
-              {status === "ALL" ? "All Events" : status}
+              {status === "ALL" ? "All Statuses" : status}
             </button>
           ))}
         </div>
@@ -296,5 +334,19 @@ export default function AdminEventsPage() {
         </div>
       )}
     </AdminShell>
+  );
+}
+
+export default function AdminEventsPage() {
+  return (
+    <Suspense
+      fallback={
+        <AdminShell title="All Events" description="Loading platform events...">
+          <div className="h-32 bg-paper-deep rounded-sm animate-pulse" />
+        </AdminShell>
+      }
+    >
+      <AdminEventsPageContent />
+    </Suspense>
   );
 }

@@ -32,11 +32,21 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
   }
 
   const search = searchParams.get("search") || undefined;
+  const eventTypeParam = searchParams.get("event_type")?.trim().toLowerCase();
+  if (eventTypeParam && eventTypeParam !== "venue" && eventTypeParam !== "online") {
+    throw new BadRequestError(`Invalid event_type filter: ${eventTypeParam}`);
+  }
   const page = parseInt(searchParams.get("page") || "1", 10);
   const pageSize = parseInt(searchParams.get("pageSize") || "10", 10);
 
   const result = await EventService.getOrganizerEvents(organizerProfile.id, {
     status: (statusParam as EventStatus) || undefined,
+    isOnline:
+      eventTypeParam === "online"
+        ? true
+        : eventTypeParam === "venue"
+        ? false
+        : undefined,
     search,
     page: Number.isFinite(page) ? page : 1,
     pageSize: Number.isFinite(pageSize) ? pageSize : 10,

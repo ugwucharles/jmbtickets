@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
 import { formatCount } from "@/lib/format";
 
@@ -81,7 +82,11 @@ function generateStrongPassword(): string {
   return chars.join("");
 }
 
-export default function AdminOrganizersPage() {
+function AdminOrganizersPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const shouldOpenCreate = searchParams.get("create") === "1";
+
   const [organizers, setOrganizers] = useState<OrganizerItem[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta>({
     page: 1,
@@ -108,7 +113,20 @@ export default function AdminOrganizersPage() {
   const [suspendReason, setSuspendReason] = useState("");
 
   // Create Organizer modal state
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(shouldOpenCreate);
+
+  useEffect(() => {
+    if (shouldOpenCreate) {
+      setCreateOpen(true);
+    }
+  }, [shouldOpenCreate]);
+
+  const closeCreateModal = () => {
+    setCreateOpen(false);
+    if (shouldOpenCreate) {
+      router.replace("/admin/organizers");
+    }
+  };
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -526,7 +544,7 @@ export default function AdminOrganizersPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setCreateOpen(false)}
+                onClick={closeCreateModal}
                 className="btn-v2 btn-v2--outline btn-v2--sm"
                 aria-label="Close modal"
               >
@@ -755,7 +773,7 @@ export default function AdminOrganizersPage() {
                 <button
                   type="button"
                   disabled={creating}
-                  onClick={() => setCreateOpen(false)}
+                  onClick={closeCreateModal}
                   className="btn-v2 btn-v2--outline btn-v2--sm"
                 >
                   Cancel
@@ -1039,5 +1057,22 @@ export default function AdminOrganizersPage() {
         </div>
       )}
     </AdminShell>
+  );
+}
+
+export default function AdminOrganizersPage() {
+  return (
+    <Suspense
+      fallback={
+        <AdminShell
+          title="Registered Organizers"
+          description="Loading organizers..."
+        >
+          <div className="h-32 bg-paper-deep rounded-sm animate-pulse" />
+        </AdminShell>
+      }
+    >
+      <AdminOrganizersPageContent />
+    </Suspense>
   );
 }
