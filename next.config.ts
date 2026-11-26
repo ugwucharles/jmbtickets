@@ -101,7 +101,6 @@ const LEGACY_PHP_REDIRECT_SOURCES: string[] = [
   "/about-us",
   "/faq",
   "/faqs",
-  "/privacy-policy",
   "/blog",
   "/blog/:path*",
   "/blogs",

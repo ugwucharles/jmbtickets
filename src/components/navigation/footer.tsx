@@ -226,7 +226,10 @@ export function Footer() {
             >
               Terms & Conditions
             </Link>
-            <Link href="/events" className="hover:text-white transition-colors">
+            <Link
+              href="/privacy-policy"
+              className="hover:text-white transition-colors"
+            >
               Privacy Policy
             </Link>
           </div>
