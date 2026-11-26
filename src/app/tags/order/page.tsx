@@ -2,15 +2,33 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { PurchaseSuccessAnimation } from "@/components/ui/purchase-success-animation";
-import {
-  WRISTBAND_PRODUCTS,
-  formatNgn,
-  getWristbandProductById,
-} from "@/config/wristbands";
+import { WRISTBAND_PRODUCTS, formatNgn } from "@/config/wristbands";
+
+interface StorefrontTagProduct {
+  id: string;
+  name: string;
+  badge: string;
+  badgeVariant: "amber" | "neutral" | "positive";
+  packLabel: string;
+  priceNgn: number;
+  image: string;
+  description: string;
+}
+
+const DEFAULT_STOREFRONT_PRODUCTS: StorefrontTagProduct[] =
+  WRISTBAND_PRODUCTS.map((p) => ({
+    id: p.id,
+    name: p.name,
+    badge: p.badge,
+    badgeVariant: p.badgeVariant,
+    packLabel: p.packLabel,
+    priceNgn: p.priceNgn,
+    image: p.image,
+    description: p.description,
+  }));
 
 interface VerifiedWristbandOrder {
   id: string;
@@ -36,10 +54,13 @@ interface VerifiedWristbandOrder {
 function TagsOrderContent() {
   const searchParams = useSearchParams();
   const initialProductParam = searchParams.get("product") || "";
-  const initialProduct =
-    getWristbandProductById(initialProductParam)?.id || WRISTBAND_PRODUCTS[0].id;
-
-  const [selectedProductId, setSelectedProductId] = useState(initialProduct);
+  const [products, setProducts] = useState<StorefrontTagProduct[]>(
+    DEFAULT_STOREFRONT_PRODUCTS
+  );
+  const [selectedProductId, setSelectedProductId] = useState(
+    DEFAULT_STOREFRONT_PRODUCTS.find((p) => p.id === initialProductParam)?.id ||
+      DEFAULT_STOREFRONT_PRODUCTS[0].id
+  );
   const [quantity, setQuantity] = useState(1);
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
@@ -55,8 +76,28 @@ function TagsOrderContent() {
     useState<VerifiedWristbandOrder | null>(null);
   const [showCelebration, setShowCelebration] = useState(false);
 
+  useEffect(() => {
+    fetch("/api/tags", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.success && Array.isArray(json.data?.tags) && json.data.tags.length > 0) {
+          const liveProducts = json.data.tags as StorefrontTagProduct[];
+          setProducts(liveProducts);
+          if (initialProductParam) {
+            const matched = liveProducts.find(
+              (p) => p.id.toLowerCase() === initialProductParam.toLowerCase()
+            );
+            if (matched) setSelectedProductId(matched.id);
+          }
+        }
+      })
+      .catch(() => {
+        // Keep default catalog on transient failure
+      });
+  }, [initialProductParam]);
+
   const selectedProduct =
-    getWristbandProductById(selectedProductId) || WRISTBAND_PRODUCTS[0];
+    products.find((p) => p.id === selectedProductId) || products[0];
   const totalNgn = selectedProduct.priceNgn * quantity;
 
   const verifyPayment = useCallback(async (reference: string) => {
@@ -264,26 +305,25 @@ function TagsOrderContent() {
                 1. Choose Wristband Style
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {WRISTBAND_PRODUCTS.map((product) => {
+                {products.map((product) => {
                   const selected = product.id === selectedProduct.id;
                   return (
                     <button
                       key={product.id}
                       type="button"
                       onClick={() => setSelectedProductId(product.id)}
-                      className={`text-left card-v2 overflow-hidden transition-all flex flex-col ${
+                      className={`text-left card-v2 overflow-hidden transition-all flex flex-col cursor-pointer ${
                         selected
                           ? "border-ink ring-2 ring-amber bg-paper"
                           : "bg-paper-alt hover:border-line-strong"
                       }`}
                     >
-                      <div className="relative aspect-[4/3] w-full bg-paper-deep border-b border-line">
-                        <Image
+                      <div className="relative aspect-[4/3] w-full bg-paper-deep border-b border-line overflow-hidden">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
                           src={product.image}
                           alt={product.name}
-                          fill
-                          sizes="(max-width: 640px) 100vw, 33vw"
-                          className="object-cover"
+                          className="w-full h-full object-cover"
                         />
                       </div>
                       <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between">

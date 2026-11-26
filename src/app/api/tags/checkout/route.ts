@@ -6,7 +6,7 @@ import { requireValidOrigin } from "@/lib/auth/csrf";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError } from "@/lib/api/api-error";
-import { getWristbandProductById } from "@/config/wristbands";
+import { findWristbandProductById } from "@/lib/tags/wristband-catalog";
 import { PaystackGatewayAdapter } from "@/lib/payments/payment-providers";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +33,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   const body = await req.json();
   const parsed = wristbandCheckoutSchema.parse(body);
 
-  const product = getWristbandProductById(parsed.productId);
+  const product = await findWristbandProductById(parsed.productId);
   if (!product) {
     throw new BadRequestError("Selected wristband product was not found.");
   }

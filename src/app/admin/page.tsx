@@ -323,23 +323,24 @@ export default function SuperAdminOverviewPage() {
             {/* Activity & Audit Columns */}
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
               <div className="card-v2 p-5 bg-paper space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display text-lg font-bold text-ink">
+                <div className="flex items-start sm:items-center justify-between gap-3">
+                  <h2 className="font-display text-lg font-bold text-ink leading-snug">
                     Recent Platform Bookings
                   </h2>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-col items-end gap-0.5 shrink-0 sm:flex-row sm:items-center sm:gap-3">
+                    <Link
+                      href="/admin/bookings"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-accent hover:underline whitespace-nowrap sm:order-2"
+                    >
+                      <span>All Bookings</span>
+                      <span aria-hidden="true">→</span>
+                    </Link>
                     {totalRecentBookings > 0 && (
-                      <span className="text-xs text-ink-muted">
+                      <span className="text-xs text-ink-muted whitespace-nowrap tabular-nums sm:order-1">
                         {bookingsStartIdx + 1}–{Math.min(bookingsStartIdx + PAGE_SIZE, totalRecentBookings)} of{" "}
                         {totalRecentBookings}
                       </span>
                     )}
-                    <Link
-                      href="/admin/bookings"
-                      className="text-xs font-bold text-accent hover:underline"
-                    >
-                      All Bookings →
-                    </Link>
                   </div>
                 </div>
                 {totalRecentBookings === 0 ? (
@@ -418,7 +419,7 @@ export default function SuperAdminOverviewPage() {
                     Recent Audit Logs
                   </h2>
                   {totalRecentAuditLogs > 0 && (
-                    <span className="text-xs text-ink-muted">
+                    <span className="text-xs text-ink-muted whitespace-nowrap shrink-0 tabular-nums">
                       {auditStartIdx + 1}–{Math.min(auditStartIdx + PAGE_SIZE, totalRecentAuditLogs)} of{" "}
                       {totalRecentAuditLogs}
                     </span>

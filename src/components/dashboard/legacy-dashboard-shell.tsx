@@ -348,18 +348,22 @@ export function LegacyDashboardShell({
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
-          className="lg:hidden w-8 h-8 inline-grid place-items-center rounded-sm text-ink-muted hover:text-ink hover:bg-paper-deep transition-colors"
+          className="lg:hidden w-10 h-10 -mr-1.5 flex items-center justify-center focus:outline-none active:scale-95 transition-transform cursor-pointer"
           aria-label="Close navigation menu"
+          aria-expanded={mobileOpen}
         >
-          <svg
-            className="w-4 h-4"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.75}
-          >
-            <path strokeLinecap="round" d="M5 5l10 10M15 5L5 15" />
-          </svg>
+          <span className="relative block w-5 h-3.5">
+            <span
+              className={`absolute right-0 h-[2.5px] rounded-full bg-ink transition-all duration-300 ease-out ${
+                mobileOpen ? "top-1/2 -translate-y-1/2 w-5 rotate-45" : "top-0 w-5"
+              }`}
+            />
+            <span
+              className={`absolute right-0 h-[2.5px] rounded-full bg-amber transition-all duration-300 ease-out ${
+                mobileOpen ? "top-1/2 -translate-y-1/2 w-5 -rotate-45" : "top-2.5 w-3"
+              }`}
+            />
+          </span>
         </button>
       </div>
 

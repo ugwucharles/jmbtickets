@@ -5,6 +5,12 @@ import { EventCountdown } from "@/components/events/event-countdown";
 import { EventService } from "@/lib/events/event-service";
 import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import { getCountdownDisabledEventIds } from "@/lib/events/event-countdown-settings";
+import { getAllWristbandProducts } from "@/lib/tags/wristband-catalog";
+import {
+  WRISTBAND_PRODUCTS,
+  formatNgn as formatTagNgn,
+  type WristbandProduct,
+} from "@/config/wristbands";
 import { formatEventDate, formatEventTime } from "@/lib/format";
 
 export const revalidate = 60;
@@ -118,12 +124,19 @@ export default async function HomePage() {
     image: string;
   }> = [];
 
+  let wristbandProducts: WristbandProduct[] = WRISTBAND_PRODUCTS;
+
   try {
-    const [result, concluded, disabledCountdownIds] = await Promise.all([
-      EventService.getPublicEvents({ pageSize: 6 }),
-      EventService.getPastEvents(12),
-      getCountdownDisabledEventIds(),
-    ]);
+    const [result, concluded, disabledCountdownIds, liveTags] =
+      await Promise.all([
+        EventService.getPublicEvents({ pageSize: 6 }),
+        EventService.getPastEvents(12),
+        getCountdownDisabledEventIds(),
+        getAllWristbandProducts(),
+      ]);
+    if (Array.isArray(liveTags) && liveTags.length > 0) {
+      wristbandProducts = liveTags;
+    }
     if (result && Array.isArray(result.events)) {
       topEvents = result.events.map((ev) => ({
         ...ev,
@@ -727,116 +740,52 @@ export default async function HomePage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="card-v2 overflow-hidden bg-paper-alt flex flex-col">
-                <div className="relative aspect-[4/3] w-full bg-paper-deep overflow-hidden border-b border-line">
-                  <Image
-                    src="/images/tags/tag-5.jpeg"
-                    alt="Tyvek and Paper Event Wristbands"
-                    fill
-                    sizes="(max-width: 768px) 100vw, 33vw"
-                    className="object-cover hover:scale-105 transition-transform duration-500"
-                  />
-                </div>
-                <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <span className="badge-v2 badge-v2--amber">Single-Day Events</span>
-                    <h3 className="font-display text-lg font-bold text-ink">
-                      Tyvek &amp; Paper Wristbands
-                    </h3>
-                    <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
-                      Waterproof, tear-resistant, tamper-evident bands with custom event printing and sequential numbering for concerts and nightlife.
-                    </p>
+              {wristbandProducts.map((product) => (
+                <div
+                  key={product.id}
+                  className="card-v2 overflow-hidden bg-paper-alt flex flex-col"
+                >
+                  <div className="relative aspect-[4/3] w-full bg-paper-deep overflow-hidden border-b border-line">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
+                    />
                   </div>
-                  <div className="pt-3 border-t border-line flex items-center justify-between">
-                    <div>
-                      <span className="font-display text-base font-extrabold text-ink block">
-                        ₦8,500
+                  <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
+                    <div className="space-y-2">
+                      <span
+                        className={`badge-v2 badge-v2--${product.badgeVariant}`}
+                      >
+                        {product.badge}
                       </span>
-                      <span className="text-[11px] text-ink-muted">Pack of 100 bands</span>
+                      <h3 className="font-display text-lg font-bold text-ink">
+                        {product.name}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
+                        {product.description}
+                      </p>
                     </div>
-                    <Link
-                      href="/tags/order?product=tyvek-pack"
-                      className="btn-v2 btn-v2--outline btn-v2--sm"
-                    >
-                      Buy Online →
-                    </Link>
-                  </div>
-                </div>
-              </div>
-
-              <div className="card-v2 overflow-hidden bg-paper-alt flex flex-col">
-                <div className="relative aspect-[4/3] w-full bg-paper-deep overflow-hidden border-b border-line">
-                  <Image
-                    src="/images/tags/tag-4.jpeg"
-                    alt="Custom Woven Fabric Wristbands"
-                    fill
-                    sizes="(max-width: 768px) 100vw, 33vw"
-                    className="object-cover hover:scale-105 transition-transform duration-500"
-                  />
-                </div>
-                <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <span className="badge-v2 badge-v2--neutral">VIP &amp; Festivals</span>
-                    <h3 className="font-display text-lg font-bold text-ink">
-                      Custom Woven Fabric Bands
-                    </h3>
-                    <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
-                      Premium custom-branded fabric bands with one-way black security locks for VIP tables, backstage access, and festivals.
-                    </p>
-                  </div>
-                  <div className="pt-3 border-t border-line flex items-center justify-between">
-                    <div>
-                      <span className="font-display text-base font-extrabold text-ink block">
-                        ₦25,000
-                      </span>
-                      <span className="text-[11px] text-ink-muted">Pack of 50 bands</span>
+                    <div className="pt-3 border-t border-line flex items-center justify-between">
+                      <div>
+                        <span className="font-display text-base font-extrabold text-ink block">
+                          {formatTagNgn(product.priceNgn)}
+                        </span>
+                        <span className="text-[11px] text-ink-muted">
+                          {product.packLabel}
+                        </span>
+                      </div>
+                      <Link
+                        href={`/tags/order?product=${encodeURIComponent(product.id)}`}
+                        className="btn-v2 btn-v2--outline btn-v2--sm"
+                      >
+                        Buy Online →
+                      </Link>
                     </div>
-                    <Link
-                      href="/tags/order?product=woven-fabric"
-                      className="btn-v2 btn-v2--outline btn-v2--sm"
-                    >
-                      Buy Online →
-                    </Link>
                   </div>
                 </div>
-              </div>
-
-              <div className="card-v2 overflow-hidden bg-paper-alt flex flex-col">
-                <div className="relative aspect-[4/3] w-full bg-paper-deep overflow-hidden border-b border-line">
-                  <Image
-                    src="/images/tags/tag-6.jpg"
-                    alt="Color-Coded Tiered Event Wristbands"
-                    fill
-                    sizes="(max-width: 768px) 100vw, 33vw"
-                    className="object-cover hover:scale-105 transition-transform duration-500"
-                  />
-                </div>
-                <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <span className="badge-v2 badge-v2--positive">Tiered Access</span>
-                    <h3 className="font-display text-lg font-bold text-ink">
-                      Color-Coded Access Bands
-                    </h3>
-                    <p className="text-xs sm:text-sm text-ink-soft leading-relaxed">
-                      Vibrant multi-color satin &amp; locking bands to separate Regular, VIP, VVIP, and Staff zones at a glance.
-                    </p>
-                  </div>
-                  <div className="pt-3 border-t border-line flex items-center justify-between">
-                    <div>
-                      <span className="font-display text-base font-extrabold text-ink block">
-                        ₦18,000
-                      </span>
-                      <span className="text-[11px] text-ink-muted">Pack of 50 bands</span>
-                    </div>
-                    <Link
-                      href="/tags/order?product=color-coded"
-                      className="btn-v2 btn-v2--outline btn-v2--sm"
-                    >
-                      Buy Online →
-                    </Link>
-                  </div>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
         </section>

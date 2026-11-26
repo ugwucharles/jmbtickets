@@ -9,6 +9,7 @@ export function revalidateStorefrontPaths(slug?: string | null): void {
   try {
     revalidatePath("/");
     revalidatePath("/events");
+    revalidatePath("/tags/order");
     if (slug && slug.trim()) {
       revalidatePath(`/events/${encodeURIComponent(slug.trim())}`);
     }
