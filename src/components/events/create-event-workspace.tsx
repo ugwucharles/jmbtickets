@@ -181,10 +181,23 @@ export function CreateEventWorkspace({
   const [country, setCountry] = useState("");
   const [onlineStreamUrl, setOnlineStreamUrl] = useState("");
 
+  const [pricingMode, setPricingMode] = useState<
+    "free" | "variation" | "normal"
+  >("variation");
+
+  const [singleTicket, setSingleTicket] = useState<TicketTypeRow>({
+    name: "Regular",
+    description: "",
+    price: 5000,
+    totalCapacity: 100,
+    minPerBooking: 1,
+    maxPerBooking: 10,
+  });
+
   const [ticketTypes, setTicketTypes] = useState<TicketTypeRow[]>([
     {
-      name: "General Admission",
-      description: "Standard entry ticket",
+      name: "Regular",
+      description: "",
       price: 5000,
       totalCapacity: 100,
       minPerBooking: 1,
@@ -196,12 +209,12 @@ export function CreateEventWorkspace({
     setTicketTypes([
       ...ticketTypes,
       {
-        name: "VIP",
-        description: "Priority access and seating",
+        name: "",
+        description: "",
         price: 15000,
         totalCapacity: 50,
         minPerBooking: 1,
-        maxPerBooking: 5,
+        maxPerBooking: 10,
       },
     ]);
   };
@@ -221,6 +234,13 @@ export function CreateEventWorkspace({
     setTicketTypes(updated);
   };
 
+  const updateSingleTicket = (
+    field: keyof TicketTypeRow,
+    value: string | number
+  ) => {
+    setSingleTicket((prev) => ({ ...prev, [field]: value }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -231,7 +251,29 @@ export function CreateEventWorkspace({
         throw new Error("Please select an organizer to assign this event to.");
       }
 
-      const hasPaidTier = ticketTypes.some((t) => Number(t.price) > 0);
+      const effectiveTickets: TicketTypeRow[] =
+        pricingMode === "free"
+          ? [
+              {
+                ...singleTicket,
+                name: singleTicket.name.trim() || "Free Ticket",
+                price: 0,
+                minPerBooking: 1,
+              },
+            ]
+          : pricingMode === "normal"
+          ? [
+              {
+                ...singleTicket,
+                minPerBooking: 1,
+              },
+            ]
+          : ticketTypes.map((t) => ({
+              ...t,
+              minPerBooking: 1,
+            }));
+
+      const hasPaidTier = effectiveTickets.some((t) => Number(t.price) > 0);
       if (
         isAdminMode &&
         status === "PUBLISHED" &&
@@ -273,14 +315,14 @@ export function CreateEventWorkspace({
         city: isOnline ? undefined : city.trim() || undefined,
         country: isOnline ? undefined : country.trim() || undefined,
         onlineStreamUrl: isOnline ? onlineStreamUrl.trim() || undefined : undefined,
-        ticketTypes: ticketTypes.map((t) => ({
-          name: t.name,
+        ticketTypes: effectiveTickets.map((t) => ({
+          name: t.name.trim(),
           description: t.description.trim() || undefined,
           price: t.price,
           currency,
           totalCapacity: t.totalCapacity,
-          minPerBooking: t.minPerBooking,
-          maxPerBooking: t.maxPerBooking,
+          minPerBooking: 1,
+          maxPerBooking: Math.min(100, Math.max(1, t.maxPerBooking)),
         })),
       };
 
@@ -695,75 +737,229 @@ export function CreateEventWorkspace({
           )}
         </div>
 
-        {/* Section 4: Initial Ticket Tiers */}
+        {/* Section 4: Tickets & Pricing (Legacy-style Free / Variation Wise / Without Variation) */}
         <div className="card-v2 bg-paper p-6 sm:p-8 space-y-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-base font-bold text-ink flex items-center gap-2.5">
-                <span className="w-6 h-6 rounded-full bg-amber text-[#0f0e0c] font-bold inline-flex items-center justify-center text-xs">
-                  4
-                </span>
-                Initial Ticket Tiers
-              </h2>
-              <p className="text-xs text-ink-muted mt-0.5">
-                Define at least one ticket category. You can add more later.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={addTicketType}
-              className="btn-v2 btn-v2--outline btn-v2--sm"
-            >
-              + Add Another Tier
-            </button>
+          <div>
+            <h2 className="font-display text-base font-bold text-ink flex items-center gap-2.5">
+              <span className="w-6 h-6 rounded-full bg-amber text-[#0f0e0c] font-bold inline-flex items-center justify-center text-xs">
+                4
+              </span>
+              Tickets &amp; Pricing
+            </h2>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Choose free tickets, a single ticket price, or variation wise to add multiple ticket types.
+            </p>
           </div>
 
-          <div className="space-y-4">
-            {ticketTypes.map((tier, idx) => (
-              <div
-                key={idx}
-                className="p-4 rounded-sm bg-paper-alt border border-line space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-ink uppercase tracking-wider">
-                    Tier #{idx + 1}
-                  </span>
-                  {ticketTypes.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeTicketType(idx)}
-                      className="text-xs text-critical hover:underline cursor-pointer"
-                    >
-                      Remove Tier
-                    </button>
-                  )}
-                </div>
+          {/* Pricing Type Selector */}
+          <div>
+            <label className="label-v2">Pricing *</label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  { key: "free", label: "Free Tickets" },
+                  { key: "variation", label: "Variation Wise" },
+                  { key: "normal", label: "Without Variation" },
+                ] as const
+              ).map((option) => {
+                const active = pricingMode === option.key;
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    onClick={() => {
+                      setPricingMode(option.key);
+                      if (
+                        option.key === "free" &&
+                        singleTicket.name === "Regular"
+                      ) {
+                        setSingleTicket((prev) => ({
+                          ...prev,
+                          name: "Free Ticket",
+                        }));
+                      } else if (
+                        option.key === "normal" &&
+                        singleTicket.name === "Free Ticket"
+                      ) {
+                        setSingleTicket((prev) => ({
+                          ...prev,
+                          name: "Regular",
+                        }));
+                      }
+                    }}
+                    className={`px-4 py-2.5 rounded-sm border text-xs font-bold transition-colors cursor-pointer ${
+                      active
+                        ? "bg-ink text-paper border-ink"
+                        : "bg-paper-alt text-ink-soft border-line hover:text-ink hover:border-ink/40"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="label-v2 text-xs">Tier Name *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Early Bird, VIP, Regular"
-                      value={tier.name}
-                      onChange={(e) => updateTicketType(idx, "name", e.target.value)}
-                      className="field-v2 bg-paper text-xs py-2"
-                    />
+          {pricingMode === "variation" ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink-soft">
+                  Add each ticket variation below (e.g. Regular, VIP, Table for 5)
+                </span>
+                <button
+                  type="button"
+                  onClick={addTicketType}
+                  className="btn-v2 btn-v2--outline btn-v2--sm shrink-0"
+                >
+                  + Add Variation
+                </button>
+              </div>
+
+              {ticketTypes.map((variation, idx) => (
+                <div
+                  key={idx}
+                  className="p-4 rounded-sm bg-paper-alt border border-line space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-ink uppercase tracking-wider">
+                      Variation #{idx + 1}
+                    </span>
+                    {ticketTypes.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeTicketType(idx)}
+                        className="text-xs text-critical hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
                   </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="label-v2 text-xs">Variation Name *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Regular, VIP, Table"
+                        value={variation.name}
+                        onChange={(e) =>
+                          updateTicketType(idx, "name", e.target.value)
+                        }
+                        className="field-v2 bg-paper text-xs py-2"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="label-v2 text-xs">
+                        Price ({currency}) *
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        required
+                        placeholder="Enter Price"
+                        value={variation.price}
+                        onChange={(e) =>
+                          updateTicketType(
+                            idx,
+                            "price",
+                            parseFloat(e.target.value) || 0
+                          )
+                        }
+                        className="field-v2 bg-paper text-xs py-2"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="label-v2 text-xs">
+                        Available Tickets *
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        required
+                        placeholder="Enter available tickets"
+                        value={variation.totalCapacity}
+                        onChange={(e) =>
+                          updateTicketType(
+                            idx,
+                            "totalCapacity",
+                            parseInt(e.target.value, 10) || 1
+                          )
+                        }
+                        className="field-v2 bg-paper text-xs py-2"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="label-v2 text-xs">
+                        Max ticket for each customer
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={variation.maxPerBooking}
+                        onChange={(e) =>
+                          updateTicketType(
+                            idx,
+                            "maxPerBooking",
+                            parseInt(e.target.value, 10) || 10
+                          )
+                        }
+                        className="field-v2 bg-paper text-xs py-2"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 lg:col-span-4">
+                      <label className="label-v2 text-xs">
+                        Description (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Enter Description"
+                        value={variation.description}
+                        onChange={(e) =>
+                          updateTicketType(idx, "description", e.target.value)
+                        }
+                        className="field-v2 bg-paper text-xs py-2"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className={pricingMode === "free" ? "sm:col-span-2" : ""}>
+                  <label className="label-v2 text-xs">Ticket Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter Ticket Name"
+                    value={singleTicket.name}
+                    onChange={(e) => updateSingleTicket("name", e.target.value)}
+                    className="field-v2 bg-paper text-xs py-2"
+                  />
+                </div>
+
+                {pricingMode === "normal" && (
                   <div>
-                    <label className="label-v2 text-xs">Price ({currency}) *</label>
+                    <label className="label-v2 text-xs">
+                      Price ({currency}) *
+                    </label>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
                       required
-                      value={tier.price}
+                      placeholder="Enter Price"
+                      value={singleTicket.price}
                       onChange={(e) =>
-                        updateTicketType(
-                          idx,
+                        updateSingleTicket(
                           "price",
                           parseFloat(e.target.value) || 0
                         )
@@ -771,75 +967,64 @@ export function CreateEventWorkspace({
                       className="field-v2 bg-paper text-xs py-2"
                     />
                   </div>
+                )}
 
-                  <div>
-                    <label className="label-v2 text-xs">Total Capacity *</label>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={tier.totalCapacity}
-                      onChange={(e) =>
-                        updateTicketType(
-                          idx,
-                          "totalCapacity",
-                          parseInt(e.target.value, 10) || 1
-                        )
-                      }
-                      className="field-v2 bg-paper text-xs py-2"
-                    />
-                  </div>
+                <div>
+                  <label className="label-v2 text-xs">
+                    Total Number of Available Tickets *
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    placeholder="Enter total number of available tickets"
+                    value={singleTicket.totalCapacity}
+                    onChange={(e) =>
+                      updateSingleTicket(
+                        "totalCapacity",
+                        parseInt(e.target.value, 10) || 1
+                      )
+                    }
+                    className="field-v2 bg-paper text-xs py-2"
+                  />
+                </div>
 
-                  <div>
-                    <label className="label-v2 text-xs">Min Per Booking</label>
-                    <input
-                      type="number"
-                      min="1"
-                      value={tier.minPerBooking}
-                      onChange={(e) =>
-                        updateTicketType(
-                          idx,
-                          "minPerBooking",
-                          parseInt(e.target.value, 10) || 1
-                        )
-                      }
-                      className="field-v2 bg-paper text-xs py-2"
-                    />
-                  </div>
+                <div>
+                  <label className="label-v2 text-xs">
+                    Maximum number of tickets for each customer
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={singleTicket.maxPerBooking}
+                    onChange={(e) =>
+                      updateSingleTicket(
+                        "maxPerBooking",
+                        parseInt(e.target.value, 10) || 10
+                      )
+                    }
+                    className="field-v2 bg-paper text-xs py-2"
+                  />
+                </div>
 
-                  <div>
-                    <label className="label-v2 text-xs">Max Per Booking</label>
-                    <input
-                      type="number"
-                      min="1"
-                      value={tier.maxPerBooking}
-                      onChange={(e) =>
-                        updateTicketType(
-                          idx,
-                          "maxPerBooking",
-                          parseInt(e.target.value, 10) || 10
-                        )
-                      }
-                      className="field-v2 bg-paper text-xs py-2"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label className="label-v2 text-xs">Perks / Description</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Free drink voucher, priority entry"
-                      value={tier.description}
-                      onChange={(e) =>
-                        updateTicketType(idx, "description", e.target.value)
-                      }
-                      className="field-v2 bg-paper text-xs py-2"
-                    />
-                  </div>
+                <div className="sm:col-span-2">
+                  <label className="label-v2 text-xs">
+                    Description (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Enter Description"
+                    value={singleTicket.description}
+                    onChange={(e) =>
+                      updateSingleTicket("description", e.target.value)
+                    }
+                    className="field-v2 bg-paper text-xs py-2"
+                  />
                 </div>
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Action Bar */}

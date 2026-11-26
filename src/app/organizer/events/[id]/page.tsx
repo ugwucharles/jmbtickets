@@ -505,10 +505,10 @@ export default function OrganizerEventDetailPage({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-line">
             <div>
               <h2 className="font-display text-xl font-bold text-ink">
-                Ticket Categories & Inventory
+                Tickets &amp; Pricing
               </h2>
               <p className="text-xs text-ink-muted mt-0.5">
-                Manage ticket pricing, total capacities, and maximum purchase limits per booking.
+                Manage ticket pricing, available tickets, and maximum tickets for each customer.
               </p>
             </div>
 
@@ -516,7 +516,7 @@ export default function OrganizerEventDetailPage({
               onClick={() => openTicketModal()}
               className="btn-v2 btn-v2--primary btn-v2--sm"
             >
-              + Add New Ticket Tier
+              + Add Ticket
             </button>
           </div>
 
@@ -533,11 +533,11 @@ export default function OrganizerEventDetailPage({
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-line text-ink-muted font-bold uppercase tracking-wider">
-                          <th className="pb-3">Tier Name</th>
+                          <th className="pb-3">Ticket Name</th>
                           <th className="pb-3">Price</th>
-                          <th className="pb-3">Capacity</th>
+                          <th className="pb-3">Total Tickets</th>
                           <th className="pb-3">Available</th>
-                          <th className="pb-3">Limits</th>
+                          <th className="pb-3">Max / Customer</th>
                           <th className="pb-3 text-right">Actions</th>
                         </tr>
                       </thead>
@@ -628,7 +628,7 @@ export default function OrganizerEventDetailPage({
             <div className="card-v2 bg-paper w-full max-w-lg p-6 sm:p-8 space-y-5 shadow-2xl border-line">
               <div className="flex items-center justify-between pb-3 border-b border-line">
                 <h3 className="font-display text-lg font-bold text-ink">
-                  {editingTicket ? "Edit Ticket Tier" : "Add New Ticket Tier"}
+                  {editingTicket ? "Edit Ticket" : "Add Ticket"}
                 </h3>
                 <button
                   onClick={() => setTicketModalOpen(false)}
@@ -641,12 +641,12 @@ export default function OrganizerEventDetailPage({
               <form onSubmit={handleTicketSubmit} className="space-y-4 text-xs">
                 <div>
                   <label className="label-v2">
-                    Tier Name *
+                    Ticket Name *
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. VIP Pass, Early Bird"
+                    placeholder="e.g. Regular, VIP, Table for 5"
                     value={ticketName}
                     onChange={(e) => setTicketName(e.target.value)}
                     className="field-v2 bg-paper text-xs py-2"
@@ -655,11 +655,11 @@ export default function OrganizerEventDetailPage({
 
                 <div>
                   <label className="label-v2">
-                    Perks & Description
+                    Description (Optional)
                   </label>
                   <textarea
                     rows={2}
-                    placeholder="e.g. Includes backstage pass and free drink"
+                    placeholder="Enter Description"
                     value={ticketDesc}
                     onChange={(e) => setTicketDesc(e.target.value)}
                     className="field-v2 bg-paper text-xs py-2"
@@ -684,7 +684,7 @@ export default function OrganizerEventDetailPage({
 
                   <div>
                     <label className="label-v2">
-                      Total Capacity *
+                      Available Tickets *
                     </label>
                     <input
                       type="number"
@@ -700,7 +700,7 @@ export default function OrganizerEventDetailPage({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="label-v2">
-                      Min Tickets Per Booking
+                      Min per customer
                     </label>
                     <input
                       type="number"
@@ -714,7 +714,7 @@ export default function OrganizerEventDetailPage({
 
                   <div>
                     <label className="label-v2">
-                      Max Tickets Per Booking
+                      Max ticket for each customer
                     </label>
                     <input
                       type="number"

@@ -707,15 +707,15 @@ export default function AdminEventManagePage({
             </form>
           )}
 
-          {/* Ticket Tiers & Prices Management */}
+          {/* Tickets & Pricing Management */}
           <div className="card-v2 bg-paper p-5 sm:p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-line">
               <div>
                 <h2 className="font-display text-lg sm:text-xl font-bold text-ink">
-                  Ticket Tiers & Pricing
+                  Tickets &amp; Pricing
                 </h2>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  Add, edit, price, activate/deactivate, or adjust capacity on any ticket tier for this event.
+                  Add, edit, price, activate/deactivate, or update available tickets for this event.
                 </p>
               </div>
               <button
@@ -723,7 +723,7 @@ export default function AdminEventManagePage({
                 onClick={() => openTicketModal()}
                 className="btn-v2 btn-v2--primary btn-v2--sm shrink-0"
               >
-                + Add Ticket Tier
+                + Add Ticket
               </button>
             </div>
 
@@ -744,11 +744,11 @@ export default function AdminEventManagePage({
                       <table className="w-full text-left text-xs">
                         <thead>
                           <tr className="border-b border-line text-ink-muted uppercase tracking-wider">
-                            <th className="py-2.5 pr-4">Ticket Tier</th>
+                            <th className="py-2.5 pr-4">Ticket Name</th>
                             <th className="py-2.5 pr-4">Price</th>
-                            <th className="py-2.5 pr-4">Capacity</th>
+                            <th className="py-2.5 pr-4">Total Tickets</th>
                             <th className="py-2.5 pr-4">Available</th>
-                            <th className="py-2.5 pr-4">Per Order</th>
+                            <th className="py-2.5 pr-4">Max / Customer</th>
                             <th className="py-2.5 pr-4">Status</th>
                             <th className="py-2.5 text-right">Actions</th>
                           </tr>
@@ -838,7 +838,7 @@ export default function AdminEventManagePage({
               <div className="card-v2 bg-paper w-full max-w-md p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
                 <div className="flex items-center justify-between border-b border-line pb-3">
                   <h3 className="font-display text-lg font-bold text-ink">
-                    {editingTicket ? "Edit Ticket Tier" : "Add Ticket Tier"}
+                    {editingTicket ? "Edit Ticket" : "Add Ticket"}
                   </h3>
                   <button
                     type="button"
@@ -894,11 +894,11 @@ export default function AdminEventManagePage({
                         className="field-v2 bg-paper text-sm"
                       />
                       <span className="text-[11px] text-ink-muted mt-0.5 block">
-                        0 for Free; paid tiers min ₦200
+                        0 for Free; paid tickets min ₦200
                       </span>
                     </div>
                     <div>
-                      <label className="label-v2 text-xs">Total Capacity *</label>
+                      <label className="label-v2 text-xs">Available Tickets *</label>
                       <input
                         type="number"
                         min="1"
@@ -912,7 +912,7 @@ export default function AdminEventManagePage({
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="label-v2 text-xs">Min / Order</label>
+                      <label className="label-v2 text-xs">Min per customer</label>
                       <input
                         type="number"
                         min="1"
@@ -923,7 +923,7 @@ export default function AdminEventManagePage({
                       />
                     </div>
                     <div>
-                      <label className="label-v2 text-xs">Max / Order</label>
+                      <label className="label-v2 text-xs">Max ticket for each customer</label>
                       <input
                         type="number"
                         min="1"
