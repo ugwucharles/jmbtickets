@@ -100,29 +100,6 @@ export default function SuperAdminOverviewPage() {
 
   const m = data?.metrics;
 
-  const attentionItems = m
-    ? [
-        {
-          id: "pending-bookings",
-          count: m.pendingBookings,
-          label: "Bookings awaiting payment",
-          href: "/admin/bookings?status=PENDING",
-        },
-        {
-          id: "manual-review",
-          count: m.manualReviewBookings,
-          label: "Bookings in manual review",
-          href: "/admin/bookings?reviewOnly=true",
-        },
-        {
-          id: "pending-tags",
-          count: m.pendingTagOrders,
-          label: "New tag orders to fulfil",
-          href: "/admin/tag-orders?status=PENDING",
-        },
-      ]
-    : [];
-
   const statCards: StatCardDef[] = m
     ? [
         {
@@ -287,44 +264,6 @@ export default function SuperAdminOverviewPage() {
       ) : (
         m && (
           <>
-            {/* Legacy v2 Needs Attention Strip */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {attentionItems.map((item) => {
-                const isHot = item.count > 0;
-                return (
-                  <Link
-                    key={item.id}
-                    href={item.href}
-                    className={`flex items-center gap-3 px-4 py-3 rounded-lg border transition-colors ${
-                      isHot
-                        ? "bg-notice-soft border-notice/40 hover:border-notice text-ink"
-                        : "bg-paper border-line hover:border-ink text-ink-soft"
-                    }`}
-                  >
-                    <span
-                      className={`font-display text-2xl font-extrabold tabular-nums ${
-                        isHot ? "text-notice" : "text-ink"
-                      }`}
-                    >
-                      {item.count.toLocaleString()}
-                    </span>
-                    <span className="flex-1 text-sm font-medium leading-snug">
-                      {item.label}
-                    </span>
-                    <svg
-                      className="w-4 h-4 shrink-0 text-ink-muted"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={1.9}
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                    </svg>
-                  </Link>
-                );
-              })}
-            </div>
-
             {/* Legacy v2 Clickable KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {statCards.map((card) => (

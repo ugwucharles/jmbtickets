@@ -119,6 +119,11 @@ export default function AdminFinancialsPage() {
   const [data, setData] = useState<AdminFinancialOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [verifyingRef, setVerifyingRef] = useState<string | null>(null);
+  const [verifyFeedback, setVerifyFeedback] = useState<{
+    type: "success" | "info" | "error";
+    message: string;
+  } | null>(null);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -136,6 +141,48 @@ export default function AdminFinancialsPage() {
       setLoading(false);
     }
   }, []);
+
+  const handleVerifyPayment = async (reference: string) => {
+    setVerifyingRef(reference);
+    setVerifyFeedback(null);
+    try {
+      const res = await fetch("/api/payments/verify", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference, provider: "PAYSTACK" }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || "Unable to verify payment with Paystack.");
+      }
+      const outcome = json.data?.outcome;
+      if (outcome === "CONFIRMED_AND_ISSUED") {
+        setVerifyFeedback({
+          type: "success",
+          message: `Payment ${reference} verified PAID on Paystack — booking confirmed and tickets issued.`,
+        });
+      } else if (outcome === "FAILED") {
+        setVerifyFeedback({
+          type: "info",
+          message: `Payment ${reference} marked FAILED (${json.data?.failureReason || "abandoned/unpaid on Paystack"}) and reserved seats released.`,
+        });
+      } else {
+        setVerifyFeedback({
+          type: "info",
+          message: `Payment ${reference} is still pending on Paystack (customer has not completed payment).`,
+        });
+      }
+      await loadOverview();
+    } catch (err) {
+      setVerifyFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "Verification error",
+      });
+    } finally {
+      setVerifyingRef(null);
+    }
+  };
 
   useEffect(() => {
     if (!authLoading && isSuperAdmin) {
@@ -337,44 +384,79 @@ export default function AdminFinancialsPage() {
               )}
 
               {tab === "payments" && (
-                <div className="card-v2 p-5 bg-paper overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-line text-ink-muted uppercase">
-                        <th className="py-2 pr-3">Ref</th>
-                        <th className="py-2 pr-3">Organizer / Event</th>
-                        <th className="py-2 pr-3">Status</th>
-                        <th className="py-2 pr-3">Gross</th>
-                        <th className="py-2 pr-3">Commission</th>
-                        <th className="py-2 pr-3">Paystack Fee</th>
-                        <th className="py-2 pr-3">Recon</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {data.payments.map((p) => (
-                        <tr key={p.id}>
-                          <td className="py-2 pr-3 font-mono">
-                            {p.providerReference || p.bookingReference}
-                          </td>
-                          <td className="py-2 pr-3">
-                            <div className="font-semibold text-ink">
-                              {p.eventTitle}
-                            </div>
-                            <div className="text-ink-muted">{p.organizerName}</div>
-                          </td>
-                          <td className="py-2 pr-3 font-semibold">{p.status}</td>
-                          <td className="py-2 pr-3">{formatKobo(p.amountKobo)}</td>
-                          <td className="py-2 pr-3">
-                            {formatKobo(p.platformCommissionKobo)}
-                          </td>
-                          <td className="py-2 pr-3">
-                            {formatKobo(p.paystackFeeKobo)}
-                          </td>
-                          <td className="py-2 pr-3">{p.reconciliationStatus}</td>
+                <div className="space-y-4">
+                  {verifyFeedback && (
+                    <div
+                      className={`p-3.5 rounded-sm border text-xs font-medium ${
+                        verifyFeedback.type === "success"
+                          ? "bg-positive-soft border-positive/30 text-positive"
+                          : verifyFeedback.type === "error"
+                          ? "bg-critical-soft border-critical/30 text-critical"
+                          : "bg-notice-soft border-notice/30 text-notice"
+                      }`}
+                    >
+                      {verifyFeedback.message}
+                    </div>
+                  )}
+                  <div className="card-v2 p-5 bg-paper overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-line text-ink-muted uppercase">
+                          <th className="py-2 pr-3">Ref</th>
+                          <th className="py-2 pr-3">Organizer / Event</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2 pr-3">Gross</th>
+                          <th className="py-2 pr-3">Commission</th>
+                          <th className="py-2 pr-3">Paystack Fee</th>
+                          <th className="py-2 pr-3">Recon</th>
+                          <th className="py-2 pr-3 text-right">Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {data.payments.map((p) => {
+                          const ref = p.providerReference || p.bookingReference;
+                          return (
+                            <tr key={p.id}>
+                              <td className="py-2.5 pr-3 font-mono">{ref}</td>
+                              <td className="py-2.5 pr-3">
+                                <div className="font-semibold text-ink">
+                                  {p.eventTitle}
+                                </div>
+                                <div className="text-ink-muted">{p.organizerName}</div>
+                              </td>
+                              <td className="py-2.5 pr-3 font-semibold">{p.status}</td>
+                              <td className="py-2.5 pr-3">{formatKobo(p.amountKobo)}</td>
+                              <td className="py-2.5 pr-3">
+                                {formatKobo(p.platformCommissionKobo)}
+                              </td>
+                              <td className="py-2.5 pr-3">
+                                {formatKobo(p.paystackFeeKobo)}
+                              </td>
+                              <td className="py-2.5 pr-3">{p.reconciliationStatus}</td>
+                              <td className="py-2.5 pr-3 text-right whitespace-nowrap">
+                                {p.status === "PENDING" && p.providerReference ? (
+                                  <button
+                                    type="button"
+                                    disabled={verifyingRef === p.providerReference}
+                                    onClick={() =>
+                                      void handleVerifyPayment(p.providerReference!)
+                                    }
+                                    className="btn-v2 btn-v2--outline btn-v2--sm text-[11px] disabled:opacity-50"
+                                  >
+                                    {verifyingRef === p.providerReference
+                                      ? "Checking..."
+                                      : "Verify Paystack"}
+                                  </button>
+                                ) : (
+                                  <span className="text-ink-faint">—</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
 
