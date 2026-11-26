@@ -1,6 +1,8 @@
 import { EventService } from "@/lib/events/event-service";
 import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import { getCountdownDisabledEventIds } from "@/lib/events/event-countdown-settings";
+import { getAllEventCategories } from "@/lib/events/event-categories";
+import { EVENT_CATEGORIES } from "@/constants";
 import {
   PublicEventsCatalog,
   type PublicEventCardItem,
@@ -10,11 +12,13 @@ export const revalidate = 30;
 
 export default async function PublicEventsPage() {
   let initialEvents: PublicEventCardItem[] = [];
+  let initialCategories: string[] = [...EVENT_CATEGORIES];
 
   try {
-    const [result, disabledCountdownIds] = await Promise.all([
+    const [result, disabledCountdownIds, liveCategories] = await Promise.all([
       EventService.getPublicEvents({ pageSize: 24 }),
       getCountdownDisabledEventIds(),
+      getAllEventCategories(),
     ]);
     initialEvents = result.events.map((ev) => ({
       id: ev.id,
@@ -46,9 +50,32 @@ export default async function PublicEventsPage() {
         totalCapacity: tt.totalCapacity,
       })),
     }));
+
+    const seen = new Set<string>();
+    const merged: string[] = [];
+    for (const cat of [
+      ...liveCategories,
+      ...initialEvents.map((ev) => ev.category),
+    ]) {
+      const trimmed = (cat || "").trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(trimmed);
+      }
+    }
+    if (merged.length > 0) {
+      initialCategories = merged;
+    }
   } catch (err) {
     console.error("Failed to preload public events:", err);
   }
 
-  return <PublicEventsCatalog initialEvents={initialEvents} />;
+  return (
+    <PublicEventsCatalog
+      initialEvents={initialEvents}
+      initialCategories={initialCategories}
+    />
+  );
 }

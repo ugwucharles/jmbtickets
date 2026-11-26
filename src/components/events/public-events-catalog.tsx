@@ -39,7 +39,22 @@ export interface PublicEventCardItem {
   }>;
 }
 
-const CATEGORIES = ["All", ...EVENT_CATEGORIES];
+function mergeUniqueCategories(lists: Array<readonly string[]>): string[] {
+  const seen = new Set<string>(["all"]);
+  const result: string[] = ["All"];
+  for (const list of lists) {
+    for (const raw of list) {
+      const trimmed = (raw || "").trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(trimmed);
+      }
+    }
+  }
+  return result;
+}
 
 function SearchParamsSync({
   onSync,
@@ -64,12 +79,20 @@ function SearchParamsSync({
 
 export function PublicEventsCatalog({
   initialEvents,
+  initialCategories = [...EVENT_CATEGORIES],
 }: {
   initialEvents: PublicEventCardItem[];
+  initialCategories?: string[];
 }) {
   const router = useRouter();
 
   const [events, setEvents] = useState<PublicEventCardItem[]>(initialEvents);
+  const [categories, setCategories] = useState<string[]>(() =>
+    mergeUniqueCategories([
+      initialCategories,
+      initialEvents.map((ev) => ev.category),
+    ])
+  );
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -78,10 +101,31 @@ export function PublicEventsCatalog({
   const isFirstRunRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
 
+  // Refresh live admin-added categories immediately even during ISR window
+  useEffect(() => {
+    fetch("/api/categories", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (
+          json?.success &&
+          Array.isArray(json.data?.categories) &&
+          json.data.categories.length > 0
+        ) {
+          setCategories((prev) =>
+            mergeUniqueCategories([json.data.categories as string[], prev])
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
   const handleUrlSync = useCallback((urlSearch: string, urlCategory: string) => {
     setSearch(urlSearch);
     setDebouncedSearch(urlSearch.trim());
     setSelectedCategory(urlCategory);
+    if (urlCategory && urlCategory !== "All") {
+      setCategories((prev) => mergeUniqueCategories([prev, [urlCategory]]));
+    }
   }, []);
 
   // Debounce live search typing so we don't fire a request per keystroke
@@ -203,20 +247,24 @@ export function PublicEventsCatalog({
         </div>
 
         {/* Category Filter Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-line">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => handleCategorySelect(cat)}
-              className={`py-1.5 px-4 rounded-xs text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
-                selectedCategory === cat
-                  ? "bg-ink text-white"
-                  : "bg-paper-alt text-ink-soft hover:text-ink hover:bg-paper-deep border border-line"
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-2 border-b border-line">
+          {categories.map((cat) => {
+            const isSelected =
+              selectedCategory.trim().toLowerCase() === cat.trim().toLowerCase();
+            return (
+              <button
+                key={cat}
+                onClick={() => handleCategorySelect(cat)}
+                className={`py-1.5 px-4 rounded-xs text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                  isSelected
+                    ? "bg-ink text-paper"
+                    : "bg-paper-alt text-ink-soft hover:text-ink hover:bg-paper-deep border border-line"
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
         </div>
 
         {/* Event Cards Grid */}

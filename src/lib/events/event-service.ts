@@ -133,8 +133,8 @@ export class EventService {
     const where: Prisma.EventWhereInput = {
       status: EventStatus.PUBLISHED,
       endsAt: { gte: new Date() },
-      ...(options?.category && options.category !== "All"
-        ? { category: { equals: options.category, mode: "insensitive" } }
+      ...(options?.category && options.category.trim() && options.category.trim().toLowerCase() !== "all"
+        ? { category: { equals: options.category.trim(), mode: "insensitive" } }
         : {}),
       ...(options?.search
         ? {
