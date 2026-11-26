@@ -35,7 +35,6 @@ export default function AdminPaymentAccountsPage() {
   const [accounts, setAccounts] = useState<AdminPaymentAccountItem[]>([]);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [providerFilter, setProviderFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -49,11 +48,14 @@ export default function AdminPaymentAccountsPage() {
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set("search", search.trim());
-      if (providerFilter) params.set("provider", providerFilter);
 
-      const res = await fetch(`/api/admin/payment-accounts?${params.toString()}`, {
-        credentials: "include",
-      });
+      const query = params.toString();
+      const res = await fetch(
+        query ? `/api/admin/payment-accounts?${query}` : "/api/admin/payment-accounts",
+        {
+          credentials: "include",
+        }
+      );
       const json = await res.json();
       if (json.success) {
         setAccounts(json.data);
@@ -65,11 +67,11 @@ export default function AdminPaymentAccountsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, providerFilter]);
+  }, [search]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, providerFilter]);
+  }, [search]);
 
   useEffect(() => {
     void loadAccounts();
@@ -117,24 +119,15 @@ export default function AdminPaymentAccountsPage() {
           e.preventDefault();
           void loadAccounts();
         }}
-        className="card-v2 p-4 bg-paper grid grid-cols-1 sm:grid-cols-3 gap-3"
+        className="card-v2 p-4 bg-paper"
       >
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search organizer, bank, or subaccount code..."
-          className="input-v2 sm:col-span-2"
+          className="input-v2 w-full"
         />
-        <select
-          value={providerFilter}
-          onChange={(e) => setProviderFilter(e.target.value)}
-          className="input-v2"
-          aria-label="Filter by payment provider"
-        >
-          <option value="">All Providers</option>
-          <option value="PAYSTACK">Paystack</option>
-        </select>
       </form>
 
       {error && (
