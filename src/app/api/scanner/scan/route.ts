@@ -8,7 +8,7 @@ import {
 } from "@/lib/auth/rate-limiter";
 import { apiError, apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
-import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/api/api-error";
+import { BadRequestError, NotFoundError } from "@/lib/api/api-error";
 import { scannerVerifySchema } from "@/lib/validations/ticket.schema";
 import { TicketScanService } from "@/lib/tickets/ticket-scan-service";
 
@@ -33,18 +33,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     requireAuth(extractBearerToken(req)),
     req.json(),
   ]);
-
-  // `requireAuth()` already includes `user.organizerProfile` from the session query —
-  // avoid firing a redundant second DB query just to check `qrAccessStatus`.
-  if (user.role === "ORGANIZER") {
-    const orgProfile = user.organizerProfile;
-    if (!orgProfile || orgProfile.qrAccessStatus !== "APPROVED") {
-      throw new ForbiddenError(
-        "QR scanner privileges require administrator approval.",
-        "QR_ACCESS_NOT_APPROVED"
-      );
-    }
-  }
 
   const validated = scannerVerifySchema.parse(body);
   const isManualLookup = !validated.qrPayload;

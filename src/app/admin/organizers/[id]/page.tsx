@@ -152,38 +152,6 @@ export default function AdminOrganizerDetailPage() {
     }
   };
 
-  const handleQrAccessDecision = async (
-    action: "APPROVE" | "KEEP_PENDING" | "REVOKE"
-  ) => {
-    setBusy(true);
-    setError(null);
-    setFeedback(null);
-    try {
-      const res = await fetch(`/api/admin/organizers/${organizerId}/qr-access`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ action }),
-      });
-      const json = await res.json();
-      if (!json.success) {
-        setError(json.error?.message || "Failed to update QR access status.");
-        return;
-      }
-      const messages: Record<typeof action, string> = {
-        APPROVE: "QR Scanner & Entrance Agents access granted.",
-        KEEP_PENDING: "QR access status kept pending.",
-        REVOKE: "QR Scanner & Entrance Agents access removed for this organizer.",
-      };
-      setFeedback(messages[action]);
-      await loadDetail();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const togglePaymentAccount = async (
     accountId: string,
     payload: Record<string, unknown>
@@ -267,13 +235,6 @@ export default function AdminOrganizerDetailPage() {
                 ) : (
                   <span className="badge-v2 badge-v2--positive">Active Account</span>
                 )}
-                {org.qrAccessStatus === "APPROVED" ? (
-                  <span className="badge-v2 badge-v2--positive">QR Enabled</span>
-                ) : org.qrAccessStatus === "PENDING" ? (
-                  <span className="badge-v2 badge-v2--amber">QR Access Pending</span>
-                ) : (
-                  <span className="badge-v2 badge-v2--neutral">No QR Access</span>
-                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -295,38 +256,6 @@ export default function AdminOrganizerDetailPage() {
                   >
                     Revoke Verification
                   </button>
-                )}
-
-                {org.qrAccessStatus === "APPROVED" ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleQrAccessDecision("REVOKE")}
-                    className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
-                  >
-                    Remove QR Access
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleQrAccessDecision("APPROVE")}
-                      className="btn-v2 btn-v2--primary btn-v2--sm"
-                    >
-                      Grant QR Access
-                    </button>
-                    {org.qrAccessStatus === "PENDING" && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleQrAccessDecision("REVOKE")}
-                        className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
-                      >
-                        Deny QR Request
-                      </button>
-                    )}
-                  </>
                 )}
               </div>
             </div>

@@ -3,7 +3,6 @@ import {
   BookingStatus,
   EventStatus,
   IndividualTicket,
-  QrAccessStatus,
   ScanResult,
   TicketStatus,
   UserRole,
@@ -29,7 +28,6 @@ export interface ScannerActor {
     id: string;
     isSuspended?: boolean;
     suspendedReason?: string | null;
-    qrAccessStatus?: QrAccessStatus;
   } | null;
 }
 
@@ -122,7 +120,7 @@ export class TicketScanService {
       }
       const orgProfile = await prisma.organizerProfile.findUnique({
         where: { id: actor.organizerProfile.id },
-        select: { isSuspended: true, suspendedReason: true, qrAccessStatus: true },
+        select: { isSuspended: true, suspendedReason: true },
       });
       if (orgProfile?.isSuspended) {
         throw new ForbiddenError(
@@ -131,9 +129,6 @@ export class TicketScanService {
             : "Your organizer account is suspended and cannot access scanner event listings.",
           "ORGANIZER_SUSPENDED"
         );
-      }
-      if (!orgProfile || orgProfile.qrAccessStatus !== "APPROVED") {
-        return [];
       }
       return prisma.event.findMany({
         where: {
@@ -286,19 +281,16 @@ export class TicketScanService {
         // Use already-loaded organizerProfile from session when present to avoid a redundant DB round-trip;
         // fall back to DB lookup only when a partial actor (e.g. unit test) omits these fields.
         const orgProfile =
-          actor.organizerProfile.isSuspended !== undefined &&
-          actor.organizerProfile.qrAccessStatus !== undefined
+          actor.organizerProfile.isSuspended !== undefined
             ? {
                 isSuspended: actor.organizerProfile.isSuspended,
                 suspendedReason: actor.organizerProfile.suspendedReason ?? null,
-                qrAccessStatus: actor.organizerProfile.qrAccessStatus,
               }
             : await prisma.organizerProfile.findUnique({
                 where: { id: event.organizerId },
                 select: {
                   isSuspended: true,
                   suspendedReason: true,
-                  qrAccessStatus: true,
                 },
               });
         if (orgProfile?.isSuspended) {
@@ -307,12 +299,6 @@ export class TicketScanService {
               ? `Organizer account is suspended: ${orgProfile.suspendedReason}`
               : "Your organizer account is suspended and cannot perform organizer operations.",
             "ORGANIZER_SUSPENDED"
-          );
-        }
-        if (!orgProfile || orgProfile.qrAccessStatus !== "APPROVED") {
-          throw new ForbiddenError(
-            "QR scanner privileges require administrator approval.",
-            "QR_ACCESS_NOT_APPROVED"
           );
         }
         return event;

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import jsQR from "jsqr";
-import { QrAccessGate } from "@/components/organizer/qr-access-gate";
 import {
   ScanFeedbackAnimation,
   ScanFeedbackState,
@@ -1099,8 +1098,7 @@ export default function QRScannerPage() {
     <div className={`min-h-screen flex flex-col ${surfaceClass}`}>
       {renderTopBar()}
 
-      <QrAccessGate>
-        <main className="flex-1 w-full max-w-[34rem] mx-auto px-5 pt-6 pb-12">
+      <main className="flex-1 w-full max-w-[34rem] mx-auto px-5 pt-6 pb-12">
           {/* Legacy v2 centered title & instruction */}
           <div className="text-center">
             <h1 className="font-display text-[1.5rem] font-bold tracking-[-0.02em] leading-snug">
@@ -1530,7 +1528,6 @@ export default function QRScannerPage() {
             </div>
           )}
         </main>
-      </QrAccessGate>
 
       <style>{`
         @keyframes v2ScannerBeam {

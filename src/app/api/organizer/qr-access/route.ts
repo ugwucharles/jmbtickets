@@ -23,7 +23,8 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
   if (
     user.role === "SUPER_ADMIN" ||
     user.role === "ADMIN" ||
-    user.role === "STAFF_SCANNER"
+    user.role === "STAFF_SCANNER" ||
+    user.role === "ORGANIZER"
   ) {
     return apiSuccess({
       role: user.role,
@@ -33,31 +34,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     });
   }
 
-  if (user.role !== "ORGANIZER") {
-    throw new ForbiddenError("Organizer or scanner privileges required.");
-  }
-
-  const profile = await prisma.organizerProfile.findUnique({
-    where: { userId: user.id },
-    select: {
-      id: true,
-      qrAccessStatus: true,
-      qrAccessRequestedAt: true,
-      qrAccessReviewedAt: true,
-    },
-  });
-
-  if (!profile) {
-    throw new NotFoundError("Organizer profile not found.");
-  }
-
-  return apiSuccess({
-    role: user.role,
-    organizerId: profile.id,
-    qrAccessStatus: profile.qrAccessStatus,
-    qrAccessRequestedAt: profile.qrAccessRequestedAt?.toISOString() ?? null,
-    qrAccessReviewedAt: profile.qrAccessReviewedAt?.toISOString() ?? null,
-  });
+  throw new ForbiddenError("Organizer or scanner privileges required.");
 });
 
 /**

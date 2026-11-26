@@ -166,13 +166,6 @@ export default function OrganizerEditProfilePage() {
                 ) : (
                   <span className="badge-v2 badge-v2--neutral">Pending Verification</span>
                 )}
-                {profile.qrAccessStatus === "APPROVED" ? (
-                  <span className="badge-v2 badge-v2--positive">QR Enabled</span>
-                ) : profile.qrAccessStatus === "PENDING" ? (
-                  <span className="badge-v2 badge-v2--amber">QR Pending</span>
-                ) : (
-                  <span className="badge-v2 badge-v2--neutral">No QR Access</span>
-                )}
               </div>
             </div>
           )}

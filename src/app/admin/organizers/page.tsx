@@ -102,9 +102,6 @@ function AdminOrganizersPageContent() {
   const [statusFilter, setStatusFilter] = useState<
     "ALL" | "ACTIVE" | "SUSPENDED"
   >("ALL");
-  const [qrFilter, setQrFilter] = useState<
-    "ALL" | "APPROVED" | "PENDING" | "NONE"
-  >("ALL");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -143,7 +140,6 @@ function AdminOrganizersPageContent() {
     contactEmail: "",
     password: "",
     isVerified: true,
-    grantQrAccess: false,
   });
 
   const loadOrganizers = useCallback(async () => {
@@ -154,7 +150,6 @@ function AdminOrganizersPageContent() {
       if (search.trim()) params.set("search", search.trim());
       params.set("verified", verifiedFilter);
       params.set("status", statusFilter);
-      params.set("qrAccess", qrFilter);
       params.set("page", String(page));
       params.set("pageSize", "25");
 
@@ -181,7 +176,7 @@ function AdminOrganizersPageContent() {
     } finally {
       setLoading(false);
     }
-  }, [search, verifiedFilter, statusFilter, qrFilter, page]);
+  }, [search, verifiedFilter, statusFilter, page]);
 
   useEffect(() => {
     void loadOrganizers();
@@ -198,7 +193,6 @@ function AdminOrganizersPageContent() {
       contactEmail: "",
       password: "",
       isVerified: true,
-      grantQrAccess: false,
     });
     setShowPassword(false);
     setCreateError(null);
@@ -224,7 +218,7 @@ function AdminOrganizersPageContent() {
           contactEmail: form.contactEmail.trim() || undefined,
           password: form.password,
           isVerified: form.isVerified,
-          grantQrAccess: form.grantQrAccess,
+          grantQrAccess: true,
         }),
       });
       const json = await res.json();
@@ -299,43 +293,6 @@ function AdminOrganizersPageContent() {
     }
   };
 
-  const handleQrAccessDecision = async (
-    organizer: OrganizerItem,
-    action: "APPROVE" | "KEEP_PENDING" | "REVOKE"
-  ) => {
-    setBusyId(organizer.id);
-    setError(null);
-    setFeedback(null);
-    try {
-      const res = await fetch(`/api/admin/organizers/${organizer.id}/qr-access`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ action }),
-      });
-      const json = await res.json();
-      if (!json.success) {
-        setError(json.error?.message || "Unable to update QR access status.");
-        return;
-      }
-      const messageMap: Record<typeof action, string> = {
-        APPROVE: `QR Scanner & Entrance Agents access granted to ${organizer.organizationName}.`,
-        KEEP_PENDING: `QR access request kept pending for ${organizer.organizationName}.`,
-        REVOKE: `QR Scanner & Entrance Agents access removed for ${organizer.organizationName}.`,
-      };
-      setFeedback(messageMap[action]);
-      await loadOrganizers();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const pendingQrRequests = organizers.filter(
-    (o) => o.qrAccessStatus === "PENDING"
-  );
-
   const rangeStart =
     pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
   const rangeEnd = Math.min(
@@ -346,7 +303,7 @@ function AdminOrganizersPageContent() {
   return (
     <AdminShell
       title="Organizer Management"
-      description="Create and verify organizer accounts, grant or remove QR scanner access, and manage organizer operations."
+      description="Create and verify organizer accounts, inspect organizer profiles, and manage organizer operations."
       actions={
         <button
           type="button"
@@ -367,7 +324,7 @@ function AdminOrganizersPageContent() {
           setPage(1);
           void loadOrganizers();
         }}
-        className="card-v2 p-4 bg-paper grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+        className="card-v2 p-4 bg-paper grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
       >
         <input
           type="search"
@@ -406,22 +363,6 @@ function AdminOrganizersPageContent() {
           <option value="ALL">Status: All</option>
           <option value="ACTIVE">Active Only</option>
           <option value="SUSPENDED">Suspended Only</option>
-        </select>
-        <select
-          value={qrFilter}
-          onChange={(e) => {
-            setQrFilter(
-              e.target.value as "ALL" | "APPROVED" | "PENDING" | "NONE"
-            );
-            setPage(1);
-          }}
-          className="input-v2"
-          aria-label="Filter by QR access"
-        >
-          <option value="ALL">QR Access: All</option>
-          <option value="APPROVED">QR Enabled</option>
-          <option value="PENDING">QR Pending</option>
-          <option value="NONE">No QR Access</option>
         </select>
       </form>
 
@@ -483,10 +424,7 @@ function AdminOrganizersPageContent() {
             <div>
               <span className="text-ink-muted block">Status</span>
               <span className="font-semibold text-ink">
-                {createdSummary.isVerified ? "Verified" : "Unverified"} ·{" "}
-                {createdSummary.qrAccessStatus === "APPROVED"
-                  ? "QR Enabled"
-                  : "No QR Access"}
+                {createdSummary.isVerified ? "Verified" : "Unverified"}
               </span>
             </div>
           </div>
@@ -745,28 +683,6 @@ function AdminOrganizersPageContent() {
                     </span>
                   </span>
                 </label>
-
-                <label className="flex items-start gap-2.5 cursor-pointer text-xs">
-                  <input
-                    type="checkbox"
-                    checked={form.grantQrAccess}
-                    onChange={(e) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        grantQrAccess: e.target.checked,
-                      }))
-                    }
-                    className="mt-0.5 h-4 w-4 accent-accent"
-                  />
-                  <span>
-                    <strong className="text-ink block">
-                      Grant QR Scanner &amp; Entrance Agents access
-                    </strong>
-                    <span className="text-ink-muted">
-                      Optional — you can grant or remove QR access at any time.
-                    </span>
-                  </span>
-                </label>
               </div>
 
               <div className="flex flex-wrap justify-end gap-2 pt-2">
@@ -834,53 +750,6 @@ function AdminOrganizersPageContent() {
         </div>
       )}
 
-      {/* Pending QR & Entrance Agent Requests Banner */}
-      {pendingQrRequests.length > 0 && (
-        <div className="card-v2 p-5 bg-amber/10 border border-amber/40 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-base font-bold text-ink">
-                Pending QR &amp; Entrance Agent Requests ({pendingQrRequests.length})
-              </h2>
-              <p className="text-xs text-ink-soft">
-                Review organizer requests to unlock QR ticket scanning and gate entrance agent management.
-              </p>
-            </div>
-          </div>
-          <div className="space-y-2">
-            {pendingQrRequests.map((org) => (
-              <div
-                key={`qr-req-${org.id}`}
-                className="p-3 rounded-sm bg-paper border border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="text-xs">
-                  <span className="font-bold text-ink">{org.organizationName}</span>{" "}
-                  <span className="text-ink-muted">({org.user.email})</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleQrAccessDecision(org, "APPROVE")}
-                    className="btn-v2 btn-v2--primary btn-v2--sm"
-                  >
-                    Grant QR Access
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleQrAccessDecision(org, "REVOKE")}
-                    className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
-                  >
-                    Remove Request
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Organizer List */}
       {loading ? (
         <div className="space-y-3 animate-pulse">
@@ -914,15 +783,6 @@ function AdminOrganizersPageContent() {
                   )}
                   {org.isSuspended && (
                     <span className="badge-v2 badge-v2--critical">Suspended</span>
-                  )}
-                  {org.qrAccessStatus === "PENDING" && (
-                    <span className="badge-v2 badge-v2--amber">QR Access Pending</span>
-                  )}
-                  {org.qrAccessStatus === "APPROVED" && (
-                    <span className="badge-v2 badge-v2--positive">QR Enabled</span>
-                  )}
-                  {(!org.qrAccessStatus || org.qrAccessStatus === "NONE") && (
-                    <span className="badge-v2 badge-v2--neutral">No QR Access</span>
                   )}
                 </div>
                 <p className="text-xs text-ink-muted">
@@ -964,26 +824,6 @@ function AdminOrganizersPageContent() {
                     className="btn-v2 btn-v2--outline btn-v2--sm"
                   >
                     Unverify
-                  </button>
-                )}
-
-                {org.qrAccessStatus === "APPROVED" ? (
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleQrAccessDecision(org, "REVOKE")}
-                    className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
-                  >
-                    Remove QR Access
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleQrAccessDecision(org, "APPROVE")}
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Grant QR Access
                   </button>
                 )}
 

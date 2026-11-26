@@ -65,12 +65,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   const isAdmin =
     user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
   await EventService.assertOrganizerVerifiedAndNotSuspended(profile.id, isAdmin);
-  if (!isAdmin && profile.qrAccessStatus !== "APPROVED") {
-    throw new ForbiddenError(
-      "Event entrance agent management requires administrator approval.",
-      "QR_ACCESS_NOT_APPROVED"
-    );
-  }
 
   const body = await req.json();
   const input = staffAssignmentCreateSchema.parse(body);
