@@ -15,7 +15,6 @@ const RECENT_CONCLUDED_EVENTS = [
     date: "Dec 31, 2025",
     venue: "Landmark Beach, VI, Lagos",
     image: "/images/portfolio/event-1.jpg",
-    stats: "3,500+ Checked In",
   },
   {
     id: "recent-2",
@@ -24,7 +23,6 @@ const RECENT_CONCLUDED_EVENTS = [
     date: "Jan 18, 2026",
     venue: "Hard Rock Cafe, Oniru",
     image: "/images/portfolio/event-2.jpg",
-    stats: "1,800+ Attendees",
   },
   {
     id: "recent-3",
@@ -33,7 +31,6 @@ const RECENT_CONCLUDED_EVENTS = [
     date: "Feb 08, 2026",
     venue: "Eko Convention Centre, Lagos",
     image: "/images/portfolio/event-3.jpg",
-    stats: "Sold Out Arena",
   },
   {
     id: "recent-4",
@@ -42,7 +39,6 @@ const RECENT_CONCLUDED_EVENTS = [
     date: "Feb 22, 2026",
     venue: "Muri Okunola Park, VI",
     image: "/images/portfolio/event-4.jpg",
-    stats: "2,200+ Checked In",
   },
 ];
 
@@ -116,7 +112,6 @@ export default async function HomePage() {
     date: string;
     venue: string;
     image: string;
-    stats: string;
   }> = [];
 
   try {
@@ -146,10 +141,6 @@ export default async function HomePage() {
         image:
           toPublicBannerUrl(ev.bannerUrl, ev.slug, ev.updatedAt) ||
           "/images/portfolio/event-1.jpg",
-        stats:
-          ev._count.tickets > 0
-            ? `${ev._count.tickets.toLocaleString()} Tickets Issued`
-            : "Concluded Event",
       }));
     }
   } catch (err) {
@@ -612,14 +603,6 @@ export default async function HomePage() {
                       </svg>
                       <span className="truncate">{event.venue}</span>
                     </p>
-
-                    {/* Exhibition Footer: Status info, no booking */}
-                    <div className="pt-2 border-t border-white/15 flex items-center justify-between text-xs">
-                      <span className="text-white/60">Turnout</span>
-                      <strong className="text-xs font-extrabold text-amber">
-                        {event.stats}
-                      </strong>
-                    </div>
                   </div>
                 </div>
               ))}

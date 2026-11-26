@@ -101,8 +101,6 @@ const LEGACY_PHP_REDIRECT_SOURCES: string[] = [
   "/about-us",
   "/faq",
   "/faqs",
-  "/terms-&-conditions",
-  "/terms-and-conditions",
   "/privacy-policy",
   "/blog",
   "/blog/:path*",
@@ -138,11 +136,18 @@ const nextConfig: NextConfig = {
     minimumCacheTTL: 3600,
   },
   async redirects() {
-    return LEGACY_PHP_REDIRECT_SOURCES.map((source) => ({
-      source,
-      destination: LEGACY_REDIRECT_DESTINATION,
-      permanent: false,
-    }));
+    return [
+      {
+        source: "/terms-&-conditions",
+        destination: "/terms-and-conditions",
+        permanent: false,
+      },
+      ...LEGACY_PHP_REDIRECT_SOURCES.map((source) => ({
+        source,
+        destination: LEGACY_REDIRECT_DESTINATION,
+        permanent: false,
+      })),
+    ];
   },
 };
 

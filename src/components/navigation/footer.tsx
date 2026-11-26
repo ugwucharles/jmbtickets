@@ -220,7 +220,10 @@ export function Footer() {
         <div className="mt-12 pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-plate-soft">
           <p>© {currentYear} JMBTicket. All rights reserved.</p>
           <div className="flex items-center gap-6">
-            <Link href="/events" className="hover:text-white transition-colors">
+            <Link
+              href="/terms-and-conditions"
+              className="hover:text-white transition-colors"
+            >
               Terms & Conditions
             </Link>
             <Link href="/events" className="hover:text-white transition-colors">

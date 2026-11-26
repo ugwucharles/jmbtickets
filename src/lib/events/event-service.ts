@@ -220,11 +220,6 @@ export class EventService {
         isOnline: true,
         bannerUrl: true,
         updatedAt: true,
-        _count: {
-          select: {
-            tickets: true,
-          },
-        },
       },
     });
   }
