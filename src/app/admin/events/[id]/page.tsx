@@ -389,28 +389,25 @@ export default function AdminEventManagePage({
     <AdminShell
       title={event ? event.title : "Manage Event"}
       description={
-        event
-          ? `Hosted by ${event.organizer.organizationName} · Edit ticket tiers, prices, inventory, and event information.`
-          : "Loading event management workspace..."
-      }
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href="/admin/events" className="btn-v2 btn-v2--outline btn-v2--sm">
-            ← All Events
-          </Link>
-          {event?.status === "PUBLISHED" && (
-            <Link
-              href={`/events/${event.slug}`}
-              target="_blank"
-              className="btn-v2 btn-v2--outline btn-v2--sm"
-            >
-              Live Page ↗
-            </Link>
-          )}
-          <Link href="/scanner" className="btn-v2 btn-v2--ghost btn-v2--sm">
-            QR Scanner
-          </Link>
-        </div>
+        event ? (
+          <div className="space-y-1.5">
+            <p>
+              Hosted by {event.organizer.organizationName} · Edit tickets,
+              pricing, and event information.
+            </p>
+            {event.status === "PUBLISHED" && (
+              <Link
+                href={`/events/${event.slug}`}
+                target="_blank"
+                className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:text-accent-hover hover:underline"
+              >
+                View Live Page ↗
+              </Link>
+            )}
+          </div>
+        ) : (
+          "Loading event management workspace..."
+        )
       }
     >
       {feedback && (

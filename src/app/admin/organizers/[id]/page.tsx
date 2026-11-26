@@ -197,11 +197,6 @@ export default function AdminOrganizerDetailPage() {
           ? `Profile slug: ${org.slug} · Owner: ${org.user.email}`
           : "Loading organizer profile..."
       }
-      actions={
-        <Link href="/admin/organizers" className="btn-v2 btn-v2--outline btn-v2--sm">
-          ← All Organizers
-        </Link>
-      }
     >
       {error && (
         <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">

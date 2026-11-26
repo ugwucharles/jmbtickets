@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
+import { FilterSelect } from "@/components/ui/filter-select";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
   TablePagination,
@@ -191,40 +192,20 @@ function OrganizerEventsListContent() {
   return (
     <OrganizerShell
       title={pageTitle}
-      description="Create, update, and manage ticket allocations across all your events."
-      actions={
-        <Link
-          href="/organizer/events/new"
-          className="btn-v2 btn-v2--primary btn-v2--sm"
-        >
-          + Add Event
-        </Link>
+      description={
+        <div className="space-y-1.5">
+          <p>
+            Create, update, and manage ticket allocations across all your events.
+          </p>
+          <Link
+            href="/organizer/events/new"
+            className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:text-accent-hover hover:underline"
+          >
+            + Add Event
+          </Link>
+        </div>
       }
     >
-      {/* Event Type Filter Pills */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          [
-            { key: "all", label: "All Events", href: "/organizer/events" },
-            { key: "venue", label: "Venue Events", href: "/organizer/events?event_type=venue" },
-            { key: "online", label: "Online Events", href: "/organizer/events?event_type=online" },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => router.push(item.href)}
-            className={`px-3 py-1.5 rounded-sm text-xs font-bold transition-colors ${
-              eventTypeFilter === item.key
-                ? "bg-ink text-paper"
-                : "bg-paper-alt text-ink-soft border border-line hover:text-ink"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
         {feedback && (
           <div
             className={`p-4 rounded-sm text-sm ${
@@ -237,32 +218,56 @@ function OrganizerEventsListContent() {
           </div>
         )}
 
-        {/* Filter & Search Bar */}
-        <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1">
-            {["ALL", "DRAFT", "PUBLISHED", "CANCELLED"].map((filter) => (
-              <button
-                key={filter}
-                onClick={() => setStatusFilter(filter)}
-                className={`py-1.5 px-3.5 rounded-xs text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                  statusFilter === filter
-                    ? "bg-ink text-paper"
-                    : "bg-paper-alt text-ink-soft hover:text-ink hover:bg-paper-deep border border-line"
-                }`}
-              >
-                {filter}
-              </button>
-            ))}
-          </div>
-
-          <div className="w-full md:w-72">
-            <input
-              type="text"
-              placeholder="Filter by title..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="field-v2 bg-paper text-xs py-2"
+        {/* Filter Selectors & Search Bar */}
+        <div className="card-v2 bg-paper p-4">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <FilterSelect
+              id="org-event-type-select"
+              label="Event Type"
+              value={eventTypeFilter}
+              onChange={(val) => {
+                if (val === "venue") router.push("/organizer/events?event_type=venue");
+                else if (val === "online") router.push("/organizer/events?event_type=online");
+                else router.push("/organizer/events");
+              }}
+              options={[
+                { value: "all", label: "All Events" },
+                { value: "venue", label: "Venue Events" },
+                { value: "online", label: "Online Events" },
+              ]}
+              className="w-full sm:w-48"
             />
+
+            <FilterSelect
+              id="org-event-status-select"
+              label="Status"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: "ALL", label: "All Statuses" },
+                { value: "PUBLISHED", label: "Published" },
+                { value: "DRAFT", label: "Draft" },
+                { value: "CANCELLED", label: "Cancelled" },
+              ]}
+              className="w-full sm:w-44"
+            />
+
+            <div className="flex-1">
+              <label
+                htmlFor="org-event-search-input"
+                className="block text-[11px] font-bold uppercase tracking-wider text-ink-muted mb-1.5"
+              >
+                Search
+              </label>
+              <input
+                id="org-event-search-input"
+                type="text"
+                placeholder="Filter by event title..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="field-v2 bg-paper text-xs py-2.5"
+              />
+            </div>
           </div>
         </div>
 

@@ -216,14 +216,18 @@ export default function OrganizerDashboardPage() {
   return (
     <OrganizerShell
       title={data?.profile.organizationName || "Organizer Dashboard"}
-      description="Monitor your event catalog, ticket capacity allocations, and live publish status."
-      actions={
-        <Link
-          href="/organizer/events/new"
-          className="btn-v2 btn-v2--primary btn-v2--sm"
-        >
-          + Create New Event
-        </Link>
+      description={
+        <div className="space-y-1.5">
+          <p>
+            Monitor your event catalog, ticket capacity allocations, and live publish status.
+          </p>
+          <Link
+            href="/organizer/events/new"
+            className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:text-accent-hover hover:underline"
+          >
+            + Create New Event
+          </Link>
+        </div>
       }
     >
       {error && (

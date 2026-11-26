@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import { FilterSelect } from "@/components/ui/filter-select";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
   TablePagination,
@@ -131,61 +131,52 @@ export default function AdminTagOrdersPage() {
     <AdminShell
       title="Tag Orders"
       description="Wristband and event access tag orders placed on JMBTicket."
-      actions={
-        <>
-          <Link href="/admin" className="btn-v2 btn-v2--outline btn-v2--sm">
-            ← Back to Dashboard
-          </Link>
-          <Link href="/admin/tags" className="btn-v2 btn-v2--primary btn-v2--sm">
-            View Tags Catalog
-          </Link>
-        </>
-      }
     >
       <div className="space-y-5">
-        {/* Status Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-line pb-3">
-          {STATUS_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setStatus(tab.key)}
-              className={`px-3.5 py-1.5 rounded-sm text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                status === tab.key
-                  ? "bg-ink text-white"
-                  : "bg-paper text-ink-soft border border-line hover:border-ink hover:text-ink"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        {/* Status Selector & Search Bar */}
+        <div className="card-v2 p-4 bg-paper">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <FilterSelect
+              id="admin-tag-orders-status-select"
+              label="Order Status"
+              value={status}
+              onChange={setStatus}
+              options={STATUS_TABS.map((tab) => ({
+                value: tab.key,
+                label: tab.label,
+              }))}
+              className="w-full sm:w-48"
+            />
 
-        {/* Search Bar */}
-        <form onSubmit={handleSearchSubmit} className="flex flex-wrap gap-2 max-w-xl">
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search by order ref, customer, phone, city, or product..."
-            className="field-v2 bg-paper flex-1 min-w-[220px]"
-          />
-          <button type="submit" className="btn-v2 btn-v2--primary btn-v2--sm">
-            Search
-          </button>
-          {appliedSearch && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput("");
-                setAppliedSearch("");
-              }}
-              className="btn-v2 btn-v2--outline btn-v2--sm"
+            <form
+              onSubmit={handleSearchSubmit}
+              className="flex flex-wrap gap-2 flex-1"
             >
-              Clear
-            </button>
-          )}
-        </form>
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search by order ref, customer, phone, city, or product..."
+                className="field-v2 bg-paper flex-1 min-w-[200px]"
+              />
+              <button type="submit" className="btn-v2 btn-v2--primary btn-v2--sm">
+                Search
+              </button>
+              {appliedSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    setAppliedSearch("");
+                  }}
+                  className="btn-v2 btn-v2--outline btn-v2--sm"
+                >
+                  Clear
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
 
         {error && (
           <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">

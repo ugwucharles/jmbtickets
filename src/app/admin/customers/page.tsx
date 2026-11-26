@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { FilterSelect } from "@/components/ui/filter-select";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
   TablePagination,
@@ -117,61 +118,58 @@ export default function AdminCustomersPage() {
     <AdminShell
       title="Registered Customers"
       description="View registered customer accounts or switch role filters to inspect every account on the platform."
-      actions={
-        <Link href="/admin" className="btn-v2 btn-v2--outline btn-v2--sm">
-          ← Back to Dashboard
-        </Link>
-      }
     >
       <div className="space-y-5">
-        {/* Role Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-line pb-3">
-          {ROLE_TABS.map((tab) => {
-            const count = countsByRole[tab.key];
-            const active = role === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setRole(tab.key)}
-                className={`px-3.5 py-1.5 rounded-sm text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                  active
-                    ? "bg-ink text-white"
-                    : "bg-paper text-ink-soft border border-line hover:border-ink hover:text-ink"
-                }`}
-              >
-                {tab.label}
-                {typeof count === "number" ? ` (${count.toLocaleString()})` : ""}
-              </button>
-            );
-          })}
-        </div>
+        {/* Role Selector & Search Bar */}
+        <div className="card-v2 p-4 bg-paper">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <FilterSelect
+              id="admin-customer-role-select"
+              label="Account Role"
+              value={role}
+              onChange={setRole}
+              options={ROLE_TABS.map((tab) => {
+                const count = countsByRole[tab.key];
+                return {
+                  value: tab.key,
+                  label:
+                    typeof count === "number"
+                      ? `${tab.label} (${count.toLocaleString()})`
+                      : tab.label,
+                };
+              })}
+              className="w-full sm:w-56"
+            />
 
-        {/* Search Bar */}
-        <form onSubmit={handleSearchSubmit} className="flex flex-wrap gap-2 max-w-xl">
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search by name, email, username, or phone..."
-            className="field-v2 bg-paper flex-1 min-w-[220px]"
-          />
-          <button type="submit" className="btn-v2 btn-v2--primary btn-v2--sm">
-            Search
-          </button>
-          {appliedSearch && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchInput("");
-                setAppliedSearch("");
-              }}
-              className="btn-v2 btn-v2--outline btn-v2--sm"
+            <form
+              onSubmit={handleSearchSubmit}
+              className="flex flex-wrap gap-2 flex-1"
             >
-              Clear
-            </button>
-          )}
-        </form>
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search by name, email, username, or phone..."
+                className="field-v2 bg-paper flex-1 min-w-[200px]"
+              />
+              <button type="submit" className="btn-v2 btn-v2--primary btn-v2--sm">
+                Search
+              </button>
+              {appliedSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    setAppliedSearch("");
+                  }}
+                  className="btn-v2 btn-v2--outline btn-v2--sm"
+                >
+                  Clear
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
 
         {error && (
           <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">

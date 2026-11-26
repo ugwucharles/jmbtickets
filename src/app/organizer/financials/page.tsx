@@ -195,14 +195,6 @@ function OrganizerFinancialsContent() {
     <OrganizerShell
       title="Transactions & Sales"
       description="All-time ticket sales, revenue breakdown per event, platform commissions, and Paystack settlement proceeds."
-      actions={
-        <Link
-          href="/organizer/payment-accounts"
-          className="btn-v2 btn-v2--primary btn-v2--sm"
-        >
-          Paystack Subaccounts
-        </Link>
-      }
     >
       {error && (
         <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">

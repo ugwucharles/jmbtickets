@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import { FilterSelect } from "@/components/ui/filter-select";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
   paginateRows,
@@ -115,26 +116,23 @@ export default function AdminAnalyticsPage() {
     >
       {/* Date Filter Bar */}
       <div className="card-v2 p-4 bg-paper flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div className="flex flex-wrap gap-2">
-          {(["7d", "30d", "90d", "all"] as const).map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => {
-                setRange(r);
-                setStartDate("");
-                setEndDate("");
-              }}
-              className={`btn-v2 btn-v2--sm ${
-                range === r && !startDate && !endDate
-                  ? "btn-v2--primary"
-                  : "btn-v2--outline"
-              }`}
-            >
-              {r === "all" ? "All Time" : `Last ${r}`}
-            </button>
-          ))}
-        </div>
+        <FilterSelect
+          id="admin-analytics-range-select"
+          label="Date Range"
+          value={range}
+          onChange={(val) => {
+            setRange(val as "7d" | "30d" | "90d" | "all");
+            setStartDate("");
+            setEndDate("");
+          }}
+          options={[
+            { value: "7d", label: "Last 7 days" },
+            { value: "30d", label: "Last 30 days" },
+            { value: "90d", label: "Last 90 days" },
+            { value: "all", label: "All Time" },
+          ]}
+          className="w-full sm:w-52"
+        />
 
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-full sm:w-[155px]">

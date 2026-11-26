@@ -52,16 +52,6 @@ export default function AdminTagsPage() {
     <AdminShell
       title="Tags & Wristbands"
       description="Active event access tag products with live order volume and revenue."
-      actions={
-        <>
-          <Link href="/admin" className="btn-v2 btn-v2--outline btn-v2--sm">
-            ← Back to Dashboard
-          </Link>
-          <Link href="/admin/tag-orders" className="btn-v2 btn-v2--primary btn-v2--sm">
-            View Tag Orders
-          </Link>
-        </>
-      }
     >
       {error && (
         <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">

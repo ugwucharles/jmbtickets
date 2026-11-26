@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { FilterSelect } from "@/components/ui/filter-select";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
   TablePagination,
@@ -149,80 +150,85 @@ function AdminEventsPageContent() {
   return (
     <AdminShell
       title={pageTitle}
-      description="Inspect and edit any platform event, update ticket tiers and prices, adjust inventory capacities, or control publication status."
-      actions={
-        <Link href="/admin/events/new" className="btn-v2 btn-v2--primary btn-v2--sm">
-          + Add Event
-        </Link>
+      description={
+        <div className="space-y-1.5">
+          <p>
+            Inspect and edit any platform event, update ticket pricing, adjust
+            available tickets, or control publication status.
+          </p>
+          <Link
+            href="/admin/events/new"
+            className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:text-accent-hover hover:underline"
+          >
+            + Add Event
+          </Link>
+        </div>
       }
     >
       {/* Filters */}
       <div className="card-v2 bg-paper p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { key: "all", label: "All Events", href: "/admin/events" },
-              { key: "venue", label: "Venue Events", href: "/admin/events?event_type=venue" },
-              { key: "online", label: "Online Events", href: "/admin/events?event_type=online" },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => router.push(item.href)}
-              className={`px-3 py-1.5 rounded-sm text-xs font-bold transition-colors ${
-                eventTypeFilter === item.key
-                  ? "bg-ink text-paper"
-                  : "bg-paper-alt text-ink-soft border border-line hover:text-ink"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2.5">
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search by event title, organizer, venue, or city..."
-            className="field-v2 bg-paper text-sm flex-1"
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <FilterSelect
+            id="admin-event-type-select"
+            label="Event Type"
+            value={eventTypeFilter}
+            onChange={(val) => {
+              if (val === "venue") router.push("/admin/events?event_type=venue");
+              else if (val === "online") router.push("/admin/events?event_type=online");
+              else router.push("/admin/events");
+            }}
+            options={[
+              { value: "all", label: "All Events" },
+              { value: "venue", label: "Venue Events" },
+              { value: "online", label: "Online Events" },
+            ]}
+            className="w-full sm:w-48"
           />
-          <div className="flex gap-2">
-            <button type="submit" className="btn-v2 btn-v2--primary btn-v2--sm">
-              Search
-            </button>
-            {appliedSearch && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchInput("");
-                  setAppliedSearch("");
-                }}
-                className="btn-v2 btn-v2--outline btn-v2--sm"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        </form>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {STATUS_FILTERS.map((status) => (
-            <button
-              key={status}
-              type="button"
-              onClick={() => setStatusFilter(status)}
-              className={`px-3 py-1.5 rounded-sm text-xs font-bold uppercase tracking-wider transition-colors ${
-                statusFilter === status
-                  ? "bg-ink text-paper"
-                  : "bg-paper-alt text-ink-soft border border-line hover:text-ink"
-              }`}
-            >
-              {status === "ALL" ? "All Statuses" : status}
-            </button>
-          ))}
+          <FilterSelect
+            id="admin-event-status-select"
+            label="Status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={STATUS_FILTERS.map((s) => ({
+              value: s,
+              label:
+                s === "ALL"
+                  ? "All Statuses"
+                  : s.charAt(0) + s.slice(1).toLowerCase(),
+            }))}
+            className="w-full sm:w-48"
+          />
+
+          <form
+            onSubmit={handleSearch}
+            className="flex flex-col sm:flex-row gap-2 flex-1"
+          >
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search by event title, organizer, venue, or city..."
+              className="field-v2 bg-paper text-sm flex-1"
+            />
+            <div className="flex gap-2">
+              <button type="submit" className="btn-v2 btn-v2--primary btn-v2--sm">
+                Search
+              </button>
+              {appliedSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    setAppliedSearch("");
+                  }}
+                  className="btn-v2 btn-v2--outline btn-v2--sm"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </form>
         </div>
       </div>
 

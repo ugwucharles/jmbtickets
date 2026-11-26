@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
+import { FilterSelect } from "@/components/ui/filter-select";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
   TablePagination,
@@ -172,49 +173,46 @@ function OrganizerBookingsContent() {
       title={activeTabMeta.label}
       description="Inspect attendee bookings across your events. Tap any booking to view attendee details, payment summary, and issued QR tickets."
     >
-      {/* Status Tabs & Search */}
-      <div className="card-v2 p-4 bg-paper space-y-3">
-        <div className="flex flex-wrap gap-2">
-          {BOOKING_TABS.map((tab) => {
-            const isActive = tab.key === activeStatus;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => selectTab(tab)}
-                className={`px-3 py-1.5 rounded-sm text-xs font-semibold transition-colors ${
-                  isActive
-                    ? "bg-ink text-paper"
-                    : "bg-paper-alt text-ink-soft border border-line hover:text-ink hover:bg-paper-deep"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setAppliedSearch(searchInput);
-          }}
-          className="flex flex-col sm:flex-row gap-2"
-        >
-          <input
-            type="search"
-            value={searchInput}
-            onChange={(e) => {
-              setSearchInput(e.target.value);
-              if (e.target.value === "") setAppliedSearch("");
+      {/* Status Selector & Search */}
+      <div className="card-v2 p-4 bg-paper">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <FilterSelect
+            id="org-booking-status-select"
+            label="Booking Status"
+            value={activeStatus}
+            onChange={(val) => {
+              const target = BOOKING_TABS.find((t) => t.key === val);
+              if (target) selectTab(target);
             }}
-            placeholder="Search by reference, attendee name, email, or event..."
-            className="input-v2 flex-1"
+            options={BOOKING_TABS.map((t) => ({
+              value: t.key,
+              label: t.label,
+            }))}
+            className="w-full sm:w-52"
           />
-          <button type="submit" className="btn-v2 btn-v2--outline btn-v2--sm shrink-0">
-            Search
-          </button>
-        </form>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAppliedSearch(searchInput);
+            }}
+            className="flex flex-col sm:flex-row gap-2 flex-1"
+          >
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                if (e.target.value === "") setAppliedSearch("");
+              }}
+              placeholder="Search by reference, attendee name, email, or event..."
+              className="input-v2 flex-1"
+            />
+            <button type="submit" className="btn-v2 btn-v2--outline btn-v2--sm shrink-0">
+              Search
+            </button>
+          </form>
+        </div>
       </div>
 
       {error && (

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
@@ -157,11 +156,6 @@ export default function OrganizerStaffPage() {
     <OrganizerShell
       title="Team & Scanner Staff"
       description="Assign check-in staff strictly to your own events or organization."
-      actions={
-        <Link href="/scanner" className="btn-v2 btn-v2--primary btn-v2--sm">
-          Open QR Scanner
-        </Link>
-      }
     >
       {error && (
           <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
