@@ -1,5 +1,6 @@
 import { EventService } from "@/lib/events/event-service";
 import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
+import { getCountdownDisabledEventIds } from "@/lib/events/event-countdown-settings";
 import {
   PublicEventsCatalog,
   type PublicEventCardItem,
@@ -11,7 +12,10 @@ export default async function PublicEventsPage() {
   let initialEvents: PublicEventCardItem[] = [];
 
   try {
-    const result = await EventService.getPublicEvents({ pageSize: 24 });
+    const [result, disabledCountdownIds] = await Promise.all([
+      EventService.getPublicEvents({ pageSize: 24 }),
+      getCountdownDisabledEventIds(),
+    ]);
     initialEvents = result.events.map((ev) => ({
       id: ev.id,
       title: ev.title,
@@ -19,6 +23,7 @@ export default async function PublicEventsPage() {
       category: ev.category,
       startsAt: ev.startsAt.toISOString(),
       endsAt: ev.endsAt.toISOString(),
+      countdownEnabled: !disabledCountdownIds.has(ev.id),
       venue: ev.venue,
       city: ev.city,
       country: ev.country,

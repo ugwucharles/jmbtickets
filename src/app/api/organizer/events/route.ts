@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { requireOrganizerRole } from "@/lib/auth/authorization";
 import { getOrCreateOrganizerProfile, EventService } from "@/lib/events/event-service";
+import { setEventCountdownEnabled } from "@/lib/events/event-countdown-settings";
 import { FinancialReportingService } from "@/lib/finance/financial-reporting-service";
 import { createEventSchema } from "@/lib/validations/event.schema";
 import { requireValidOrigin } from "@/lib/auth/csrf";
@@ -112,16 +113,26 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
 
   const body = await req.json();
   const validated = createEventSchema.parse(body);
+  const { countdownEnabled, ...eventPayload } = validated;
 
   const isAdmin =
     user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN;
   const created = await EventService.createEvent(
     organizerProfile.id,
-    validated,
+    eventPayload,
     isAdmin
   );
 
+  const effectiveCountdownEnabled =
+    countdownEnabled !== undefined
+      ? await setEventCountdownEnabled(created.id, countdownEnabled, user.id)
+      : true;
+
   revalidateStorefrontPaths(created.slug);
 
-  return apiSuccess(created, undefined, 201);
+  return apiSuccess(
+    { ...created, countdownEnabled: effectiveCountdownEnabled },
+    undefined,
+    201
+  );
 });

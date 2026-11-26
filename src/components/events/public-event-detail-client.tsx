@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { SafeHtmlDescription } from "@/components/events/safe-html-description";
+import { EventCountdown } from "@/components/events/event-countdown";
 import { formatEventDate, formatEventTime, formatMoney } from "@/lib/format";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
 
@@ -36,6 +37,7 @@ export interface PublicEventDetail {
   onlineStreamUrl?: string | null;
   startsAt: string;
   endsAt: string;
+  countdownEnabled?: boolean;
   bannerUrl?: string | null;
   currency: string;
   feePayer?: "CUSTOMER_PAYS" | "ORGANIZER_PAYS";
@@ -350,8 +352,23 @@ export function PublicEventDetailClient({
 
         {/* Content Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-          {/* Left: Event Description */}
+          {/* Left: Countdown & Event Description */}
           <div className="lg:col-span-2 space-y-6">
+            <EventCountdown
+              startsAt={event.startsAt}
+              endsAt={event.endsAt}
+              title={event.title}
+              location={
+                event.isOnline
+                  ? "Online Event"
+                  : [event.venue, event.address, event.city, event.country]
+                      .filter(Boolean)
+                      .join(", ")
+              }
+              enabled={event.countdownEnabled !== false}
+              variant="full"
+            />
+
             <div className="card-v2 p-6 sm:p-8 space-y-4">
               <h2 className="font-display text-xl font-bold text-ink">
                 About This Event

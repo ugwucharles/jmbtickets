@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSuperAdminRole } from "@/lib/auth/authorization";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { EventService } from "@/lib/events/event-service";
+import { setEventCountdownEnabled } from "@/lib/events/event-countdown-settings";
 import { createEventSchema } from "@/lib/validations/event.schema";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
@@ -205,11 +206,18 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     );
   }
 
+  const { countdownEnabled, ...eventPayload } = eventInput;
+
   const created = await EventService.createEvent(
     targetOrganizer.id,
-    eventInput,
+    eventPayload,
     true
   );
+
+  const effectiveCountdownEnabled =
+    countdownEnabled !== undefined
+      ? await setEventCountdownEnabled(created.id, countdownEnabled, admin.id)
+      : true;
 
   await prisma.auditLog.create({
     data: {
@@ -228,5 +236,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
 
   revalidateStorefrontPaths(created.slug);
 
-  return apiSuccess(created, undefined, 201);
+  return apiSuccess(
+    { ...created, countdownEnabled: effectiveCountdownEnabled },
+    undefined,
+    201
+  );
 });

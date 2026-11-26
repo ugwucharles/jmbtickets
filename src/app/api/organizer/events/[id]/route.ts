@@ -1,6 +1,10 @@
 import { NextRequest } from "next/server";
 import { requireOrganizerRole } from "@/lib/auth/authorization";
 import { getOrCreateOrganizerProfile, EventService } from "@/lib/events/event-service";
+import {
+  isEventCountdownEnabled,
+  setEventCountdownEnabled,
+} from "@/lib/events/event-countdown-settings";
 import { updateEventSchema } from "@/lib/validations/event.schema";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { apiSuccess } from "@/lib/api/api-response";
@@ -40,8 +44,9 @@ export const GET = withErrorHandler(
       eventId,
       canManageAny
     );
+    const countdownEnabled = await isEventCountdownEnabled(event.id);
 
-    const res = apiSuccess(event);
+    const res = apiSuccess({ ...event, countdownEnabled });
     res.headers.set("Cache-Control", "no-store, max-age=0");
     return res;
   }
@@ -75,17 +80,26 @@ export const PATCH = withErrorHandler(
 
     const body = await req.json();
     const validated = updateEventSchema.parse(body);
+    const { countdownEnabled, ...updatePayload } = validated;
 
     const updated = await EventService.updateEvent(
       organizerProfile.id,
       eventId,
-      validated,
+      updatePayload,
       canManageAny,
       user.id
     );
 
+    const effectiveCountdownEnabled =
+      countdownEnabled !== undefined
+        ? await setEventCountdownEnabled(updated.id, countdownEnabled, user.id)
+        : await isEventCountdownEnabled(updated.id);
+
     revalidateStorefrontPaths(updated.slug);
 
-    return apiSuccess(updated);
+    return apiSuccess({
+      ...updated,
+      countdownEnabled: effectiveCountdownEnabled,
+    });
   }
 );

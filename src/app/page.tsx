@@ -1,8 +1,10 @@
 import Link from "next/link";
 import Image from "next/image";
 import { Navbar } from "@/components/navigation/navbar";
+import { EventCountdown } from "@/components/events/event-countdown";
 import { EventService } from "@/lib/events/event-service";
 import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
+import { getCountdownDisabledEventIds } from "@/lib/events/event-countdown-settings";
 import { formatEventDate, formatEventTime } from "@/lib/format";
 
 export const revalidate = 60;
@@ -94,6 +96,8 @@ export default async function HomePage() {
     slug: string;
     category: string;
     startsAt: Date | string;
+    endsAt?: Date | string;
+    countdownEnabled?: boolean;
     venue?: string | null;
     city?: string | null;
     isOnline: boolean;
@@ -115,13 +119,17 @@ export default async function HomePage() {
   }> = [];
 
   try {
-    const [result, concluded] = await Promise.all([
+    const [result, concluded, disabledCountdownIds] = await Promise.all([
       EventService.getPublicEvents({ pageSize: 6 }),
       EventService.getPastEvents(12),
+      getCountdownDisabledEventIds(),
     ]);
     if (result && Array.isArray(result.events)) {
       topEvents = result.events.map((ev) => ({
         ...ev,
+        startsAt: ev.startsAt.toISOString(),
+        endsAt: ev.endsAt.toISOString(),
+        countdownEnabled: !disabledCountdownIds.has(ev.id),
         bannerUrl: toPublicBannerUrl(ev.bannerUrl, ev.slug, ev.updatedAt),
       })) as unknown as typeof topEvents;
     }
@@ -332,15 +340,32 @@ export default async function HomePage() {
                       }}
                     />
 
-                    {/* Top Labels: category + sold out */}
-                    <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
+                    {/* Top Labels: category + sold out / live countdown */}
+                    <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between gap-2 z-10 pointer-events-none">
                       <span className="text-xs font-bold uppercase tracking-wider text-white drop-shadow-md">
                         {event.category}
                       </span>
-                      {isSoldOut && (
+                      {isSoldOut ? (
                         <span className="text-xs font-bold uppercase tracking-wider text-critical drop-shadow-md">
                           Sold Out
                         </span>
+                      ) : (
+                        <EventCountdown
+                          startsAt={
+                            typeof event.startsAt === "string"
+                              ? event.startsAt
+                              : event.startsAt.toISOString()
+                          }
+                          endsAt={
+                            event.endsAt
+                              ? typeof event.endsAt === "string"
+                                ? event.endsAt
+                                : event.endsAt.toISOString()
+                              : undefined
+                          }
+                          enabled={event.countdownEnabled !== false}
+                          variant="badge"
+                        />
                       )}
                     </div>
 

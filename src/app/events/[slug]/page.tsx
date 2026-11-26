@@ -1,6 +1,7 @@
 import { EventStatus } from "@prisma/client";
 import { loadPublicOrCompletedEvent } from "@/lib/events/public-event-loader";
 import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
+import { isEventCountdownEnabled } from "@/lib/events/event-countdown-settings";
 import {
   isTicketSalesPaused,
   TICKET_SALES_PAUSED_MESSAGE,
@@ -25,6 +26,7 @@ export default async function PublicEventDetailPage({
       const event = await loadPublicOrCompletedEvent(identifier);
       if (event && event.status === EventStatus.PUBLISHED) {
         const salesPaused = isTicketSalesPaused();
+        const countdownEnabled = await isEventCountdownEnabled(event.id);
         initialEvent = {
           id: event.id,
           title: event.title,
@@ -39,6 +41,7 @@ export default async function PublicEventDetailPage({
           onlineStreamUrl: event.onlineStreamUrl,
           startsAt: event.startsAt.toISOString(),
           endsAt: event.endsAt.toISOString(),
+          countdownEnabled,
           bannerUrl: toPublicBannerUrl(
             event.bannerUrl,
             event.slug,

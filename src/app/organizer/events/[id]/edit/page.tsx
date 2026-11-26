@@ -55,6 +55,7 @@ export default function EditEventPage({
   // Dates
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
+  const [countdownEnabled, setCountdownEnabled] = useState(true);
 
   // Location
   const [isOnline, setIsOnline] = useState(false);
@@ -95,6 +96,7 @@ export default function EditEventPage({
           if (ev.endsAt) {
             setEndsAt(new Date(ev.endsAt).toISOString().slice(0, 16));
           }
+          setCountdownEnabled(ev.countdownEnabled !== false);
 
           setIsOnline(ev.isOnline || false);
           setVenue(ev.venue || "");
@@ -138,6 +140,7 @@ export default function EditEventPage({
         status,
         startsAt: new Date(startsAt).toISOString(),
         endsAt: new Date(endsAt).toISOString(),
+        countdownEnabled,
         isOnline,
         venue: isOnline ? undefined : venue.trim() || undefined,
         address: isOnline ? undefined : address.trim() || undefined,
@@ -355,6 +358,39 @@ export default function EditEventPage({
                   onChange={(e) => setEndsAt(e.target.value)}
                   className="field-v2 bg-paper"
                 />
+              </div>
+
+              <div className="sm:col-span-2 pt-2 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="label-v2 mb-0.5">Countdown Status</span>
+                  <p className="text-xs text-ink-muted">
+                    Display a live countdown timer and &ldquo;Add to Calendar&rdquo; button on the public event page.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-sm border border-line bg-paper-alt p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCountdownEnabled(true)}
+                    className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                      countdownEnabled
+                        ? "bg-ink text-paper"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    Active
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCountdownEnabled(false)}
+                    className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                      !countdownEnabled
+                        ? "bg-ink text-paper"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    Disabled
+                  </button>
+                </div>
               </div>
             </div>
           </div>

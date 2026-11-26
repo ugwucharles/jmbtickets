@@ -47,6 +47,7 @@ interface AdminEventDetail {
   onlineStreamUrl?: string | null;
   startsAt: string;
   endsAt: string;
+  countdownEnabled?: boolean;
   bannerUrl?: string | null;
   currency: string;
   feePayer: "CUSTOMER_PAYS" | "ORGANIZER_PAYS";
@@ -110,6 +111,7 @@ export default function AdminEventManagePage({
   const [onlineStreamUrl, setOnlineStreamUrl] = useState("");
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
+  const [countdownEnabled, setCountdownEnabled] = useState(true);
   const [savingEvent, setSavingEvent] = useState(false);
 
   // Ticket modal state
@@ -152,6 +154,7 @@ export default function AdminEventManagePage({
     setOnlineStreamUrl(ev.onlineStreamUrl || "");
     setStartsAt(toLagosDatetimeLocal(ev.startsAt));
     setEndsAt(toLagosDatetimeLocal(ev.endsAt));
+    setCountdownEnabled(ev.countdownEnabled !== false);
   }, []);
 
   const fetchEvent = useCallback(async () => {
@@ -228,6 +231,7 @@ export default function AdminEventManagePage({
         city: isOnline ? null : city.trim() || null,
         country: isOnline ? null : country.trim() || null,
         onlineStreamUrl: isOnline ? onlineStreamUrl.trim() || null : null,
+        countdownEnabled,
       };
       if (startsAt) payload.startsAt = fromLagosDatetimeLocal(startsAt);
       if (endsAt) payload.endsAt = fromLagosDatetimeLocal(endsAt);
@@ -693,6 +697,41 @@ export default function AdminEventManagePage({
                     onChange={(e) => setDescription(e.target.value)}
                     className="field-v2 bg-paper text-sm"
                   />
+                </div>
+
+                <div className="sm:col-span-2 pt-2 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <span className="label-v2 text-xs mb-0.5">
+                      Countdown Status
+                    </span>
+                    <p className="text-[11px] text-ink-muted">
+                      Display the live countdown timer on the public event page and event cards.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-sm border border-line bg-paper-alt p-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setCountdownEnabled(true)}
+                      className={`px-3 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                        countdownEnabled
+                          ? "bg-ink text-paper"
+                          : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      Active
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCountdownEnabled(false)}
+                      className={`px-3 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                        !countdownEnabled
+                          ? "bg-ink text-paper"
+                          : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      Disabled
+                    </button>
+                  </div>
                 </div>
               </div>
 

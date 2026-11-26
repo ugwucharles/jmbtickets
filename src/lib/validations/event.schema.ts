@@ -132,6 +132,7 @@ export const eventBaseSchema = z.object({
   feePayer: feePayerSchema.default("CUSTOMER_PAYS"),
   currency: supportedCurrencySchema.default(DEFAULT_CURRENCY),
   status: z.nativeEnum(EventStatus).default(EventStatus.DRAFT),
+  countdownEnabled: z.boolean().optional(),
   ticketTypes: z.array(ticketTypeInputSchema).optional(),
 }).strict();
 
@@ -199,6 +200,7 @@ export const updateEventSchema = z
     feePayer: feePayerSchema.optional(),
     currency: supportedCurrencySchema.optional(),
     status: z.nativeEnum(EventStatus).optional(),
+    countdownEnabled: z.boolean().optional(),
     ticketTypes: z.array(ticketTypeInputSchema).optional(),
   })
   .strict()

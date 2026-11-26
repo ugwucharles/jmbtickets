@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
+import { EventCountdown } from "@/components/events/event-countdown";
 import { formatEventDate, formatEventTime } from "@/lib/format";
 import { EVENT_CATEGORIES } from "@/constants";
 
@@ -14,6 +15,7 @@ export interface PublicEventCardItem {
   category: string;
   startsAt: string;
   endsAt: string;
+  countdownEnabled?: boolean;
   venue?: string | null;
   city?: string | null;
   country?: string | null;
@@ -274,14 +276,21 @@ export function PublicEventsCatalog({
                   />
 
                   {/* Top Labels */}
-                  <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between z-10 pointer-events-none">
+                  <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between gap-2 z-10 pointer-events-none">
                     <span className="text-xs font-bold uppercase tracking-wider text-white drop-shadow-md">
                       {event.category}
                     </span>
-                    {isSoldOut && (
+                    {isSoldOut ? (
                       <span className="text-xs font-bold uppercase tracking-wider text-critical drop-shadow-md">
                         Sold Out
                       </span>
+                    ) : (
+                      <EventCountdown
+                        startsAt={event.startsAt}
+                        endsAt={event.endsAt}
+                        enabled={event.countdownEnabled !== false}
+                        variant="badge"
+                      />
                     )}
                   </div>
 

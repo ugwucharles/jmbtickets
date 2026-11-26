@@ -188,6 +188,7 @@ export function CreateEventWorkspace({
 
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
+  const [countdownEnabled, setCountdownEnabled] = useState(true);
 
   const [isOnline, setIsOnline] = useState(false);
   const [venue, setVenue] = useState("");
@@ -324,6 +325,7 @@ export function CreateEventWorkspace({
         status,
         startsAt: new Date(startsAt).toISOString(),
         endsAt: new Date(endsAt).toISOString(),
+        countdownEnabled,
         isOnline,
         venue: isOnline ? undefined : venue.trim() || undefined,
         address: isOnline ? undefined : address.trim() || undefined,
@@ -663,6 +665,41 @@ export function CreateEventWorkspace({
                 onChange={(e) => setEndsAt(e.target.value)}
                 className="field-v2 bg-paper"
               />
+            </div>
+
+            <div className="sm:col-span-2 pt-2 border-t border-line">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <label className="label-v2 mb-0.5">Countdown Status</label>
+                  <p className="text-xs text-ink-muted">
+                    Show a live event countdown timer and &ldquo;Add to Calendar&rdquo; option on the event page.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-sm border border-line bg-paper-alt p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCountdownEnabled(true)}
+                    className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                      countdownEnabled
+                        ? "bg-ink text-paper"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    Active
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCountdownEnabled(false)}
+                    className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                      !countdownEnabled
+                        ? "bg-ink text-paper"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    Disabled
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
