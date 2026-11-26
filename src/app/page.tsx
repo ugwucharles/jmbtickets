@@ -299,8 +299,8 @@ export default async function HomePage() {
               </Link>
             </div>
 
-            {/* Horizontal Scrollable Carousel Container */}
-            <div className="flex gap-6 overflow-x-auto pb-4 pt-1 snap-x snap-mandatory scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
+            {/* Mobile Horizontal Swipe / Desktop 3-Column Grid (Zero Scrollbar) */}
+            <div className="flex gap-6 overflow-x-auto pb-4 pt-1 snap-x snap-mandatory scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0 lg:grid lg:grid-cols-3 lg:overflow-visible lg:pb-0">
               {displayEvents.map((event) => {
                 const prices =
                   event.ticketTypes?.map((t) =>
@@ -315,7 +315,7 @@ export default async function HomePage() {
                   <Link
                     key={event.id}
                     href={`/events/${event.slug}`}
-                    className="group relative rounded-2xl overflow-hidden w-[290px] sm:w-[320px] md:w-[350px] aspect-[4/5] flex-shrink-0 snap-start border border-line-strong shadow-subtle hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-end"
+                    className="group relative rounded-2xl overflow-hidden w-[290px] sm:w-[320px] md:w-[350px] lg:w-full aspect-[4/5] flex-shrink-0 snap-start border border-line-strong shadow-subtle hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-end"
                   >
                     {/* Full Card Banner Image */}
                     {event.bannerUrl ? (

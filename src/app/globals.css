@@ -479,6 +479,14 @@
   .hairline-plate {
     border-color: var(--color-plate-line);
   }
+
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Prevent iOS focus-zoom on form fields */
