@@ -125,6 +125,20 @@ export default function AdminEventManagePage({
   const [savingTicket, setSavingTicket] = useState(false);
   const [ticketError, setTicketError] = useState<string | null>(null);
   const [tiersPage, setTiersPage] = useState(1);
+  const [availableCategories, setAvailableCategories] = useState<string[]>([
+    ...EVENT_CATEGORIES,
+  ]);
+
+  useEffect(() => {
+    fetch("/api/categories", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data?.categories) && json.data.categories.length > 0) {
+          setAvailableCategories(json.data.categories);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   const populateEventForm = useCallback((ev: AdminEventDetail) => {
     setTitle(ev.title);
@@ -578,7 +592,7 @@ export default function AdminEventManagePage({
                     onChange={(e) => setCategory(e.target.value)}
                     className="field-v2 bg-paper text-sm"
                   >
-                    {[...new Set([category, ...EVENT_CATEGORIES])].map((cat) => (
+                    {[...new Set([category, ...availableCategories])].map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>

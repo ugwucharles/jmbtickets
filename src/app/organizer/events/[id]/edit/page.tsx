@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
 import { BannerUploadField } from "@/components/events/banner-upload-field";
 import { AddressAutocomplete } from "@/components/events/address-autocomplete";
+import { EVENT_CATEGORIES } from "@/constants";
 import { htmlToPlainText } from "@/lib/html-text";
 
 export default function EditEventPage({
@@ -26,7 +27,21 @@ export default function EditEventPage({
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const [category, setCategory] = useState("General");
+  const [availableCategories, setAvailableCategories] = useState<string[]>([
+    ...EVENT_CATEGORIES,
+  ]);
   const [description, setDescription] = useState("");
+
+  useEffect(() => {
+    fetch("/api/categories", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data?.categories) && json.data.categories.length > 0) {
+          setAvailableCategories(json.data.categories);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
   const [bannerUrl, setBannerUrl] = useState("");
   const currency = "NGN";
   const [feePayer, setFeePayer] = useState<"CUSTOMER_PAYS" | "ORGANIZER_PAYS">(
@@ -225,12 +240,11 @@ export default function EditEventPage({
                   onChange={(e) => setCategory(e.target.value)}
                   className="field-v2 bg-paper"
                 >
-                  <option value="Concerts">Concerts</option>
-                  <option value="Rave Party">Rave Party</option>
-                  <option value="Festivals">Festivals</option>
-                  <option value="Private Events">Private Events</option>
-                  <option value="Comedy">Comedy</option>
-                  <option value="Corporate Events">Corporate Events</option>
+                  {[...new Set([category, ...availableCategories])].map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
                 </select>
               </div>
 

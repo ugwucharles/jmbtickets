@@ -15,8 +15,9 @@ import {
 } from "@/lib/api/api-error";
 import { hashPassword } from "@/lib/auth/password";
 import { slugify } from "@/lib/events/event-service";
+import { getAllEventCategories } from "@/lib/events/event-categories";
 import type { AdminCreateOrganizerInput } from "@/lib/validations/admin.schema";
-import { DEFAULT_CURRENCY, EVENT_CATEGORIES } from "@/constants";
+import { DEFAULT_CURRENCY } from "@/constants";
 import { WRISTBAND_PRODUCTS } from "@/config/wristbands";
 
 function formatDayKey(date: Date): string {
@@ -76,7 +77,8 @@ export class AdminService {
    * round-trip alongside `recentBookings` and `recentAuditLogs` (3 queries total).
    */
   static async getDashboardOverview() {
-    const [metricRows, recentBookings, recentAuditLogs] = await Promise.all([
+    const [metricRows, recentBookings, recentAuditLogs, configuredCategories] =
+      await Promise.all([
       prisma.$queryRaw<
         Array<{
           totalUsers: number;
@@ -242,6 +244,7 @@ export class AdminService {
           },
         },
       }),
+      getAllEventCategories(),
     ]);
 
     const m = metricRows[0];
@@ -249,7 +252,7 @@ export class AdminService {
     const totalProfitNumber = Number(m?.totalCommissionKobo ?? 0) / 100;
     const paidTagRevenueNumber = Number(m?.paidTagRevenueKobo ?? 0) / 100;
     const totalEventCategories = Math.max(
-      EVENT_CATEGORIES.length,
+      configuredCategories.length,
       Number(m?.distinctCategories ?? 0)
     );
 

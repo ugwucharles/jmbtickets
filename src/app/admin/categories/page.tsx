@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
 import {
@@ -25,22 +25,71 @@ export default function AdminCategoriesPage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Add Category modal state
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const loadCategories = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/categories", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (json.success) {
+        setCategories(json.data?.categories || []);
+      } else {
+        setError(json.error?.message || "Unable to load event categories.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    fetch("/api/admin/categories", { credentials: "include", cache: "no-store" })
-      .then((res) => res.json())
-      .then((json) => {
-        if (json.success) {
-          setCategories(json.data?.categories || []);
-        } else {
-          setError(json.error?.message || "Unable to load event categories.");
-        }
-      })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : "Network error")
-      )
-      .finally(() => setLoading(false));
-  }, []);
+    void loadCategories();
+  }, [loadCategories]);
+
+  const handleAddCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newCategoryName.trim();
+    if (trimmed.length < 2) {
+      setAddError("Category name must be at least 2 characters.");
+      return;
+    }
+
+    setSaving(true);
+    setAddError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/admin/categories", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || "Unable to add category.");
+      }
+      setFeedback(`Category "${json.data?.name || trimmed}" added.`);
+      setNewCategoryName("");
+      setAddModalOpen(false);
+      await loadCategories();
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const pagedCategories = paginateRows(
     categories,
@@ -51,21 +100,41 @@ export default function AdminCategoriesPage() {
   return (
     <AdminShell
       title="Event Categories"
-      description="Platform event categories with live event counts and booking activity."
-      actions={
-        <>
-          <Link href="/admin" className="btn-v2 btn-v2--outline btn-v2--sm">
-            ← Back to Dashboard
-          </Link>
-          <Link href="/admin/events" className="btn-v2 btn-v2--primary btn-v2--sm">
-            Manage Events
-          </Link>
-        </>
+      description={
+        <div className="space-y-1.5">
+          <p>
+            Platform event categories with live event counts and booking activity.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setNewCategoryName("");
+              setAddError(null);
+              setAddModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:text-accent-hover hover:underline cursor-pointer"
+          >
+            + Add Category
+          </button>
+        </div>
       }
     >
       {error && (
         <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
           {error}
+        </div>
+      )}
+
+      {feedback && (
+        <div className="p-4 rounded-sm bg-positive/10 border border-positive/30 text-sm text-positive flex items-center justify-between gap-3">
+          <span>{feedback}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-xs font-semibold underline shrink-0"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -86,7 +155,7 @@ export default function AdminCategoriesPage() {
             </thead>
             <tbody className="divide-y divide-line">
               {loading ? (
-                [1, 2, 3, 4, 5, 6].map((i) => (
+                [1, 2, 3, 4, 5].map((i) => (
                   <tr key={i} className="animate-pulse">
                     <td colSpan={8} className="py-4 px-4">
                       <div className="h-5 bg-paper-deep rounded w-full" />
@@ -160,6 +229,87 @@ export default function AdminCategoriesPage() {
           />
         )}
       </div>
+
+      {/* Add Category Modal */}
+      {addModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/50 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-category-title"
+            className="w-full max-w-md card-v2 bg-paper p-6 shadow-2xl border border-line-strong space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+              <div>
+                <h2
+                  id="add-category-title"
+                  className="font-display text-lg font-bold text-ink"
+                >
+                  Add Event Category
+                </h2>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  New categories become available immediately when creating or editing events.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(false)}
+                className="text-ink-muted hover:text-ink font-bold cursor-pointer"
+                aria-label="Close modal"
+              >
+                ✕
+              </button>
+            </div>
+
+            {addError && (
+              <div className="p-3 rounded-sm bg-critical/10 border border-critical/30 text-xs text-critical">
+                {addError}
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleAddCategory(e)} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="new-category-name"
+                  className="label-v2 text-xs"
+                >
+                  Category Name *
+                </label>
+                <input
+                  id="new-category-name"
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={60}
+                  autoFocus
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  placeholder="e.g. Sports, Nightlife, Tech & Workshops"
+                  className="field-v2 bg-paper text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-line">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setAddModalOpen(false)}
+                  className="btn-v2 btn-v2--outline btn-v2--sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="btn-v2 btn-v2--primary btn-v2--sm"
+                >
+                  {saving ? "Adding..." : "Add Category"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AdminShell>
   );
 }

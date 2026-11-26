@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { BannerUploadField } from "@/components/events/banner-upload-field";
 import { AddressAutocomplete } from "@/components/events/address-autocomplete";
+import { EVENT_CATEGORIES } from "@/constants";
 import {
   AdminAddSubaccountModal,
   CreatedAdminPaymentAccount,
@@ -163,7 +164,21 @@ export function CreateEventWorkspace({
 
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Concerts");
+  const [availableCategories, setAvailableCategories] = useState<string[]>([
+    ...EVENT_CATEGORIES,
+  ]);
   const [description, setDescription] = useState("");
+
+  useEffect(() => {
+    fetch("/api/categories", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data?.categories) && json.data.categories.length > 0) {
+          setAvailableCategories(json.data.categories);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
   const [bannerUrl, setBannerUrl] = useState("");
   const currency = "NGN";
   const [feePayer, setFeePayer] = useState<"CUSTOMER_PAYS" | "ORGANIZER_PAYS">(
@@ -539,12 +554,11 @@ export function CreateEventWorkspace({
                 onChange={(e) => setCategory(e.target.value)}
                 className="field-v2 bg-paper"
               >
-                <option value="Concerts">Concerts</option>
-                <option value="Rave Party">Rave Party</option>
-                <option value="Festivals">Festivals</option>
-                <option value="Private Events">Private Events</option>
-                <option value="Comedy">Comedy</option>
-                <option value="Corporate Events">Corporate Events</option>
+                {[...new Set([category, ...availableCategories])].map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
               </select>
             </div>
 
