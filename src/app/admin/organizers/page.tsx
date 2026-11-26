@@ -300,18 +300,23 @@ function AdminOrganizersPageContent() {
   return (
     <AdminShell
       title="Organizer Management"
-      description="Create and verify organizer accounts, inspect organizer profiles, and manage organizer operations."
-      actions={
-        <button
-          type="button"
-          onClick={() => {
-            resetCreateForm();
-            setCreateOpen(true);
-          }}
-          className="btn-v2 btn-v2--primary btn-v2--sm"
-        >
-          + Create Organizer
-        </button>
+      description={
+        <div className="space-y-1.5">
+          <p>
+            Create and verify organizer accounts, inspect organizer profiles, and
+            manage organizer operations.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              resetCreateForm();
+              setCreateOpen(true);
+            }}
+            className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:text-accent-hover hover:underline cursor-pointer"
+          >
+            + Create Organizer
+          </button>
+        </div>
       }
     >
       {/* Filters */}
@@ -759,103 +764,179 @@ function AdminOrganizersPageContent() {
           No organizer profiles match the selected filters.
         </div>
       ) : (
-        <div className="space-y-3">
-          {organizers.map((org) => (
-            <div
-              key={org.id}
-              className="card-v2 p-5 bg-paper flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-            >
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    href={`/admin/organizers/${org.id}`}
-                    className="font-display text-lg font-bold text-ink hover:underline"
-                  >
-                    {org.organizationName}
-                  </Link>
-                  {org.isVerified ? (
-                    <span className="badge-v2 badge-v2--positive">Verified</span>
-                  ) : (
-                    <span className="badge-v2 badge-v2--neutral">Unverified</span>
-                  )}
-                  {org.isSuspended && (
-                    <span className="badge-v2 badge-v2--critical">Suspended</span>
-                  )}
+        <div className="space-y-4">
+          {organizers.map((org) => {
+            const ownerFullName =
+              `${org.user.firstName} ${org.user.lastName}`.trim() || "—";
+            return (
+              <div
+                key={org.id}
+                className="card-v2 bg-paper overflow-hidden"
+              >
+                {/* Top Header: Organization Name, Status & Actions */}
+                <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Link
+                        href={`/admin/organizers/${org.id}`}
+                        className="font-display text-base sm:text-lg font-bold text-ink hover:text-accent hover:underline truncate"
+                      >
+                        {org.organizationName}
+                      </Link>
+                      {org.isVerified ? (
+                        <span className="badge-v2 badge-v2--positive">
+                          Verified
+                        </span>
+                      ) : (
+                        <span className="badge-v2 badge-v2--neutral">
+                          Unverified
+                        </span>
+                      )}
+                      {org.isSuspended && (
+                        <span className="badge-v2 badge-v2--critical">
+                          Suspended
+                        </span>
+                      )}
+                    </div>
+                    {org.user.username && (
+                      <p className="text-xs text-ink-muted font-mono">
+                        @{org.user.username}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!org.isVerified ? (
+                      <button
+                        type="button"
+                        disabled={busyId === org.id}
+                        onClick={() => void handleAction(org, "VERIFY")}
+                        className="btn-v2 btn-v2--primary btn-v2--sm"
+                      >
+                        Verify
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyId === org.id}
+                        onClick={() => void handleAction(org, "UNVERIFY")}
+                        className="btn-v2 btn-v2--outline btn-v2--sm"
+                      >
+                        Unverify
+                      </button>
+                    )}
+
+                    <Link
+                      href={`/admin/organizers/${org.id}`}
+                      className="btn-v2 btn-v2--outline btn-v2--sm"
+                    >
+                      Inspect
+                    </Link>
+
+                    {!org.isSuspended ? (
+                      <button
+                        type="button"
+                        disabled={busyId === org.id}
+                        onClick={() => {
+                          setSuspendTarget(org);
+                          setSuspendReason("");
+                        }}
+                        className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
+                      >
+                        Suspend
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyId === org.id}
+                        onClick={() => void handleAction(org, "REACTIVATE")}
+                        className="btn-v2 btn-v2--primary btn-v2--sm"
+                      >
+                        Reactivate
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <p className="text-xs text-ink-muted">
-                  Owner: {org.user.firstName} {org.user.lastName} ({org.user.email}
-                  {org.user.username ? ` · @${org.user.username}` : ""}) · Contact:{" "}
-                  {org.contactEmail}
-                  {org.contactPhone ? ` · ${org.contactPhone}` : ""}
-                </p>
-                <p className="text-xs text-ink-soft font-medium">
-                  {formatCount(org.stats.eventCount)} events ·{" "}
-                  {formatCount(org.stats.confirmedBookings)}/
-                  {formatCount(org.stats.totalBookings)} bookings confirmed · Gross:{" "}
-                  {formatNgn(org.stats.grossVolume)} ·{" "}
-                  {formatCount(org.stats.paymentAccountCount)} payment accounts ·{" "}
-                  {formatCount(org.stats.staffCount)} staff
-                </p>
+
+                {/* Middle Row: Owner & Contact Details */}
+                <div className="px-5 py-3.5 border-b border-line grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                      Account Owner
+                    </span>
+                    <p className="font-semibold text-ink truncate">
+                      {ownerFullName}
+                    </p>
+                    <p className="text-ink-muted break-all">{org.user.email}</p>
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                      Public Contact
+                    </span>
+                    <p className="font-medium text-ink break-all">
+                      {org.contactEmail}
+                    </p>
+                    <p className="text-ink-muted">
+                      {org.contactPhone || "No phone listed"}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Bottom Metrics Strip */}
+                <div className="px-5 py-3.5 bg-paper-alt/60 grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                      Events
+                    </span>
+                    <span className="text-sm font-bold text-ink tabular-nums">
+                      {formatCount(org.stats.eventCount)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                      Confirmed Bookings
+                    </span>
+                    <span className="text-sm font-bold text-ink tabular-nums">
+                      {formatCount(org.stats.confirmedBookings)}{" "}
+                      <span className="text-xs font-normal text-ink-muted">
+                        / {formatCount(org.stats.totalBookings)}
+                      </span>
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                      Gross Volume
+                    </span>
+                    <span className="text-sm font-bold text-ink tabular-nums">
+                      {formatNgn(org.stats.grossVolume)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                      Payout Accounts
+                    </span>
+                    <span className="text-sm font-bold text-ink tabular-nums">
+                      {formatCount(org.stats.paymentAccountCount)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                      Staff
+                    </span>
+                    <span className="text-sm font-bold text-ink tabular-nums">
+                      {formatCount(org.stats.staffCount)}
+                    </span>
+                  </div>
+                </div>
+
                 {org.isSuspended && org.suspendedReason && (
-                  <p className="text-xs text-critical">
-                    Suspension reason: {org.suspendedReason}
-                  </p>
+                  <div className="px-5 py-2.5 bg-critical/10 border-t border-critical/25 text-xs text-critical">
+                    <strong>Suspension reason:</strong> {org.suspendedReason}
+                  </div>
                 )}
               </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {!org.isVerified ? (
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleAction(org, "VERIFY")}
-                    className="btn-v2 btn-v2--primary btn-v2--sm"
-                  >
-                    Verify
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleAction(org, "UNVERIFY")}
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Unverify
-                  </button>
-                )}
-
-                <Link
-                  href={`/admin/organizers/${org.id}`}
-                  className="btn-v2 btn-v2--outline btn-v2--sm"
-                >
-                  Inspect
-                </Link>
-
-                {!org.isSuspended ? (
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => {
-                      setSuspendTarget(org);
-                      setSuspendReason("");
-                    }}
-                    className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
-                  >
-                    Suspend
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busyId === org.id}
-                    onClick={() => void handleAction(org, "REACTIVATE")}
-                    className="btn-v2 btn-v2--primary btn-v2--sm"
-                  >
-                    Reactivate
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           <TablePagination
             page={pagination.page}
