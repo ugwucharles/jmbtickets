@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 import {
   canUserAccessScanner,
   canUserAccessSuperAdmin,
@@ -11,8 +12,13 @@ import {
 } from "@/lib/auth/use-auth-session";
 
 export function Footer() {
+  const pathname = usePathname();
   const currentYear = new Date().getFullYear();
   const { user, loading } = useAuthSession();
+
+  if (pathname === "/scanner" || pathname.startsWith("/scanner/")) {
+    return null;
+  }
 
   const canManageEvents = canUserManageEvents(user?.role);
   const canScanTickets = canUserAccessScanner(user?.role);

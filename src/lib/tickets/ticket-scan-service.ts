@@ -1,7 +1,9 @@
+import crypto from "crypto";
 import {
   BookingStatus,
   EventStatus,
   IndividualTicket,
+  QrAccessStatus,
   ScanResult,
   TicketStatus,
   UserRole,
@@ -27,6 +29,7 @@ export interface ScannerActor {
     id: string;
     isSuspended?: boolean;
     suspendedReason?: string | null;
+    qrAccessStatus?: QrAccessStatus;
   } | null;
 }
 
@@ -280,10 +283,24 @@ export class TicketScanService {
 
     if (actor.role === UserRole.ORGANIZER) {
       if (actor.organizerProfile?.id === event.organizerId) {
-        const orgProfile = await prisma.organizerProfile.findUnique({
-          where: { id: event.organizerId },
-          select: { isSuspended: true, suspendedReason: true, qrAccessStatus: true },
-        });
+        // Use already-loaded organizerProfile from session when present to avoid a redundant DB round-trip;
+        // fall back to DB lookup only when a partial actor (e.g. unit test) omits these fields.
+        const orgProfile =
+          actor.organizerProfile.isSuspended !== undefined &&
+          actor.organizerProfile.qrAccessStatus !== undefined
+            ? {
+                isSuspended: actor.organizerProfile.isSuspended,
+                suspendedReason: actor.organizerProfile.suspendedReason ?? null,
+                qrAccessStatus: actor.organizerProfile.qrAccessStatus,
+              }
+            : await prisma.organizerProfile.findUnique({
+                where: { id: event.organizerId },
+                select: {
+                  isSuspended: true,
+                  suspendedReason: true,
+                  qrAccessStatus: true,
+                },
+              });
         if (orgProfile?.isSuspended) {
           throw new ForbiddenError(
             orgProfile.suspendedReason
@@ -336,28 +353,34 @@ export class TicketScanService {
    * Server-side ticket verification & atomic check-in.
    * Never trusts client claims; validates signatures via trusted key registry,
    * event ownership / staff assignment, ticket status, and prevents concurrent double check-in.
+   *
+   * Latency-optimized path:
+   * - CPU signature verification runs before DB I/O (errors deferred until after event authorization
+   *   so unauthorized scanners never learn ticket or signature details).
+   * - Event authorization and exact-index ticket lookup execute in parallel (`Promise.allSettled`).
+   * - Valid check-ins commit `IndividualTicket` update + `TicketScan` insert + `AuditLog` insert
+   *   in a SINGLE atomic PostgreSQL CTE round-trip (eliminating 5+ sequential transaction RTTs).
    */
   static async verifyAndCheckInTicket(
     actor: ScannerActor,
     input: VerifyAndCheckInInput,
     keyRegistryOptions?: TrustedKeyRegistryOptions
   ): Promise<ScanCheckInSuccess> {
-    const targetEvent = await this.assertAuthorizedScannerForEvent(
-      actor,
-      input.eventId
-    );
-
     const qrRaw = input.qrPayload?.trim();
     const manualRaw = input.ticketNumber?.trim();
     const manualNumber = manualRaw?.toUpperCase();
 
-    if (!qrRaw && !manualNumber) {
-      throw new BadRequestError(
-        "Either a scanned QR payload or a ticket number is required.",
-        "SCAN_INPUT_REQUIRED"
-      );
-    }
+    // 1. Pure-CPU pre-parse & cryptographic verification (<1ms, zero DB I/O).
+    // Any parse/signature error is held until AFTER `assertAuthorizedScannerForEvent` succeeds
+    // to preserve strict 403 error precedence for unauthorized scanners.
+    const decodedQrEnvelope = qrRaw ? decodeTicketQRPayload(qrRaw) : null;
+    const isWrappedLegacyQr = Boolean(
+      decodedQrEnvelope &&
+        decodedQrEnvelope.data.keyId === "legacy-v1" &&
+        decodedQrEnvelope.signature === "LEGACY_TICKET_MIGRATED"
+    );
 
+    let deferredQrError: Error | null = null;
     let lookupTicketNumber: string | null = null;
     let verifiedQrData: {
       ticketNumber: string;
@@ -368,80 +391,223 @@ export class TicketScanService {
       signature: string;
     } | null = null;
 
-    const decodedQrEnvelope = qrRaw ? decodeTicketQRPayload(qrRaw) : null;
-    const isWrappedLegacyQr = Boolean(
-      decodedQrEnvelope &&
-        decodedQrEnvelope.data.keyId === "legacy-v1" &&
-        decodedQrEnvelope.signature === "LEGACY_TICKET_MIGRATED"
-    );
-
-    if (qrRaw && !decodedQrEnvelope) {
-      if (qrRaw.includes("__")) {
-        if (
-          qrRaw.includes("___") ||
-          qrRaw.split("__").length !== 2 ||
-          qrRaw.startsWith("__") ||
-          qrRaw.endsWith("__")
-        ) {
-          throw new BadRequestError(
-            "Invalid or tampered QR: Legacy QR format is malformed or contains invalid delimiters.",
-            "MALFORMED_QR"
-          );
-        }
+    if (qrRaw && !decodedQrEnvelope && qrRaw.includes("__")) {
+      if (
+        qrRaw.includes("___") ||
+        qrRaw.split("__").length !== 2 ||
+        qrRaw.startsWith("__") ||
+        qrRaw.endsWith("__")
+      ) {
+        deferredQrError = new BadRequestError(
+          "Invalid or tampered QR: Legacy QR format is malformed or contains invalid delimiters.",
+          "MALFORMED_QR"
+        );
       }
     }
 
-    const legacyMatch = qrRaw
-      ? qrRaw.match(LEGACY_QR_REGEX)
-      : manualRaw
-      ? manualRaw.match(LEGACY_QR_REGEX)
+    const legacyMatch = !deferredQrError
+      ? qrRaw
+        ? qrRaw.match(LEGACY_QR_REGEX)
+        : manualRaw
+        ? manualRaw.match(LEGACY_QR_REGEX)
+        : null
       : null;
     const isLegacyQr = Boolean(legacyMatch) || isWrappedLegacyQr;
 
+    if (!deferredQrError && !legacyMatch) {
+      if (isWrappedLegacyQr && decodedQrEnvelope) {
+        lookupTicketNumber = decodedQrEnvelope.data.ticketNumber.trim();
+        verifiedQrData = {
+          ...decodedQrEnvelope.data,
+          signature: decodedQrEnvelope.signature,
+        };
+      } else if (qrRaw) {
+        const verification = verifyTicketQRPayloadServerSide(
+          qrRaw,
+          keyRegistryOptions
+        );
+
+        if (!verification.valid || !verification.data) {
+          if (verification.reason === "KEY_REVOKED") {
+            deferredQrError = new BadRequestError(
+              "Revoked signing key: This ticket was signed with a revoked key and cannot be accepted.",
+              "KEY_REVOKED"
+            );
+          } else if (verification.reason === "UNKNOWN_KEY_ID") {
+            deferredQrError = new BadRequestError(
+              "Unknown signing key: Unrecognized ticket key identifier.",
+              "UNKNOWN_KEY_ID"
+            );
+          } else if (verification.reason === "INVALID_SIGNATURE") {
+            deferredQrError = new BadRequestError(
+              "Invalid or tampered QR: Cryptographic signature verification failed.",
+              "INVALID_SIGNATURE"
+            );
+          } else {
+            deferredQrError = new BadRequestError(
+              "Invalid or tampered QR: Payload format is malformed or unreadable.",
+              "MALFORMED_QR"
+            );
+          }
+        } else if (!decodedQrEnvelope) {
+          deferredQrError = new BadRequestError(
+            "Invalid or tampered QR: Payload could not be decoded.",
+            "MALFORMED_QR"
+          );
+        } else {
+          lookupTicketNumber = verification.data.ticketNumber.trim();
+          verifiedQrData = {
+            ...verification.data,
+            signature: decodedQrEnvelope.signature,
+          };
+        }
+      } else if (manualRaw) {
+        lookupTicketNumber = manualRaw;
+      }
+    }
+
+    const ticketInclude = {
+      ticketType: { select: { id: true, name: true } },
+      event: { select: { id: true, title: true } },
+      booking: {
+        select: {
+          id: true,
+          bookingReference: true,
+          status: true,
+          requiresManualReview: true,
+        },
+      },
+    } as const;
+
+    // 2. Execute event authorization AND ticket/booking lookup in parallel (saves 1 full DB RTT).
+    // Auth result is always checked first before using or disclosing any ticket data.
+    const canPrefetchTicket =
+      actor.role !== UserRole.CUSTOMER &&
+      Boolean(qrRaw || manualNumber) &&
+      !deferredQrError;
+
+    const legacyBookingRef = legacyMatch ? legacyMatch[1].trim() : null;
+    const legacySuffix = legacyMatch ? legacyMatch[2].trim() : null;
+    const isNumericSuffix = legacySuffix ? /^[0-9]+$/.test(legacySuffix) : false;
+    const legacyIndex =
+      legacySuffix && isNumericSuffix ? parseInt(legacySuffix, 10) : null;
+    const validLegacyIndex =
+      legacyIndex === null || (legacyIndex >= 1 && Number.isInteger(legacyIndex));
+
+    const authPromise = this.assertAuthorizedScannerForEvent(
+      actor,
+      input.eventId
+    );
+
+    const prefetchPromise: Promise<
+      | { kind: "ticket"; ticket: ScannedTicketRecord | null }
+      | {
+          kind: "legacyBooking";
+          booking: {
+            id: string;
+            bookingReference: string;
+            tickets: ScannedTicketRecord[];
+          } | null;
+        }
+      | { kind: "none" }
+    > = !canPrefetchTicket
+      ? Promise.resolve({ kind: "none" as const })
+      : legacyBookingRef && validLegacyIndex
+      ? prisma.booking
+          .findFirst({
+            where: {
+              bookingReference: {
+                equals: legacyBookingRef,
+                mode: "insensitive",
+              },
+            },
+            select: {
+              id: true,
+              bookingReference: true,
+              tickets: {
+                orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                include: ticketInclude,
+              },
+            },
+          })
+          .then((booking) => ({ kind: "legacyBooking" as const, booking }))
+      : lookupTicketNumber
+      ? prisma.individualTicket
+          .findUnique({
+            where: { ticketNumber: lookupTicketNumber },
+            include: ticketInclude,
+          })
+          .then((ticket) => ({ kind: "ticket" as const, ticket }))
+      : Promise.resolve({ kind: "none" as const });
+
+    const [authSettled, prefetchSettled] = await Promise.allSettled([
+      authPromise,
+      prefetchPromise,
+    ]);
+
+    if (authSettled.status === "rejected") {
+      throw authSettled.reason;
+    }
+    const targetEvent = authSettled.value;
+
+    if (!qrRaw && !manualNumber) {
+      throw new BadRequestError(
+        "Either a scanned QR payload or a ticket number is required.",
+        "SCAN_INPUT_REQUIRED"
+      );
+    }
+
+    if (deferredQrError) {
+      if (deferredQrError instanceof BadRequestError) {
+        if (deferredQrError.code === "INVALID_SIGNATURE") {
+          console.warn("[scanner] INVALID_SIGNATURE", {
+            eventId: targetEvent.id,
+            keyId: decodedQrEnvelope?.data.keyId,
+            ticketNumber: decodedQrEnvelope?.data.ticketNumber,
+          });
+        } else if (deferredQrError.code === "MALFORMED_QR" && qrRaw) {
+          console.warn("[scanner] MALFORMED_QR", {
+            eventId: targetEvent.id,
+            qrLength: qrRaw.length,
+            qrPreview: qrRaw.slice(0, 24),
+          });
+        }
+      }
+      throw deferredQrError;
+    }
+
     let ticketRecord: ScannedTicketRecord | null = null;
 
-    if (legacyMatch) {
-      const legacyBookingRef = legacyMatch[1].trim();
-      const legacySuffix = legacyMatch[2].trim();
-      const isNumericSuffix = /^[0-9]+$/.test(legacySuffix);
-      const legacyIndex = isNumericSuffix ? parseInt(legacySuffix, 10) : null;
-
-      if (legacyIndex !== null && (legacyIndex < 1 || !Number.isInteger(legacyIndex))) {
+    if (legacyMatch && legacyBookingRef && legacySuffix) {
+      if (!validLegacyIndex) {
         throw new BadRequestError(
           `Invalid ticket index: "${legacySuffix}" must be a positive integer.`,
           "INVALID_TICKET_INDEX"
         );
       }
 
-      // Locate corresponding migrated Booking and associated tickets
-      const booking = await prisma.booking.findFirst({
-        where: {
-          bookingReference: {
-            equals: legacyBookingRef,
-            mode: "insensitive",
-          },
-        },
-        include: {
-          tickets: {
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            include: {
-              ticketType: { select: { id: true, name: true } },
-              event: { select: { id: true, title: true } },
-              booking: {
-                select: {
-                  id: true,
-                  bookingReference: true,
-                  status: true,
-                  requiresManualReview: true,
+      const prefetchedBooking =
+        prefetchSettled.status === "fulfilled" &&
+        prefetchSettled.value.kind === "legacyBooking"
+          ? prefetchSettled.value.booking
+          : await prisma.booking.findFirst({
+              where: {
+                bookingReference: {
+                  equals: legacyBookingRef,
+                  mode: "insensitive",
                 },
               },
-            },
-          },
-          event: { select: { id: true, title: true } },
-        },
-      });
+              select: {
+                id: true,
+                bookingReference: true,
+                tickets: {
+                  orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                  include: ticketInclude,
+                },
+              },
+            });
 
-      if (!booking) {
+      if (!prefetchedBooking) {
         throw new NotFoundError(
           `Legacy booking reference "${legacyBookingRef}" was not found.`,
           "TICKET_NOT_FOUND",
@@ -450,45 +616,44 @@ export class TicketScanService {
       }
 
       if (
-        booking.tickets.length === 0 ||
-        (legacyIndex !== null && legacyIndex > booking.tickets.length)
+        prefetchedBooking.tickets.length === 0 ||
+        (legacyIndex !== null && legacyIndex > prefetchedBooking.tickets.length)
       ) {
         throw new BadRequestError(
-          `Invalid ticket index: booking "${booking.bookingReference}" has ${booking.tickets.length} ticket(s), but index ${legacySuffix} was requested.`,
+          `Invalid ticket index: booking "${prefetchedBooking.bookingReference}" has ${prefetchedBooking.tickets.length} ticket(s), but index ${legacySuffix} was requested.`,
           "INVALID_TICKET_INDEX",
           {
-            bookingReference: booking.bookingReference,
+            bookingReference: prefetchedBooking.bookingReference,
             requestedIndex: legacyIndex ?? legacySuffix,
-            totalTickets: booking.tickets.length,
+            totalTickets: prefetchedBooking.tickets.length,
           }
         );
       }
 
-      // Match the specific ticket: exact ticketNumber first, then numeric 1-based index,
-      // then for legacy variation alphanumeric unique_ids, pick the first un-scanned legacy ticket (or first/last ticket).
-      const exactMatch = booking.tickets.find(
+      const exactMatch = prefetchedBooking.tickets.find(
         (t) =>
           t.ticketNumber.toUpperCase() ===
-            `${booking.bookingReference}__${legacySuffix}`.toUpperCase() ||
+            `${prefetchedBooking.bookingReference}__${legacySuffix}`.toUpperCase() ||
           t.ticketNumber.toUpperCase() ===
-            `${booking.bookingReference}-${legacySuffix}`.toUpperCase() ||
+            `${prefetchedBooking.bookingReference}-${legacySuffix}`.toUpperCase() ||
           (legacyIndex !== null &&
             t.ticketNumber.toUpperCase() ===
-              `${booking.bookingReference}-${String(legacyIndex).padStart(2, "0")}`.toUpperCase())
+              `${prefetchedBooking.bookingReference}-${String(legacyIndex).padStart(2, "0")}`.toUpperCase())
       );
 
       let matched = exactMatch;
       if (!matched && legacyIndex !== null) {
-        matched = booking.tickets[legacyIndex - 1];
+        matched = prefetchedBooking.tickets[legacyIndex - 1];
       }
       if (!matched && !isNumericSuffix) {
-        const isMigratedBooking = booking.tickets.some(
+        const isMigratedBooking = prefetchedBooking.tickets.some(
           (t) => t.keyId === "legacy-v1"
         );
         if (isMigratedBooking) {
           matched =
-            booking.tickets.find((t) => t.status === TicketStatus.VALID) ||
-            booking.tickets[0];
+            prefetchedBooking.tickets.find(
+              (t) => t.status === TicketStatus.VALID
+            ) || prefetchedBooking.tickets[0];
         }
       }
 
@@ -501,92 +666,26 @@ export class TicketScanService {
 
       ticketRecord = matched;
       lookupTicketNumber = ticketRecord.ticketNumber;
-    } else if (isWrappedLegacyQr && decodedQrEnvelope) {
-      // Handles any legacy-v1 JMBT1 QR rendered before buildTicketQrPayload switched to raw legacy format
-      lookupTicketNumber = decodedQrEnvelope.data.ticketNumber.trim();
-      verifiedQrData = {
-        ...decodedQrEnvelope.data,
-        signature: decodedQrEnvelope.signature,
-      };
-    } else if (qrRaw) {
-      const verification = verifyTicketQRPayloadServerSide(
-        qrRaw,
-        keyRegistryOptions
-      );
-
-      if (!verification.valid || !verification.data) {
-        if (verification.reason === "KEY_REVOKED") {
-          throw new BadRequestError(
-            "Revoked signing key: This ticket was signed with a revoked key and cannot be accepted.",
-            "KEY_REVOKED"
-          );
-        }
-        if (verification.reason === "UNKNOWN_KEY_ID") {
-          throw new BadRequestError(
-            "Unknown signing key: Unrecognized ticket key identifier.",
-            "UNKNOWN_KEY_ID"
-          );
-        }
-        if (verification.reason === "INVALID_SIGNATURE") {
-          console.warn("[scanner] INVALID_SIGNATURE", {
-            eventId: targetEvent.id,
-            keyId: decodedQrEnvelope?.data.keyId,
-            ticketNumber: decodedQrEnvelope?.data.ticketNumber,
-          });
-          throw new BadRequestError(
-            "Invalid or tampered QR: Cryptographic signature verification failed.",
-            "INVALID_SIGNATURE"
-          );
-        }
-        console.warn("[scanner] MALFORMED_QR", {
-          eventId: targetEvent.id,
-          reason: verification.reason,
-          qrLength: qrRaw.length,
-          qrPreview: qrRaw.slice(0, 24),
-        });
-        throw new BadRequestError(
-          "Invalid or tampered QR: Payload format is malformed or unreadable.",
-          "MALFORMED_QR"
-        );
+    } else if (lookupTicketNumber) {
+      if (
+        prefetchSettled.status === "fulfilled" &&
+        prefetchSettled.value.kind === "ticket"
+      ) {
+        ticketRecord = prefetchSettled.value.ticket;
       }
 
-      if (!decodedQrEnvelope) {
-        throw new BadRequestError(
-          "Invalid or tampered QR: Payload could not be decoded.",
-          "MALFORMED_QR"
-        );
-      }
-
-      lookupTicketNumber = verification.data.ticketNumber.trim();
-      verifiedQrData = {
-        ...verification.data,
-        signature: decodedQrEnvelope.signature,
-      };
-    } else {
-      lookupTicketNumber = manualRaw!;
-    }
-
-    if (!ticketRecord && lookupTicketNumber) {
-      ticketRecord = await prisma.individualTicket.findFirst({
-        where: {
-          ticketNumber: {
-            equals: lookupTicketNumber,
-            mode: "insensitive",
-          },
-        },
-        include: {
-          ticketType: { select: { id: true, name: true } },
-          event: { select: { id: true, title: true } },
-          booking: {
-            select: {
-              id: true,
-              bookingReference: true,
-              status: true,
-              requiresManualReview: true,
+      // Case-insensitive fallback only if exact unique-index lookup missed (e.g. lowercase manual entry)
+      if (!ticketRecord) {
+        ticketRecord = await prisma.individualTicket.findFirst({
+          where: {
+            ticketNumber: {
+              equals: lookupTicketNumber,
+              mode: "insensitive",
             },
           },
-        },
-      });
+          include: ticketInclude,
+        });
+      }
     }
 
     if (!ticketRecord) {
@@ -653,6 +752,10 @@ export class TicketScanService {
       }
     }
 
+    const trimmedDeviceId = input.deviceId?.trim() || null;
+    const trimmedLocation = input.location?.trim() || null;
+    const trimmedNotes = input.notes?.trim() || null;
+
     // Event mismatch check (record wrong-event scan attempt)
     if (ticketRecord.eventId !== targetEvent.id) {
       await prisma.ticketScan.create({
@@ -661,8 +764,8 @@ export class TicketScanService {
           eventId: targetEvent.id,
           scannedById: actor.id,
           result: ScanResult.WRONG_EVENT,
-          deviceId: input.deviceId?.trim() || null,
-          location: input.location?.trim() || null,
+          deviceId: trimmedDeviceId,
+          location: trimmedLocation,
           notes: `Belongs to event "${ticketRecord.event.title}" (${ticketRecord.eventId})`,
         },
       });
@@ -679,228 +782,235 @@ export class TicketScanService {
     }
 
     const now = new Date();
+    const canAttemptAtomicFastCheckIn =
+      ticketRecord.status === TicketStatus.VALID &&
+      ticketRecord.checkedInAt === null &&
+      ticketRecord.booking.status === BookingStatus.CONFIRMED &&
+      !ticketRecord.booking.requiresManualReview;
 
-    // Atomic check-in with PostgreSQL row lock to eliminate simultaneous duplicate scans
-    const txResult = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT id FROM "IndividualTicket" WHERE id = ${ticketRecord.id} FOR UPDATE`;
+    // 3. Single-statement atomic PostgreSQL CTE for valid check-ins:
+    // Row-locks `IndividualTicket`, transitions VALID -> USED, inserts `TicketScan`,
+    // and inserts `AuditLog` in ONE atomic DB round-trip (eliminates 6 sequential RTTs).
+    if (canAttemptAtomicFastCheckIn) {
+      const scanId = `scn_${crypto.randomBytes(12).toString("hex")}`;
+      const auditId = `aud_${crypto.randomBytes(12).toString("hex")}`;
+      const auditMetadata: Record<string, unknown> = {
+        ticketNumber: ticketRecord.ticketNumber,
+        eventId: targetEvent.id,
+        scanId,
+        verificationMode: isLegacyQr
+          ? "LEGACY_QR"
+          : qrRaw
+          ? "QR"
+          : "MANUAL_TICKET_NUMBER",
+      };
+      if (isLegacyQr && qrRaw) {
+        auditMetadata.legacyPayload = qrRaw;
+      }
+      const auditMetadataJson = JSON.stringify(auditMetadata);
 
-      const fresh = await tx.individualTicket.findUnique({
-        where: { id: ticketRecord.id },
-        select: {
-          id: true,
-          status: true,
-          checkedInAt: true,
-          booking: {
-            select: {
-              status: true,
-              requiresManualReview: true,
+      const inserted = await prisma.$queryRaw<Array<{ id: string }>>`
+        WITH updated_ticket AS (
+          UPDATE "IndividualTicket" t
+          SET status = 'USED'::"TicketStatus",
+              "checkedInAt" = ${now},
+              "updatedAt" = ${now}
+          FROM "Booking" b
+          WHERE t.id = ${ticketRecord.id}
+            AND b.id = t."bookingId"
+            AND t.status = 'VALID'::"TicketStatus"
+            AND t."checkedInAt" IS NULL
+            AND b.status = 'CONFIRMED'::"BookingStatus"
+            AND b."requiresManualReview" = false
+          RETURNING t.id
+        ),
+        inserted_scan AS (
+          INSERT INTO "TicketScan" (
+            id, "ticketId", "eventId", "scannedById", result, "deviceId", location, notes, "scannedAt"
+          )
+          SELECT
+            ${scanId},
+            id,
+            ${targetEvent.id},
+            ${actor.id},
+            'SUCCESS'::"ScanResult",
+            ${trimmedDeviceId},
+            ${trimmedLocation},
+            ${trimmedNotes},
+            ${now}
+          FROM updated_ticket
+          RETURNING id
+        ),
+        inserted_audit AS (
+          INSERT INTO "AuditLog" (
+            id, "userId", action, "entityType", "entityId", metadata, "createdAt"
+          )
+          SELECT
+            ${auditId},
+            ${actor.id},
+            'TICKET_CHECKED_IN',
+            'IndividualTicket',
+            id,
+            CAST(${auditMetadataJson} AS jsonb),
+            ${now}
+          FROM updated_ticket
+          RETURNING id
+        )
+        SELECT id FROM inserted_scan
+      `;
+
+      if (inserted.length === 1) {
+        return {
+          valid: true,
+          outcome: "SUCCESS",
+          message: "Valid ticket — check-in successful.",
+          scanId: inserted[0].id,
+          ticket: {
+            id: ticketRecord.id,
+            ticketNumber: ticketRecord.ticketNumber,
+            status: TicketStatus.USED,
+            checkedInAt: now.toISOString(),
+            attendeeName: ticketRecord.attendeeName,
+            attendeeEmail: ticketRecord.attendeeEmail,
+            tierName: ticketRecord.ticketType.name,
+            bookingReference: ticketRecord.booking.bookingReference,
+            eventTitle: ticketRecord.event.title,
+          },
+        };
+      }
+    }
+
+    // 4. Non-valid or concurrent-race rejection path:
+    // Re-read fresh status only if fast-path CTE returned 0 rows (concurrent race);
+    // otherwise we already hold the terminal ticket/booking state from step 2.
+    const fresh = canAttemptAtomicFastCheckIn
+      ? await prisma.individualTicket.findUnique({
+          where: { id: ticketRecord.id },
+          select: {
+            id: true,
+            status: true,
+            checkedInAt: true,
+            booking: {
+              select: {
+                status: true,
+                requiresManualReview: true,
+              },
             },
           },
-        },
-      });
-
-      if (!fresh) {
-        return { kind: "NOT_FOUND" as const };
-      }
-
-      if (
-        fresh.status === TicketStatus.CANCELLED ||
-        fresh.status === TicketStatus.REFUNDED ||
-        fresh.booking.status !== BookingStatus.CONFIRMED
-      ) {
-        await tx.ticketScan.create({
-          data: {
-            ticketId: fresh.id,
-            eventId: targetEvent.id,
-            scannedById: actor.id,
-            result: ScanResult.CANCELLED,
-            deviceId: input.deviceId?.trim() || null,
-            location: input.location?.trim() || null,
-            notes: input.notes?.trim() || `Blocked: ticket=${fresh.status}, booking=${fresh.booking.status}`,
+        })
+      : {
+          id: ticketRecord.id,
+          status: ticketRecord.status,
+          checkedInAt: ticketRecord.checkedInAt,
+          booking: {
+            status: ticketRecord.booking.status,
+            requiresManualReview: Boolean(
+              ticketRecord.booking.requiresManualReview
+            ),
           },
-        });
-        return {
-          kind: "CANCELLED" as const,
-          status: fresh.status,
-          bookingStatus: fresh.booking.status,
         };
-      }
 
-      if (fresh.status === TicketStatus.USED || fresh.checkedInAt !== null) {
-        await tx.ticketScan.create({
-          data: {
-            ticketId: fresh.id,
-            eventId: targetEvent.id,
-            scannedById: actor.id,
-            result: ScanResult.ALREADY_USED,
-            deviceId: input.deviceId?.trim() || null,
-            location: input.location?.trim() || null,
-            notes: input.notes?.trim() || "Duplicate scan attempt blocked",
-          },
-        });
-        return {
-          kind: "ALREADY_USED" as const,
-          checkedInAt: fresh.checkedInAt,
-          attendeeName: ticketRecord.attendeeName,
-          tierName: ticketRecord.ticketType.name,
-          bookingReference: ticketRecord.booking.bookingReference,
-        };
-      }
+    if (!fresh) {
+      throw new NotFoundError("Ticket not found.", "TICKET_NOT_FOUND");
+    }
 
-      if (fresh.booking.requiresManualReview) {
-        await tx.ticketScan.create({
-          data: {
-            ticketId: fresh.id,
-            eventId: targetEvent.id,
-            scannedById: actor.id,
-            result: ScanResult.INVALID,
-            deviceId: input.deviceId?.trim() || null,
-            location: input.location?.trim() || null,
-            notes:
-              input.notes?.trim() ||
-              "Blocked: parent booking requires manual payment review",
-          },
-        });
-        return {
-          kind: "PAYMENT_REVIEW_REQUIRED" as const,
-          bookingReference: ticketRecord.booking.bookingReference,
-        };
-      }
-
-      const atomicTransition = await tx.individualTicket.updateMany({
-        where: {
-          id: fresh.id,
-          status: TicketStatus.VALID,
-          checkedInAt: null,
-        },
-        data: {
-          status: TicketStatus.USED,
-          checkedInAt: now,
-        },
-      });
-
-      if (atomicTransition.count !== 1) {
-        await tx.ticketScan.create({
-          data: {
-            ticketId: fresh.id,
-            eventId: targetEvent.id,
-            scannedById: actor.id,
-            result: ScanResult.ALREADY_USED,
-            deviceId: input.deviceId?.trim() || null,
-            location: input.location?.trim() || null,
-            notes: "Concurrent duplicate scan blocked",
-          },
-        });
-        return {
-          kind: "ALREADY_USED" as const,
-          checkedInAt: fresh.checkedInAt ?? now,
-          attendeeName: ticketRecord.attendeeName,
-          tierName: ticketRecord.ticketType.name,
-          bookingReference: ticketRecord.booking.bookingReference,
-        };
-      }
-
-      const scan = await tx.ticketScan.create({
+    if (
+      fresh.status === TicketStatus.CANCELLED ||
+      fresh.status === TicketStatus.REFUNDED ||
+      fresh.booking.status !== BookingStatus.CONFIRMED
+    ) {
+      await prisma.ticketScan.create({
         data: {
           ticketId: fresh.id,
           eventId: targetEvent.id,
           scannedById: actor.id,
-          result: ScanResult.SUCCESS,
-          deviceId: input.deviceId?.trim() || null,
-          location: input.location?.trim() || null,
-          notes: input.notes?.trim() || null,
+          result: ScanResult.CANCELLED,
+          deviceId: trimmedDeviceId,
+          location: trimmedLocation,
+          notes:
+            trimmedNotes ||
+            `Blocked: ticket=${fresh.status}, booking=${fresh.booking.status}`,
         },
       });
-
-      await tx.auditLog.create({
-        data: {
-          userId: actor.id,
-          action: "TICKET_CHECKED_IN",
-          entityType: "IndividualTicket",
-          entityId: fresh.id,
-          metadata: {
-            ticketNumber: ticketRecord.ticketNumber,
-            eventId: targetEvent.id,
-            scanId: scan.id,
-            verificationMode: isLegacyQr
-              ? "LEGACY_QR"
-              : qrRaw
-              ? "QR"
-              : "MANUAL_TICKET_NUMBER",
-            legacyPayload: isLegacyQr ? qrRaw : undefined,
-          },
-        },
-      });
-
-      return {
-        kind: "SUCCESS" as const,
-        scanId: scan.id,
-        ticket: {
-          id: fresh.id,
-          ticketNumber: ticketRecord.ticketNumber,
-          status: TicketStatus.USED,
-          checkedInAt: now.toISOString(),
-          attendeeName: ticketRecord.attendeeName,
-          attendeeEmail: ticketRecord.attendeeEmail,
-          tierName: ticketRecord.ticketType.name,
-          bookingReference: ticketRecord.booking.bookingReference,
-          eventTitle: ticketRecord.event.title,
-        },
-      };
-    }, { maxWait: 10000, timeout: 15000 });
-
-    if (txResult.kind === "NOT_FOUND") {
-      throw new NotFoundError("Ticket not found.", "TICKET_NOT_FOUND");
-    }
-
-    if (txResult.kind === "CANCELLED") {
       throw new ConflictError(
-        `Ticket is ${txResult.status} (booking ${txResult.bookingStatus}) and cannot be checked in.`,
+        `Ticket is ${fresh.status} (booking ${fresh.booking.status}) and cannot be checked in.`,
         "TICKET_NOT_ACTIVE",
         {
           ticketNumber: ticketRecord.ticketNumber,
-          ticketStatus: txResult.status,
-          bookingStatus: txResult.bookingStatus,
+          ticketStatus: fresh.status,
+          bookingStatus: fresh.booking.status,
         }
       );
     }
 
-    if (txResult.kind === "ALREADY_USED") {
+    if (fresh.status === TicketStatus.USED || fresh.checkedInAt !== null) {
+      await prisma.ticketScan.create({
+        data: {
+          ticketId: fresh.id,
+          eventId: targetEvent.id,
+          scannedById: actor.id,
+          result: ScanResult.ALREADY_USED,
+          deviceId: trimmedDeviceId,
+          location: trimmedLocation,
+          notes:
+            trimmedNotes ||
+            (canAttemptAtomicFastCheckIn
+              ? "Concurrent duplicate scan blocked"
+              : "Duplicate scan attempt blocked"),
+        },
+      });
+      const prevCheckedInAt = fresh.checkedInAt ?? now;
       throw new ConflictError(
         `Already used ticket. Previously checked in${
-          txResult.checkedInAt
-            ? ` at ${new Date(txResult.checkedInAt).toLocaleString()}`
+          prevCheckedInAt
+            ? ` at ${new Date(prevCheckedInAt).toLocaleString()}`
             : ""
         }.`,
         "ALREADY_USED",
         {
           ticketNumber: ticketRecord.ticketNumber,
-          checkedInAt: txResult.checkedInAt?.toISOString() || null,
-          attendeeName: txResult.attendeeName,
-          tierName: txResult.tierName,
-          bookingReference: txResult.bookingReference,
+          checkedInAt: prevCheckedInAt.toISOString(),
+          attendeeName: ticketRecord.attendeeName,
+          tierName: ticketRecord.ticketType.name,
+          bookingReference: ticketRecord.booking.bookingReference,
         }
       );
     }
 
-    if (txResult.kind === "PAYMENT_REVIEW_REQUIRED") {
+    if (fresh.booking.requiresManualReview) {
+      await prisma.ticketScan.create({
+        data: {
+          ticketId: fresh.id,
+          eventId: targetEvent.id,
+          scannedById: actor.id,
+          result: ScanResult.INVALID,
+          deviceId: trimmedDeviceId,
+          location: trimmedLocation,
+          notes:
+            trimmedNotes ||
+            "Blocked: parent booking requires manual payment review",
+        },
+      });
       throw new ConflictError(
-        `Ticket check-in blocked: Booking "${txResult.bookingReference}" requires manual payment review before admission.`,
+        `Ticket check-in blocked: Booking "${ticketRecord.booking.bookingReference}" requires manual payment review before admission.`,
         "PAYMENT_REVIEW_REQUIRED",
         {
           ticketNumber: ticketRecord.ticketNumber,
-          bookingReference: txResult.bookingReference,
+          bookingReference: ticketRecord.booking.bookingReference,
           requiresManualReview: true,
         }
       );
     }
 
-    return {
-      valid: true,
-      outcome: "SUCCESS",
-      message: "Valid ticket — check-in successful.",
-      scanId: txResult.scanId,
-      ticket: txResult.ticket,
-    };
+    throw new ConflictError(
+      `Ticket "${ticketRecord.ticketNumber}" could not be checked in.`,
+      "ALREADY_USED",
+      {
+        ticketNumber: ticketRecord.ticketNumber,
+        attendeeName: ticketRecord.attendeeName,
+        tierName: ticketRecord.ticketType.name,
+        bookingReference: ticketRecord.booking.bookingReference,
+      }
+    );
   }
 }

@@ -9,7 +9,6 @@ import {
 import { apiError, apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/api/api-error";
-import { prisma } from "@/lib/prisma";
 import { scannerVerifySchema } from "@/lib/validations/ticket.schema";
 import { TicketScanService } from "@/lib/tickets/ticket-scan-service";
 
@@ -30,12 +29,15 @@ function extractBearerToken(req: NextRequest): string | undefined {
 export const POST = withErrorHandler(async (req: NextRequest) => {
   requireValidOrigin(req);
 
-  const user = await requireAuth(extractBearerToken(req));
+  const [user, body] = await Promise.all([
+    requireAuth(extractBearerToken(req)),
+    req.json(),
+  ]);
+
+  // `requireAuth()` already includes `user.organizerProfile` from the session query —
+  // avoid firing a redundant second DB query just to check `qrAccessStatus`.
   if (user.role === "ORGANIZER") {
-    const orgProfile = await prisma.organizerProfile.findUnique({
-      where: { userId: user.id },
-      select: { qrAccessStatus: true },
-    });
+    const orgProfile = user.organizerProfile;
     if (!orgProfile || orgProfile.qrAccessStatus !== "APPROVED") {
       throw new ForbiddenError(
         "QR scanner privileges require administrator approval.",
@@ -43,12 +45,24 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       );
     }
   }
-  const body = await req.json();
-  const validated = scannerVerifySchema.parse(body);
 
+  const validated = scannerVerifySchema.parse(body);
+  const isManualLookup = !validated.qrPayload;
+
+  // Run both rate-limit checks in parallel (1 round-trip instead of 2):
   // 1. General scan rate limit per authenticated scanner (120 scans / minute)
-  const generalLimit = await rateLimitAuth("scanner-scan", user.id);
+  // 2. Stricter failed/invalid lookup guard (15 invalid/not-found lookups / 5 min per scanner)
+  const [generalLimit, failedLookupLimit] = await Promise.all([
+    rateLimitAuth("scanner-scan", user.id),
+    isManualLookup
+      ? rateLimitAuth("scanner-failed-lookup", user.id)
+      : checkAuthRateLimit("scanner-failed-lookup", user.id),
+  ]);
+
   if (!generalLimit.success) {
+    if (isManualLookup && failedLookupLimit.success) {
+      await releaseAuthRateLimit("scanner-failed-lookup", user.id);
+    }
     const res = apiError(
       `Scanner rate limit exceeded. Please try again in ${generalLimit.resetInSeconds} seconds.`,
       429,
@@ -58,18 +72,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     res.headers.set("Retry-After", String(generalLimit.resetInSeconds));
     return res;
   }
-
-  const isManualLookup = !validated.qrPayload;
-
-  // 2. Stricter failed/invalid lookup guard (15 invalid/not-found lookups / 5 min per scanner).
-  // For manual ticketNumber lookups, atomically reserve a slot UPFRONT so concurrent
-  // enumeration bursts cannot bypass the 15-lookup cap (TOCTOU defense); release the slot
-  // on valid check-ins or non-lookup errors (e.g., duplicate 409 / unauthorized 403).
-  // For signed QR scans, pre-check only so simultaneous legitimate QR check-ins are never
-  // constrained by the 15-slot manual-lookup budget.
-  const failedLookupLimit = isManualLookup
-    ? await rateLimitAuth("scanner-failed-lookup", user.id)
-    : await checkAuthRateLimit("scanner-failed-lookup", user.id);
 
   if (!failedLookupLimit.success) {
     const res = apiError(
