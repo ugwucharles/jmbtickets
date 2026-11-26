@@ -182,7 +182,7 @@ export function ScanFeedbackAnimation({
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[380px] rounded-[16px] border p-6 sm:p-7 text-center shadow-[0_24px_60px_rgba(0,0,0,0.22)] bg-[#ffffff] border-[#e7e0d6] text-[#14100c]"
+        className="relative w-full max-w-[380px] rounded-[16px] border p-6 sm:p-7 text-center shadow-[0_24px_60px_rgba(0,0,0,0.28)] bg-paper border-line text-ink"
         style={{
           animation: isSuccess
             ? "v2ScanPop 130ms cubic-bezier(0.22, 1, 0.36, 1) forwards"
@@ -265,20 +265,20 @@ export function ScanFeedbackAnimation({
 
         {/* Sub-message for non-success or fallback when no attendee info */}
         {(!isSuccess || !hasTicketDetails) && feedback.message && (
-          <p className="mt-1.5 text-sm leading-relaxed text-[#4a423a]">
+          <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
             {feedback.message}
           </p>
         )}
 
         {/* Modern Attendee & Ticket Details Card */}
         {hasTicketDetails && (
-          <div className="mt-4 rounded-[12px] border p-3.5 text-center space-y-2 bg-[#faf7f2] border-[#e7e0d6]">
+          <div className="mt-4 rounded-[12px] border p-3.5 text-center space-y-2 bg-paper-alt border-line">
             {feedback.attendeeName && (
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#7a7068]">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   Attendee
                 </div>
-                <div className="font-display text-lg font-bold leading-snug">
+                <div className="font-display text-lg font-bold leading-snug text-ink">
                   {feedback.attendeeName}
                 </div>
               </div>
@@ -286,25 +286,25 @@ export function ScanFeedbackAnimation({
 
             <div className="flex flex-wrap items-center justify-center gap-1.5">
               {feedback.tierName && (
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border bg-[#f5b93c]/25 text-[#14100c] border-[#f5b93c]/50">
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border bg-amber/20 text-ink border-amber/50">
                   {feedback.tierName}
                 </span>
               )}
               {feedback.ticketNumber && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-xs border bg-white text-[#4a423a] border-[#e7e0d6]">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-xs border bg-paper text-ink-soft border-line">
                   {feedback.ticketNumber}
                 </span>
               )}
             </div>
 
             {feedback.eventTitle && (
-              <div className="text-xs font-semibold text-[#4a423a]">
+              <div className="text-xs font-semibold text-ink-soft">
                 {feedback.eventTitle}
               </div>
             )}
 
             {feedback.bookingReference && (
-              <div className="text-[11px] font-mono text-[#7a7068]">
+              <div className="text-[11px] font-mono text-ink-muted">
                 Ref: {feedback.bookingReference}
               </div>
             )}
@@ -313,14 +313,14 @@ export function ScanFeedbackAnimation({
 
         {/* Duplicate scan timestamp highlight */}
         {isWarning && feedback.checkedInAt && (
-          <div className="mt-3 rounded-[10px] border px-3 py-2 text-xs font-semibold bg-[#fef9ec] border-[#f5b93c]/50 text-[#7a5200]">
+          <div className="mt-3 rounded-[10px] border px-3 py-2 text-xs font-semibold bg-amber-tint border-amber/50 text-accent">
             Checked in earlier: {formatEventDateTime(feedback.checkedInAt)} (WAT)
           </div>
         )}
 
         {/* Wrong-event callout + 1-tap switch if authorized */}
         {feedback.ticketEventTitle && (
-          <div className="mt-3 rounded-[10px] border px-3 py-2 text-xs font-semibold bg-[#fdecea] border-[#c22e0a]/25 text-[#c22e0a]">
+          <div className="mt-3 rounded-[10px] border px-3 py-2 text-xs font-semibold bg-critical-soft border-critical/30 text-critical">
             Ticket belongs to: {feedback.ticketEventTitle}
           </div>
         )}
@@ -336,7 +336,7 @@ export function ScanFeedbackAnimation({
                   onSwitchEvent(feedback.ticketEventId!);
                   onDismiss();
                 }}
-                className="w-full rounded-[10px] py-2.5 px-4 text-sm font-semibold border transition-colors cursor-pointer bg-[#faf7f2] border-[#e7e0d6] text-[#14100c] hover:bg-[#f2ece2]"
+                className="w-full rounded-[10px] py-2.5 px-4 text-sm font-semibold border transition-colors cursor-pointer bg-paper-alt border-line text-ink hover:bg-paper-deep"
               >
                 Switch to &ldquo;{feedback.ticketEventTitle}&rdquo;
               </button>

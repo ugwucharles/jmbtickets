@@ -3,6 +3,9 @@ import { Bricolage_Grotesque, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { Footer } from "@/components/navigation/footer";
 import { ZoomLock } from "@/components/ui/zoom-lock";
+import { ThemeProvider } from "@/components/theme/theme-provider";
+
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("jmbticket_theme")||localStorage.getItem("jmbticket_admin_theme")||localStorage.getItem("jmbticket_organizer_theme");if(t==="dark"){document.documentElement.setAttribute("data-theme","dark");document.documentElement.classList.add("dark");}else{document.documentElement.setAttribute("data-theme","light");}}catch(e){}})();`;
 
 const bricolageGrotesque = Bricolage_Grotesque({
   subsets: ["latin"],
@@ -79,12 +82,18 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`h-full ${bricolageGrotesque.variable} ${plusJakartaSans.variable}`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="antialiased bg-paper text-ink-soft font-sans min-h-screen flex flex-col selection:bg-amber selection:text-ink">
-        <ZoomLock />
-        <div className="flex-1 flex flex-col">{children}</div>
-        <Footer />
+        <ThemeProvider>
+          <ZoomLock />
+          <div className="flex-1 flex flex-col">{children}</div>
+          <Footer />
+        </ThemeProvider>
       </body>
     </html>
   );

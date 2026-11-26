@@ -17,6 +17,7 @@ import {
   TablePagination,
 } from "@/components/ui/table-pagination";
 import { signOutClient, useAuthSession } from "@/lib/auth/use-auth-session";
+import { ThemePillSwitch, useTheme } from "@/components/theme/theme-provider";
 
 interface ScannableEvent {
   id: string;
@@ -793,10 +794,11 @@ export default function QRScannerPage() {
     }
   };
 
-  const surfaceClass = "bg-[#faf7f2] text-[#14100c]";
-  const paperClass = "bg-[#ffffff] border-[#e7e0d6]";
-  const mutedTextClass = "text-[#7a7068]";
-  const softTextClass = "text-[#4a423a]";
+  const { isDark } = useTheme();
+  const surfaceClass = "bg-paper-alt text-ink";
+  const paperClass = "bg-paper border-line";
+  const mutedTextClass = "text-ink-muted";
+  const softTextClass = "text-ink-soft";
 
   useEffect(() => {
     if (!navMenuOpen) return;
@@ -823,7 +825,7 @@ export default function QRScannerPage() {
           aria-label="JMBTicket"
         >
           <Image
-            src="/brand/logo-dark.png"
+            src={isDark ? "/brand/logo.png" : "/brand/logo-dark.png"}
             alt="JMBTicket"
             width={120}
             height={28}
@@ -833,6 +835,7 @@ export default function QRScannerPage() {
         </Link>
 
         <div className="flex items-center gap-2.5">
+          <ThemePillSwitch variant="dashboard" />
           {/* Signature JMBTicket 2-dash nav icon */}
           <button
             type="button"
@@ -844,7 +847,7 @@ export default function QRScannerPage() {
             <span className="relative block w-5 h-3.5">
               <span
                 className={`absolute right-0 h-[2.5px] rounded-full transition-all duration-300 ease-out ${
-                  navMenuOpen ? "bg-white" : "bg-[#14100c]"
+                  navMenuOpen || isDark ? "bg-white" : "bg-ink"
                 } ${
                   navMenuOpen
                     ? "top-1/2 -translate-y-1/2 w-5 rotate-45"
@@ -1117,9 +1120,9 @@ export default function QRScannerPage() {
               >
                 {/* Card Header (matches legacy #reader top bar) */}
                 <div
-                  className="px-5 py-3.5 border-b border-[#f0ebe2]"
+                  className="px-5 py-3.5 border-b border-line"
                 >
-                  <h2 className="font-display text-[1.125rem] font-bold tracking-[-0.01em]">
+                  <h2 className="font-display text-[1.125rem] font-bold tracking-[-0.01em] text-ink">
                     Scan QrCode
                   </h2>
                 </div>
@@ -1246,7 +1249,7 @@ export default function QRScannerPage() {
                               setSelectedCameraId(nextId);
                               void startCamera(nextId);
                             }}
-                            className="flex-1 rounded-[10px] border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#f5b93c]/60 bg-[#ffffff] border-[#e7e0d6] text-[#14100c]"
+                            className="flex-1 rounded-[10px] border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#f5b93c]/60 bg-paper border-line text-ink"
                           >
                             {availableCameras.map((cam) => (
                               <option key={cam.deviceId} value={cam.deviceId}>
@@ -1261,7 +1264,7 @@ export default function QRScannerPage() {
                         <button
                           type="button"
                           onClick={stopCamera}
-                          className="rounded-[10px] border px-4 py-2 text-sm font-semibold transition-colors cursor-pointer border-[#e7e0d6] bg-[#faf7f2] text-[#4a423a] hover:text-[#14100c]"
+                          className="rounded-[10px] border px-4 py-2 text-sm font-semibold transition-colors cursor-pointer border-line bg-paper-alt text-ink-soft hover:text-ink"
                         >
                           Stop Scanning
                         </button>
@@ -1273,7 +1276,7 @@ export default function QRScannerPage() {
                   {showManualInput && (
                     <form
                       onSubmit={handleManualSubmit}
-                      className="mt-5 pt-5 border-t space-y-3 border-[#f0ebe2]"
+                      className="mt-5 pt-5 border-t space-y-3 border-line"
                     >
                       <label
                         htmlFor="manual-ticket-number"
@@ -1292,7 +1295,7 @@ export default function QRScannerPage() {
                             setManualTicketNumber(e.target.value)
                           }
                           placeholder="e.g. JMB-TKT-2026-AB12CD34"
-                          className="flex-1 rounded-[10px] border px-3 py-2.5 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#f5b93c]/60 bg-[#ffffff] border-[#e7e0d6] text-[#14100c] placeholder:text-[#9b9188]"
+                          className="flex-1 rounded-[10px] border px-3 py-2.5 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#f5b93c]/60 bg-paper border-line text-ink placeholder:text-ink-faint"
                         />
                         <button
                           type="submit"
@@ -1307,12 +1310,12 @@ export default function QRScannerPage() {
 
                   {/* Centered manual ticket entry link */}
                   <div
-                    className="mt-5 pt-4 border-t flex items-center justify-center text-center text-sm border-[#f0ebe2]"
+                    className="mt-5 pt-4 border-t flex items-center justify-center text-center text-sm border-line"
                   >
                     <button
                       type="button"
                       onClick={() => setShowManualInput((prev) => !prev)}
-                      className={`font-semibold underline underline-offset-4 cursor-pointer ${softTextClass} hover:text-[#14100c]`}
+                      className={`font-semibold underline underline-offset-4 cursor-pointer ${softTextClass} hover:text-ink`}
                     >
                       {showManualInput
                         ? "Hide Manual Entry"
@@ -1327,10 +1330,10 @@ export default function QRScannerPage() {
                 <div
                   className={`rounded-[12px] border px-4 py-3 flex items-center justify-between gap-3 text-xs ${
                     lastOutcome.tone === "success"
-                      ? "bg-[#f0fdf4] border-[#0f8000]/25 text-[#14532d]"
+                      ? "bg-positive-soft border-positive/30 text-positive"
                       : lastOutcome.tone === "warning"
-                      ? "bg-[#fef9ec] border-[#f5b93c]/50 text-[#7a5200]"
-                      : "bg-[#fdecea] border-[#c22e0a]/25 text-[#c22e0a]"
+                      ? "bg-amber-tint border-amber/50 text-accent"
+                      : "bg-critical-soft border-critical/30 text-critical"
                   }`}
                 >
                   <div className="min-w-0 truncate">
@@ -1367,11 +1370,11 @@ export default function QRScannerPage() {
                   className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="font-display text-sm font-bold">
+                    <span className="font-display text-sm font-bold text-ink">
                       Recent Activity
                     </span>
                     <span
-                      className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[#faf7f2] text-[#7a7068]"
+                      className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-paper-alt text-ink-muted"
                     >
                       {recentScans.length}
                     </span>
@@ -1393,14 +1396,14 @@ export default function QRScannerPage() {
 
                 {showRecentActivity && (
                   <div
-                    className="px-4 pb-4 pt-2 border-t space-y-2 border-[#f0ebe2]"
+                    className="px-4 pb-4 pt-2 border-t space-y-2 border-line"
                   >
                     {historyEventId && (
                       <div className="flex justify-end">
                         <button
                           type="button"
                           onClick={() => void loadEventScans(historyEventId)}
-                          className="text-xs font-semibold text-[#8a5a00] hover:underline cursor-pointer"
+                          className="text-xs font-semibold text-accent hover:underline cursor-pointer"
                         >
                           Refresh
                         </button>
@@ -1420,14 +1423,14 @@ export default function QRScannerPage() {
                         );
                         return (
                           <>
-                            <div className="divide-y divide-[#f0ebe2]">
+                            <div className="divide-y divide-line">
                               {pagedScans.items.map((scan) => (
                                 <div
                                   key={scan.id}
                                   className="py-2.5 flex items-center justify-between gap-2 text-xs"
                                 >
                                   <div className="min-w-0">
-                                    <div className="font-semibold truncate">
+                                    <div className="font-semibold text-ink truncate">
                                       {scan.ticket.attendeeName ||
                                         scan.ticket.ticketNumber}
                                     </div>
@@ -1443,8 +1446,8 @@ export default function QRScannerPage() {
                                     <span
                                       className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                                         scan.result === "SUCCESS"
-                                          ? "bg-[#e7f4ed] text-[#0f8000]"
-                                          : "bg-[#fdecea] text-[#c22e0a]"
+                                          ? "bg-positive-soft text-positive"
+                                          : "bg-critical-soft text-critical"
                                       }`}
                                     >
                                       {scan.result === "SUCCESS"

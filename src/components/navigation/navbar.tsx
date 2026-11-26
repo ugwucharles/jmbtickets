@@ -11,17 +11,19 @@ import {
   signOutClient,
   useAuthSession,
 } from "@/lib/auth/use-auth-session";
+import { ThemePillSwitch, useTheme } from "@/components/theme/theme-provider";
 
 export function Navbar() {
   const pathname = usePathname();
   const { user } = useAuthSession();
+  const { isDark, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [isOverDarkHero, setIsOverDarkHero] = useState(true);
 
   const isHome = pathname === "/";
-  // Finesse-touch style morph: Light text/logo over dark hero, flips to dark on white/scrolled
-  const useLightText = isHome && isOverDarkHero;
+  // Finesse-touch style morph: Light text/logo over dark hero or in dark mode; flips to dark on light/scrolled
+  const useLightText = (isHome && isOverDarkHero) || isDark;
   const isWhiteBg = !useLightText;
 
   useEffect(() => {
@@ -56,7 +58,7 @@ export function Navbar() {
     };
   }, [mobileMenuOpen]);
 
-  // Tint the browser status bar (time/date area) to match the dimmed overlay
+  // Tint the browser status bar (time/date area) to match the dimmed overlay or active theme
   useEffect(() => {
     let meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
     if (!meta) {
@@ -64,12 +66,12 @@ export function Navbar() {
       meta.name = "theme-color";
       document.head.appendChild(meta);
     }
-    const original = meta.content || "#ffffff";
-    if (mobileMenuOpen) meta.content = "#666666";
+    const baseColor = isDark ? "#09090b" : "#ffffff";
+    meta.content = mobileMenuOpen ? "#666666" : baseColor;
     return () => {
-      if (meta) meta.content = original;
+      if (meta) meta.content = baseColor;
     };
-  }, [mobileMenuOpen]);
+  }, [mobileMenuOpen, isDark]);
 
   const isActive = (path: string) => {
     if (path === "/" && pathname === "/") return true;
@@ -121,12 +123,56 @@ export function Navbar() {
           />
         </Link>
 
-        {/* Signature 2-Dash Nav Toggle (Consistent on Mobile & Desktop) */}
-        <div className="flex items-center gap-2">
+        {/* Theme Toggle + Signature 2-Dash Nav Toggle (Consistent on Mobile & Desktop) */}
+        <div className="flex items-center gap-1.5 relative z-50">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+            title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer ${
+              useLightText
+                ? "text-white/90 hover:text-amber hover:bg-white/10"
+                : "text-ink-soft hover:text-ink hover:bg-paper-deep"
+            }`}
+          >
+            {isDark ? (
+              <svg
+                className="w-[18px] h-[18px]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path
+                  strokeLinecap="round"
+                  d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"
+                />
+              </svg>
+            ) : (
+              <svg
+                className="w-[18px] h-[18px]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"
+                />
+              </svg>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => setMobileMenuOpen((open) => !open)}
-            className="relative z-50 w-10 h-10 flex items-center justify-center focus:outline-none active:scale-95 transition-transform cursor-pointer"
+            className="w-10 h-10 flex items-center justify-center focus:outline-none active:scale-95 transition-transform cursor-pointer"
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
           >
@@ -386,6 +432,12 @@ export function Navbar() {
                     </Link>
                   </div>
                 )}
+                <div className="pt-3 mt-2 border-t border-white/10 flex items-center justify-between px-4 py-1.5">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-white/60">
+                    Appearance
+                  </span>
+                  <ThemePillSwitch variant="modal" />
+                </div>
               </div>
             </div>
           </div>

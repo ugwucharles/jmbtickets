@@ -11,6 +11,7 @@ import {
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
+import { ThemePillSwitch, useTheme } from "@/components/theme/theme-provider";
 
 export interface SidebarSubLink {
   id: string;
@@ -132,6 +133,7 @@ export function LegacyDashboardShell({
   accountDropdownLinks,
 }: LegacyDashboardShellProps) {
   const pathname = usePathname() || "";
+  const { theme, isDark } = useTheme();
   const menuSearchId = useId();
   const [searchParamsStr, setSearchParamsStr] = useState("");
   const searchParams = useMemo(
@@ -328,8 +330,10 @@ export function LegacyDashboardShell({
       .filter((section) => section.items.length > 0);
   }, [sections, isSearching, normalizedTerm]);
 
-  const activeTopClass = "bg-ink text-white font-semibold";
-  const activeIconClass = "text-amber";
+  const activeTopClass = isDark
+    ? "bg-amber text-[#0f0e0c] font-semibold"
+    : "bg-ink text-white font-semibold";
+  const activeIconClass = isDark ? "text-[#0f0e0c]" : "text-amber";
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-paper text-ink-soft border-r border-line">
@@ -337,7 +341,7 @@ export function LegacyDashboardShell({
       <div className="h-16 px-5 border-b border-line flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2" aria-label="JMBTicket">
           <Image
-            src="/brand/logo-dark.png"
+            src={isDark ? "/brand/logo.png" : "/brand/logo-dark.png"}
             alt="JMBTicket"
             width={140}
             height={28}
@@ -653,7 +657,7 @@ export function LegacyDashboardShell({
 
   return (
     <div
-      data-dashboard-theme="light"
+      data-dashboard-theme={theme}
       className="min-h-screen dashboard-canvas text-ink-soft flex"
     >
       <Suspense fallback={null}>
@@ -740,6 +744,9 @@ export function LegacyDashboardShell({
                 {topbarAction.label}
               </Link>
             )}
+
+            {/* Light / Dark Theme Pill Switch (matches legacy .org-theme-switch) */}
+            <ThemePillSwitch variant="dashboard" />
 
             {/* Account Dropdown */}
             <div ref={dropdownRef} className="relative">

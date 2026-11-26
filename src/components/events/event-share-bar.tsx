@@ -151,7 +151,7 @@ export function EventShareBar({
             onClick={handleSnapchatClick}
             aria-label="Share on Snapchat"
             title="Share on Snapchat"
-            className="w-8 h-8 rounded-full inline-flex items-center justify-center text-ink-soft hover:bg-[#FFFC00]/45 hover:text-ink hover:scale-105 active:scale-95 transition-all duration-150"
+            className="w-8 h-8 rounded-full inline-flex items-center justify-center text-ink-soft hover:bg-[#FFFC00] hover:text-[#09090b] hover:scale-105 active:scale-95 transition-all duration-150"
           >
             <svg
               className="w-[17px] h-[17px]"
