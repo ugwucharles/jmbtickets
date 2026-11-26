@@ -793,7 +793,7 @@ export default async function HomePage() {
                         href={`/tags/order?product=${encodeURIComponent(product.id)}`}
                         className="btn-v2 btn-v2--outline btn-v2--sm"
                       >
-                        Buy Online →
+                        Buy Now →
                       </Link>
                     </div>
                   </div>

@@ -179,15 +179,18 @@ export function AddressAutocomplete({
         </ul>
       )}
 
-      <div className="flex items-center justify-between text-[11px] text-ink-muted">
+      <div className="flex flex-col items-start gap-1 text-[11px] text-ink-muted">
         <span>Type 3+ characters for address suggestions</span>
         <a
           href={googleMapsSearchUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="font-semibold text-accent hover:underline"
+          className="inline-flex items-center gap-1 font-semibold text-accent hover:underline whitespace-nowrap"
         >
-          📍 {trimmed ? "Check on Google Maps ↗" : "Open Google Maps ↗"}
+          <span aria-hidden="true">📍</span>
+          <span>
+            {trimmed ? "Check on Google Maps ↗" : "Open in Google Maps ↗"}
+          </span>
         </a>
       </div>
     </div>
