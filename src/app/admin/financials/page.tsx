@@ -1,8 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
+
+type FinancialTab =
+  | "overview"
+  | "payments"
+  | "exceptions"
+  | "journals"
+  | "refunds"
+  | "audit";
+
+const VALID_TABS: readonly FinancialTab[] = [
+  "overview",
+  "payments",
+  "exceptions",
+  "journals",
+  "refunds",
+  "audit",
+];
+
+function parseTab(value: string | null): FinancialTab {
+  if (value && (VALID_TABS as readonly string[]).includes(value)) {
+    return value as FinancialTab;
+  }
+  return "overview";
+}
 
 function formatKobo(koboStr: string | undefined): string {
   const kobo = BigInt(koboStr || "0");
@@ -92,28 +117,35 @@ interface AdminFinancialOverview {
   }>;
 }
 
-export default function AdminFinancialsPage() {
+function AdminFinancialsContent() {
   const { user, loading: authLoading } = useAuthSession();
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get("tab");
 
-  const [tab, setTab] = useState<
-    "overview" | "payments" | "exceptions" | "journals" | "refunds" | "audit"
-  >("overview");
+  const [tab, setTab] = useState<FinancialTab>(() => parseTab(requestedTab));
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<
+    "ALL" | "PENDING" | "COMPLETED" | "FAILED"
+  >("ALL");
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const requested = new URLSearchParams(window.location.search).get("tab");
-    if (
-      requested === "overview" ||
-      requested === "payments" ||
-      requested === "exceptions" ||
-      requested === "journals" ||
-      requested === "refunds" ||
-      requested === "audit"
-    ) {
-      setTab(requested);
+    setTab(parseTab(requestedTab));
+  }, [requestedTab]);
+
+  const handleTabChange = (nextTab: FinancialTab) => {
+    setTab(nextTab);
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextTab === "overview") {
+      params.delete("tab");
+    } else {
+      params.set("tab", nextTab);
     }
-  }, []);
+    const query = params.toString();
+    router.replace(query ? `/admin/financials?${query}` : "/admin/financials", {
+      scroll: false,
+    });
+  };
   const [ledgerPage, setLedgerPage] = useState(1);
   const LEDGER_PAGE_SIZE = 10;
   const [data, setData] = useState<AdminFinancialOverview | null>(null);
@@ -184,6 +216,29 @@ export default function AdminFinancialsPage() {
     }
   };
 
+  const paymentCounts = useMemo(() => {
+    const payments = data?.payments ?? [];
+    return {
+      all: payments.length,
+      pending: payments.filter((p) => p.status === "PENDING").length,
+      completed: payments.filter((p) => p.status === "COMPLETED").length,
+      failed: payments.filter(
+        (p) => p.status !== "PENDING" && p.status !== "COMPLETED"
+      ).length,
+    };
+  }, [data]);
+
+  const filteredPayments = useMemo(() => {
+    const payments = data?.payments ?? [];
+    if (paymentStatusFilter === "ALL") return payments;
+    if (paymentStatusFilter === "FAILED") {
+      return payments.filter(
+        (p) => p.status !== "PENDING" && p.status !== "COMPLETED"
+      );
+    }
+    return payments.filter((p) => p.status === paymentStatusFilter);
+  }, [data, paymentStatusFilter]);
+
   useEffect(() => {
     if (!authLoading && isSuperAdmin) {
       void loadOverview();
@@ -209,35 +264,112 @@ export default function AdminFinancialsPage() {
             </div>
           )}
 
-          {/* Tab Bar */}
-          <div className="flex flex-wrap gap-2 border-b border-line pb-3">
-            {(
-              [
-                ["overview", "Ledger & Summary"],
-                ["payments", "Payments"],
-                [
-                  "exceptions",
-                  `Exceptions (${data?.summary.exceptionCount ?? 0})`,
-                ],
-                ["journals", "Journal Entries"],
-                [
-                  "refunds",
-                  `Refunds (${data?.summary.pendingRefundCount ?? 0} pending)`,
-                ],
-                ["audit", "Financial Audit"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTab(key)}
-                className={`btn-v2 btn-v2--sm ${
-                  tab === key ? "btn-v2--primary" : "btn-v2--outline"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          {/* Section & Filter Selectors */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-line pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3 w-full sm:w-auto">
+              <div className="w-full sm:w-72">
+                <label
+                  htmlFor="financials-section-select"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-ink-muted mb-1.5"
+                >
+                  Financial View
+                </label>
+                <div className="relative">
+                  <select
+                    id="financials-section-select"
+                    value={tab}
+                    onChange={(e) => handleTabChange(parseTab(e.target.value))}
+                    className="field-v2 bg-paper pr-9 appearance-none cursor-pointer font-semibold text-ink"
+                  >
+                    <option value="overview">Ledger &amp; Summary</option>
+                    <option value="payments">
+                      Payments{data ? ` (${paymentCounts.all})` : ""}
+                    </option>
+                    <option value="exceptions">
+                      Exceptions ({data?.summary.exceptionCount ?? 0})
+                    </option>
+                    <option value="journals">
+                      Journal Entries
+                      {data ? ` (${data.journalTransactions.length})` : ""}
+                    </option>
+                    <option value="refunds">
+                      Refunds ({data?.summary.pendingRefundCount ?? 0} pending)
+                    </option>
+                    <option value="audit">
+                      Financial Audit{data ? ` (${data.auditLogs.length})` : ""}
+                    </option>
+                  </select>
+                  <svg
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M19 9l-7 7-7-7"
+                    />
+                  </svg>
+                </div>
+              </div>
+
+              {tab === "payments" && (
+                <div className="w-full sm:w-52">
+                  <label
+                    htmlFor="payments-status-select"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-ink-muted mb-1.5"
+                  >
+                    Payment Status
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="payments-status-select"
+                      value={paymentStatusFilter}
+                      onChange={(e) =>
+                        setPaymentStatusFilter(
+                          e.target.value as
+                            | "ALL"
+                            | "PENDING"
+                            | "COMPLETED"
+                            | "FAILED"
+                        )
+                      }
+                      className="field-v2 bg-paper pr-9 appearance-none cursor-pointer font-medium text-ink"
+                    >
+                      <option value="ALL">
+                        All Statuses ({paymentCounts.all})
+                      </option>
+                      <option value="PENDING">
+                        Pending ({paymentCounts.pending})
+                      </option>
+                      <option value="COMPLETED">
+                        Completed ({paymentCounts.completed})
+                      </option>
+                      <option value="FAILED">
+                        Failed / Other ({paymentCounts.failed})
+                      </option>
+                    </select>
+                    <svg
+                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M19 9l-7 7-7-7"
+                      />
+                    </svg>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {loading || !data ? (
@@ -412,57 +544,79 @@ export default function AdminFinancialsPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line">
-                        {data.payments.map((p) => {
-                          const ref = p.providerReference || p.bookingReference;
-                          return (
-                            <tr key={p.id}>
-                              <td className="py-2.5 pr-3 font-mono">{ref}</td>
-                              <td className="py-2.5 pr-3">
-                                <div className="font-semibold text-ink">
-                                  {p.eventTitle}
-                                </div>
-                                <div className="text-ink-muted">{p.organizerName}</div>
-                              </td>
-                              <td className="py-2.5 pr-3">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span
-                                    className={`font-semibold ${
-                                      p.status === "COMPLETED"
-                                        ? "text-positive"
-                                        : p.status === "PENDING"
-                                        ? "text-notice"
-                                        : "text-critical"
-                                    }`}
-                                  >
-                                    {p.status}
-                                  </span>
-                                  {p.status === "PENDING" && p.providerReference && (
-                                    <button
-                                      type="button"
-                                      disabled={verifyingRef === p.providerReference}
-                                      onClick={() =>
-                                        void handleVerifyPayment(p.providerReference!)
-                                      }
-                                      className="btn-v2 btn-v2--primary py-1 px-2 text-[11px] disabled:opacity-50 whitespace-nowrap"
+                        {filteredPayments.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={7}
+                              className="py-8 text-center text-ink-muted"
+                            >
+                              No payments match the selected status filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredPayments.map((p) => {
+                            const ref = p.providerReference || p.bookingReference;
+                            return (
+                              <tr key={p.id}>
+                                <td className="py-2.5 pr-3 font-mono">{ref}</td>
+                                <td className="py-2.5 pr-3">
+                                  <div className="font-semibold text-ink">
+                                    {p.eventTitle}
+                                  </div>
+                                  <div className="text-ink-muted">
+                                    {p.organizerName}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 pr-3">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      className={`font-semibold ${
+                                        p.status === "COMPLETED"
+                                          ? "text-positive"
+                                          : p.status === "PENDING"
+                                          ? "text-notice"
+                                          : "text-critical"
+                                      }`}
                                     >
-                                      {verifyingRef === p.providerReference
-                                        ? "Checking..."
-                                        : "Verify Paystack"}
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="py-2.5 pr-3">{formatKobo(p.amountKobo)}</td>
-                              <td className="py-2.5 pr-3">
-                                {formatKobo(p.platformCommissionKobo)}
-                              </td>
-                              <td className="py-2.5 pr-3">
-                                {formatKobo(p.paystackFeeKobo)}
-                              </td>
-                              <td className="py-2.5 pr-3">{p.reconciliationStatus}</td>
-                            </tr>
-                          );
-                        })}
+                                      {p.status}
+                                    </span>
+                                    {p.status === "PENDING" &&
+                                      p.providerReference && (
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            verifyingRef === p.providerReference
+                                          }
+                                          onClick={() =>
+                                            void handleVerifyPayment(
+                                              p.providerReference!
+                                            )
+                                          }
+                                          className="btn-v2 btn-v2--primary py-1 px-2 text-[11px] disabled:opacity-50 whitespace-nowrap"
+                                        >
+                                          {verifyingRef === p.providerReference
+                                            ? "Checking..."
+                                            : "Verify Paystack"}
+                                        </button>
+                                      )}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 pr-3">
+                                  {formatKobo(p.amountKobo)}
+                                </td>
+                                <td className="py-2.5 pr-3">
+                                  {formatKobo(p.platformCommissionKobo)}
+                                </td>
+                                <td className="py-2.5 pr-3">
+                                  {formatKobo(p.paystackFeeKobo)}
+                                </td>
+                                <td className="py-2.5 pr-3">
+                                  {p.reconciliationStatus}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -639,5 +793,22 @@ export default function AdminFinancialsPage() {
         </div>
       )}
     </AdminShell>
+  );
+}
+
+export default function AdminFinancialsPage() {
+  return (
+    <Suspense
+      fallback={
+        <AdminShell
+          title="Platform Financial Management"
+          description="Paystack payment monitoring, ledger accounts, reconciliation exceptions, double-entry journals, and refund approvals."
+        >
+          <div className="h-40 card-v2 bg-paper animate-pulse" />
+        </AdminShell>
+      }
+    >
+      <AdminFinancialsContent />
+    </Suspense>
   );
 }
