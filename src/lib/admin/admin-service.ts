@@ -16,7 +16,8 @@ import {
 import { hashPassword } from "@/lib/auth/password";
 import { slugify } from "@/lib/events/event-service";
 import type { AdminCreateOrganizerInput } from "@/lib/validations/admin.schema";
-import { DEFAULT_CURRENCY } from "@/constants";
+import { DEFAULT_CURRENCY, EVENT_CATEGORIES } from "@/constants";
+import { WRISTBAND_PRODUCTS } from "@/config/wristbands";
 
 function formatDayKey(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -79,6 +80,7 @@ export class AdminService {
       prisma.$queryRaw<
         Array<{
           totalUsers: number;
+          totalCustomers: number;
           totalOrganizers: number;
           verifiedOrganizers: number;
           suspendedOrganizers: number;
@@ -88,15 +90,25 @@ export class AdminService {
           cancelledEvents: number;
           completedEvents: number;
           archivedEvents: number;
+          distinctCategories: number;
           totalBookings: number;
           confirmedBookings: number;
+          pendingBookings: number;
+          manualReviewBookings: number;
           ticketsIssued: number;
           ticketsCheckedIn: number;
+          totalTransactions: number;
           grossVolume: string;
+          totalCommissionKobo: string;
+          totalTagOrders: number;
+          pendingTagOrders: number;
+          paidTagRevenueKobo: string;
+          pendingRefunds: number;
         }>
       >`
         SELECT
           u."totalUsers",
+          u."totalCustomers",
           op."totalOrganizers",
           op."verifiedOrganizers",
           op."suspendedOrganizers",
@@ -106,13 +118,27 @@ export class AdminService {
           ev."cancelledEvents",
           ev."completedEvents",
           ev."archivedEvents",
+          ev."distinctCategories",
           b."totalBookings",
           b."confirmedBookings",
+          b."pendingBookings",
+          b."manualReviewBookings",
           t."ticketsIssued",
           t."ticketsCheckedIn",
-          p."grossVolume"
+          p."totalTransactions",
+          p."grossVolume",
+          p."totalCommissionKobo",
+          w."totalTagOrders",
+          w."pendingTagOrders",
+          w."paidTagRevenueKobo",
+          r."pendingRefunds"
         FROM
-          (SELECT COUNT(*)::int AS "totalUsers" FROM "User") u,
+          (
+            SELECT
+              COUNT(*)::int AS "totalUsers",
+              COUNT(*) FILTER (WHERE "role"::text = 'CUSTOMER')::int AS "totalCustomers"
+            FROM "User"
+          ) u,
           (
             SELECT
               COUNT(*)::int AS "totalOrganizers",
@@ -127,13 +153,16 @@ export class AdminService {
               COUNT(*) FILTER (WHERE "status"::text = 'DRAFT')::int AS "draftEvents",
               COUNT(*) FILTER (WHERE "status"::text = 'CANCELLED')::int AS "cancelledEvents",
               COUNT(*) FILTER (WHERE "status"::text = 'COMPLETED')::int AS "completedEvents",
-              COUNT(*) FILTER (WHERE "status"::text = 'ARCHIVED')::int AS "archivedEvents"
+              COUNT(*) FILTER (WHERE "status"::text = 'ARCHIVED')::int AS "archivedEvents",
+              COUNT(DISTINCT "category")::int AS "distinctCategories"
             FROM "Event"
           ) ev,
           (
             SELECT
               COUNT(*)::int AS "totalBookings",
-              COUNT(*) FILTER (WHERE "status"::text = 'CONFIRMED')::int AS "confirmedBookings"
+              COUNT(*) FILTER (WHERE "status"::text = 'CONFIRMED')::int AS "confirmedBookings",
+              COUNT(*) FILTER (WHERE "status"::text = 'PENDING')::int AS "pendingBookings",
+              COUNT(*) FILTER (WHERE "requiresManualReview" = true)::int AS "manualReviewBookings"
             FROM "Booking"
           ) b,
           (
@@ -144,12 +173,32 @@ export class AdminService {
           ) t,
           (
             SELECT
+              COUNT(*)::int AS "totalTransactions",
               COALESCE(
                 SUM("amount") FILTER (WHERE "status"::text IN ('COMPLETED', 'REFUNDED')),
                 0
-              )::text AS "grossVolume"
+              )::text AS "grossVolume",
+              COALESCE(
+                SUM("platformCommissionKobo") FILTER (WHERE "status"::text = 'COMPLETED'),
+                0
+              )::text AS "totalCommissionKobo"
             FROM "Payment"
-          ) p
+          ) p,
+          (
+            SELECT
+              COUNT(*)::int AS "totalTagOrders",
+              COUNT(*) FILTER (WHERE "status"::text = 'PENDING')::int AS "pendingTagOrders",
+              COALESCE(
+                SUM("totalAmountKobo") FILTER (WHERE "status"::text = 'PAID'),
+                0
+              )::text AS "paidTagRevenueKobo"
+            FROM "WristbandOrder"
+          ) w,
+          (
+            SELECT
+              COUNT(*) FILTER (WHERE "status"::text = 'REQUESTED')::int AS "pendingRefunds"
+            FROM "Refund"
+          ) r
       `,
       prisma.booking.findMany({
         take: 50,
@@ -197,14 +246,22 @@ export class AdminService {
 
     const m = metricRows[0];
     const grossVolumeNumber = Number(m?.grossVolume ?? 0);
+    const totalProfitNumber = Number(m?.totalCommissionKobo ?? 0) / 100;
+    const paidTagRevenueNumber = Number(m?.paidTagRevenueKobo ?? 0) / 100;
+    const totalEventCategories = Math.max(
+      EVENT_CATEGORIES.length,
+      Number(m?.distinctCategories ?? 0)
+    );
 
     return {
       metrics: {
         totalUsers: Number(m?.totalUsers ?? 0),
+        totalCustomers: Number(m?.totalCustomers ?? 0),
         totalOrganizers: Number(m?.totalOrganizers ?? 0),
         verifiedOrganizers: Number(m?.verifiedOrganizers ?? 0),
         suspendedOrganizers: Number(m?.suspendedOrganizers ?? 0),
         totalEvents: Number(m?.totalEvents ?? 0),
+        totalEventCategories,
         eventsByStatus: {
           published: Number(m?.publishedEvents ?? 0),
           draft: Number(m?.draftEvents ?? 0),
@@ -214,9 +271,18 @@ export class AdminService {
         },
         totalBookings: Number(m?.totalBookings ?? 0),
         confirmedBookings: Number(m?.confirmedBookings ?? 0),
+        pendingBookings: Number(m?.pendingBookings ?? 0),
+        manualReviewBookings: Number(m?.manualReviewBookings ?? 0),
         ticketsIssued: Number(m?.ticketsIssued ?? 0),
         ticketsCheckedIn: Number(m?.ticketsCheckedIn ?? 0),
+        totalTransactions: Number(m?.totalTransactions ?? 0),
         grossTransactionVolume: Number(grossVolumeNumber.toFixed(2)),
+        lifetimeEarning: Number((grossVolumeNumber + paidTagRevenueNumber).toFixed(2)),
+        totalProfit: Number(totalProfitNumber.toFixed(2)),
+        totalTags: WRISTBAND_PRODUCTS.length,
+        totalTagOrders: Number(m?.totalTagOrders ?? 0),
+        pendingTagOrders: Number(m?.pendingTagOrders ?? 0),
+        pendingRefunds: Number(m?.pendingRefunds ?? 0),
         currency: DEFAULT_CURRENCY,
         platformRevenueSupported: false,
       },

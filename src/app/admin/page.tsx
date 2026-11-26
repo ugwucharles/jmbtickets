@@ -8,10 +8,12 @@ import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
 interface DashboardResponse {
   metrics: {
     totalUsers: number;
+    totalCustomers: number;
     totalOrganizers: number;
     verifiedOrganizers: number;
     suspendedOrganizers: number;
     totalEvents: number;
+    totalEventCategories: number;
     eventsByStatus: {
       published: number;
       draft: number;
@@ -21,9 +23,18 @@ interface DashboardResponse {
     };
     totalBookings: number;
     confirmedBookings: number;
+    pendingBookings: number;
+    manualReviewBookings: number;
     ticketsIssued: number;
     ticketsCheckedIn: number;
+    totalTransactions: number;
     grossTransactionVolume: number;
+    lifetimeEarning: number;
+    totalProfit: number;
+    totalTags: number;
+    totalTagOrders: number;
+    pendingTagOrders: number;
+    pendingRefunds: number;
     currency: string;
     platformRevenueSupported: boolean;
   };
@@ -53,6 +64,15 @@ interface DashboardResponse {
   }>;
 }
 
+interface StatCardDef {
+  id: string;
+  label: string;
+  value: string;
+  href: string;
+  feature?: boolean;
+  icon: React.ReactNode;
+}
+
 export default function SuperAdminOverviewPage() {
   const PAGE_SIZE = 10;
   const [data, setData] = useState<DashboardResponse | null>(null);
@@ -80,6 +100,145 @@ export default function SuperAdminOverviewPage() {
 
   const m = data?.metrics;
 
+  const attentionItems = m
+    ? [
+        {
+          id: "pending-bookings",
+          count: m.pendingBookings,
+          label: "Bookings awaiting payment",
+          href: "/admin/bookings?status=PENDING",
+        },
+        {
+          id: "manual-review",
+          count: m.manualReviewBookings,
+          label: "Bookings in manual review",
+          href: "/admin/bookings?reviewOnly=true",
+        },
+        {
+          id: "pending-tags",
+          count: m.pendingTagOrders,
+          label: "New tag orders to fulfil",
+          href: "/admin/tag-orders?status=PENDING",
+        },
+      ]
+    : [];
+
+  const statCards: StatCardDef[] = m
+    ? [
+        {
+          id: "lifetime-earning",
+          label: "Lifetime earning",
+          value: formatNgn(m.lifetimeEarning ?? m.grossTransactionVolume),
+          href: "/admin/financials?tab=payments",
+          feature: true,
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          ),
+        },
+        {
+          id: "total-profit",
+          label: "Total profit",
+          value: formatNgn(m.totalProfit ?? 0),
+          href: "/admin/financials?tab=overview",
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+            </svg>
+          ),
+        },
+        {
+          id: "events",
+          label: "Events",
+          value: m.totalEvents.toLocaleString(),
+          href: "/admin/events",
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          ),
+        },
+        {
+          id: "event-bookings",
+          label: "Event bookings",
+          value: m.totalBookings.toLocaleString(),
+          href: "/admin/bookings",
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" />
+            </svg>
+          ),
+        },
+        {
+          id: "organizers",
+          label: "Organizers",
+          value: m.totalOrganizers.toLocaleString(),
+          href: "/admin/organizers",
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+            </svg>
+          ),
+        },
+        {
+          id: "customers",
+          label: "Customers",
+          value: (m.totalCustomers ?? 0).toLocaleString(),
+          href: "/admin/customers",
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          ),
+        },
+        {
+          id: "transactions",
+          label: "Transactions",
+          value: (m.totalTransactions ?? 0).toLocaleString(),
+          href: "/admin/financials?tab=payments",
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+            </svg>
+          ),
+        },
+        {
+          id: "event-categories",
+          label: "Event categories",
+          value: (m.totalEventCategories ?? 6).toLocaleString(),
+          href: "/admin/categories",
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+            </svg>
+          ),
+        },
+        {
+          id: "tags",
+          label: "Tags",
+          value: (m.totalTags ?? 3).toLocaleString(),
+          href: "/admin/tags",
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+            </svg>
+          ),
+        },
+        {
+          id: "tag-orders",
+          label: "Tag orders",
+          value: (m.totalTagOrders ?? 0).toLocaleString(),
+          href: "/admin/tag-orders",
+          icon: (
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+            </svg>
+          ),
+        },
+      ]
+    : [];
+
   const totalRecentBookings = data?.recentActivity.length ?? 0;
   const bookingsTotalPages = Math.max(1, Math.ceil(totalRecentBookings / PAGE_SIZE));
   const safeBookingsPage = Math.min(bookingsPage, bookingsTotalPages);
@@ -100,15 +259,15 @@ export default function SuperAdminOverviewPage() {
 
   return (
     <AdminShell
-      title="Platform Overview"
-      description="Platform totals, organizer governance, ticket issuance, and recent activity."
+      title="Dashboard"
+      description="Here is what is happening on JMBTicket. Tap any card to open its full table."
       actions={
         <>
-          <Link href="/admin/organizers" className="btn-v2 btn-v2--outline btn-v2--sm">
-            Manage Organizers
+          <Link href="/admin/bookings" className="btn-v2 btn-v2--outline btn-v2--sm">
+            Bookings
           </Link>
-          <Link href="/admin/analytics" className="btn-v2 btn-v2--primary btn-v2--sm">
-            Platform Analytics
+          <Link href="/admin/events" className="btn-v2 btn-v2--primary btn-v2--sm">
+            Events
           </Link>
         </>
       }
@@ -120,132 +279,101 @@ export default function SuperAdminOverviewPage() {
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-            <div key={n} className="h-28 bg-paper-deep rounded-sm border border-line" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 animate-pulse">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+            <div key={n} className="h-28 bg-paper-deep rounded-lg border border-line" />
           ))}
         </div>
       ) : (
         m && (
           <>
-            {/* Top KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-              <div className="card-v2 p-5 bg-paper">
-                <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
-                  Registered Users
-                </span>
-                <p className="font-display text-3xl font-extrabold text-ink mt-2">
-                  {m.totalUsers.toLocaleString()}
-                </p>
-                <span className="text-xs text-ink-muted mt-1 block">
-                  Across all platform roles
-                </span>
-              </div>
-
-              <div className="card-v2 p-5 bg-paper">
-                <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
-                  Organizers
-                </span>
-                <p className="font-display text-3xl font-extrabold text-ink mt-2">
-                  {m.totalOrganizers.toLocaleString()}
-                </p>
-                <span className="text-xs text-ink-muted mt-1 block">
-                  {m.verifiedOrganizers} verified · {m.suspendedOrganizers} suspended
-                </span>
-              </div>
-
-              <div className="card-v2 p-5 bg-paper">
-                <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
-                  Bookings & Tickets
-                </span>
-                <p className="font-display text-3xl font-extrabold text-positive mt-2">
-                  {m.confirmedBookings.toLocaleString()}
-                  <span className="text-base font-semibold text-ink-muted ml-1.5">
-                    / {m.totalBookings.toLocaleString()}
-                  </span>
-                </p>
-                <span className="text-xs text-ink-muted mt-1 block">
-                  Confirmed vs total · {m.ticketsIssued.toLocaleString()} issued ·{" "}
-                  {m.ticketsCheckedIn.toLocaleString()} checked in
-                </span>
-              </div>
-
-              <div className="plate rounded-sm p-5">
-                <span className="text-xs font-bold uppercase tracking-wider text-amber block">
-                  Gross Transaction Volume
-                </span>
-                <p className="font-display text-2xl sm:text-3xl font-extrabold text-white mt-2">
-                  {formatNgn(m.grossTransactionVolume)}
-                </p>
-                <span className="text-xs text-plate-soft mt-1 block">
-                  Gross settled payments (excludes platform fee calculation)
-                </span>
-              </div>
+            {/* Legacy v2 Needs Attention Strip */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {attentionItems.map((item) => {
+                const isHot = item.count > 0;
+                return (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    className={`flex items-center gap-3 px-4 py-3 rounded-lg border transition-colors ${
+                      isHot
+                        ? "bg-notice-soft border-notice/40 hover:border-notice text-ink"
+                        : "bg-paper border-line hover:border-ink text-ink-soft"
+                    }`}
+                  >
+                    <span
+                      className={`font-display text-2xl font-extrabold tabular-nums ${
+                        isHot ? "text-notice" : "text-ink"
+                      }`}
+                    >
+                      {item.count.toLocaleString()}
+                    </span>
+                    <span className="flex-1 text-sm font-medium leading-snug">
+                      {item.label}
+                    </span>
+                    <svg
+                      className="w-4 h-4 shrink-0 text-ink-muted"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={1.9}
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                    </svg>
+                  </Link>
+                );
+              })}
             </div>
 
-            {/* Event Status Breakdown */}
-            <div className="card-v2 p-5 bg-paper space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-display text-lg font-bold text-ink">
-                  Event Catalog ({m.totalEvents.toLocaleString()} total)
-                </h2>
-                <div className="flex items-center gap-4">
-                  <Link
-                    href="/admin/events"
-                    className="text-xs font-bold uppercase tracking-wider text-ink hover:text-accent hover:underline"
-                  >
-                    Manage All Events →
-                  </Link>
-                  <Link
-                    href="/admin/staff"
-                    className="text-xs font-bold uppercase tracking-wider text-accent hover:underline"
-                  >
-                    Assign Scanner Staff →
-                  </Link>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <div className="p-3 rounded-sm bg-paper-alt border border-line">
-                  <span className="text-[11px] font-bold uppercase text-positive block">
-                    Published
-                  </span>
-                  <span className="font-display text-2xl font-bold text-ink">
-                    {m.eventsByStatus.published}
-                  </span>
-                </div>
-                <div className="p-3 rounded-sm bg-paper-alt border border-line">
-                  <span className="text-[11px] font-bold uppercase text-notice block">
-                    Draft
-                  </span>
-                  <span className="font-display text-2xl font-bold text-ink">
-                    {m.eventsByStatus.draft}
-                  </span>
-                </div>
-                <div className="p-3 rounded-sm bg-paper-alt border border-line">
-                  <span className="text-[11px] font-bold uppercase text-critical block">
-                    Cancelled
-                  </span>
-                  <span className="font-display text-2xl font-bold text-ink">
-                    {m.eventsByStatus.cancelled}
-                  </span>
-                </div>
-                <div className="p-3 rounded-sm bg-paper-alt border border-line">
-                  <span className="text-[11px] font-bold uppercase text-ink-muted block">
-                    Archived
-                  </span>
-                  <span className="font-display text-2xl font-bold text-ink">
-                    {m.eventsByStatus.archived}
-                  </span>
-                </div>
-                <div className="p-3 rounded-sm bg-paper-alt border border-line">
-                  <span className="text-[11px] font-bold uppercase text-accent block">
-                    Completed
-                  </span>
-                  <span className="font-display text-2xl font-bold text-ink">
-                    {m.eventsByStatus.completed}
-                  </span>
-                </div>
-              </div>
+            {/* Legacy v2 Clickable KPI Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {statCards.map((card) => (
+                <Link
+                  key={card.id}
+                  href={card.href}
+                  className={`group rounded-lg border p-5 flex flex-col justify-between gap-3 transition-all ${
+                    card.feature
+                      ? "bg-ink border-ink text-white hover:opacity-95 shadow-subtle"
+                      : "bg-paper border-line text-ink hover:border-ink shadow-subtle"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span
+                      className={`text-[11px] font-bold uppercase tracking-[0.14em] ${
+                        card.feature ? "text-white/65" : "text-ink-muted"
+                      }`}
+                    >
+                      {card.label}
+                    </span>
+                    <span
+                      className={`w-10 h-10 rounded-md grid place-items-center shrink-0 transition-transform group-hover:scale-105 ${
+                        card.feature
+                          ? "bg-amber text-ink"
+                          : "bg-amber-tint text-accent"
+                      }`}
+                    >
+                      {card.icon}
+                    </span>
+                  </div>
+                  <div className="flex items-end justify-between gap-2">
+                    <span
+                      dir="ltr"
+                      className={`font-display text-2xl sm:text-[1.875rem] font-extrabold leading-none tracking-tight tabular-nums ${
+                        card.feature ? "text-white" : "text-ink"
+                      }`}
+                    >
+                      {card.value}
+                    </span>
+                    <span
+                      className={`text-xs font-semibold opacity-0 group-hover:opacity-100 transition-opacity ${
+                        card.feature ? "text-amber" : "text-accent"
+                      }`}
+                    >
+                      View →
+                    </span>
+                  </div>
+                </Link>
+              ))}
             </div>
 
             {/* Activity & Audit Columns */}
@@ -255,12 +383,20 @@ export default function SuperAdminOverviewPage() {
                   <h2 className="font-display text-lg font-bold text-ink">
                     Recent Platform Bookings
                   </h2>
-                  {totalRecentBookings > 0 && (
-                    <span className="text-xs text-ink-muted">
-                      {bookingsStartIdx + 1}–{Math.min(bookingsStartIdx + PAGE_SIZE, totalRecentBookings)} of{" "}
-                      {totalRecentBookings}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-3">
+                    {totalRecentBookings > 0 && (
+                      <span className="text-xs text-ink-muted">
+                        {bookingsStartIdx + 1}–{Math.min(bookingsStartIdx + PAGE_SIZE, totalRecentBookings)} of{" "}
+                        {totalRecentBookings}
+                      </span>
+                    )}
+                    <Link
+                      href="/admin/bookings"
+                      className="text-xs font-bold text-accent hover:underline"
+                    >
+                      All Bookings →
+                    </Link>
+                  </div>
                 </div>
                 {totalRecentBookings === 0 ? (
                   <p className="text-sm text-ink-muted">No bookings recorded yet.</p>
@@ -299,8 +435,8 @@ export default function SuperAdminOverviewPage() {
                       <div className="pt-3 border-t border-line flex items-center justify-between text-xs">
                         <button
                           type="button"
-                          disabled={safeBookingsPage <= 1}
                           onClick={() => setBookingsPage((p) => Math.max(1, p - 1))}
+                          disabled={safeBookingsPage <= 1}
                           className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
                         >
                           ← Previous
@@ -310,10 +446,10 @@ export default function SuperAdminOverviewPage() {
                         </span>
                         <button
                           type="button"
-                          disabled={safeBookingsPage >= bookingsTotalPages}
                           onClick={() =>
                             setBookingsPage((p) => Math.min(bookingsTotalPages, p + 1))
                           }
+                          disabled={safeBookingsPage >= bookingsTotalPages}
                           className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
                         >
                           Next →
@@ -342,20 +478,23 @@ export default function SuperAdminOverviewPage() {
                   <>
                     <div className="divide-y divide-line">
                       {visibleAuditLogs.map((log) => (
-                        <div key={log.id} className="py-3 space-y-1 text-sm">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="badge-v2 badge-v2--neutral text-[11px]">
+                        <div
+                          key={log.id}
+                          className="py-3 flex items-start justify-between gap-3 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-ink break-words">
                               {log.action}
-                            </span>
-                            <span className="text-xs text-ink-muted">
-                              {new Date(log.createdAt).toLocaleString()}
-                            </span>
+                            </p>
+                            <p className="text-xs text-ink-muted truncate">
+                              {log.entityType}
+                              {log.entityId ? ` #${log.entityId.slice(0, 10)}` : ""} ·{" "}
+                              {log.actor ? `${log.actor.email} (${log.actor.role})` : "System"}
+                            </p>
                           </div>
-                          <p className="text-xs text-ink-muted">
-                            {log.entityType}
-                            {log.entityId ? ` (${log.entityId})` : ""}
-                            {log.actor ? ` · by ${log.actor.email}` : ""}
-                          </p>
+                          <span className="text-[11px] text-ink-faint shrink-0">
+                            {new Date(log.createdAt).toLocaleString()}
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -364,8 +503,8 @@ export default function SuperAdminOverviewPage() {
                       <div className="pt-3 border-t border-line flex items-center justify-between text-xs">
                         <button
                           type="button"
-                          disabled={safeAuditPage <= 1}
                           onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                          disabled={safeAuditPage <= 1}
                           className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
                         >
                           ← Previous
@@ -375,10 +514,10 @@ export default function SuperAdminOverviewPage() {
                         </span>
                         <button
                           type="button"
-                          disabled={safeAuditPage >= auditTotalPages}
                           onClick={() =>
                             setAuditPage((p) => Math.min(auditTotalPages, p + 1))
                           }
+                          disabled={safeAuditPage >= auditTotalPages}
                           className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
                         >
                           Next →
@@ -393,10 +532,12 @@ export default function SuperAdminOverviewPage() {
         )
       )}
 
-      <BookingDetailModal
-        bookingId={selectedBookingId}
-        onClose={() => setSelectedBookingId(null)}
-      />
+      {selectedBookingId && (
+        <BookingDetailModal
+          bookingId={selectedBookingId}
+          onClose={() => setSelectedBookingId(null)}
+        />
+      )}
     </AdminShell>
   );
 }

@@ -99,6 +99,21 @@ export default function AdminFinancialsPage() {
   const [tab, setTab] = useState<
     "overview" | "payments" | "exceptions" | "journals" | "refunds" | "audit"
   >("overview");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (
+      requested === "overview" ||
+      requested === "payments" ||
+      requested === "exceptions" ||
+      requested === "journals" ||
+      requested === "refunds" ||
+      requested === "audit"
+    ) {
+      setTab(requested);
+    }
+  }, []);
   const [ledgerPage, setLedgerPage] = useState(1);
   const LEDGER_PAGE_SIZE = 10;
   const [data, setData] = useState<AdminFinancialOverview | null>(null);
