@@ -297,7 +297,6 @@ export function OrganizerShell({
 
   return (
     <LegacyDashboardShell
-      storageKey="jmbticket_organizer_theme"
       ariaLabel="Organizer navigation"
       title={title}
       description={description}

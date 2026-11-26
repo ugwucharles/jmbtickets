@@ -2,8 +2,8 @@
 
 import {
   Suspense,
-  useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -11,8 +11,6 @@ import {
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
-
-export type DashboardTheme = "light" | "dark";
 
 export interface SidebarSubLink {
   id: string;
@@ -65,7 +63,6 @@ export interface ProfileDropdownLink {
 }
 
 export interface LegacyDashboardShellProps {
-  storageKey: string;
   ariaLabel: string;
   title: string;
   description?: string;
@@ -124,7 +121,6 @@ function SearchParamsReader({
 }
 
 export function LegacyDashboardShell({
-  storageKey,
   ariaLabel,
   title,
   description,
@@ -136,14 +132,13 @@ export function LegacyDashboardShell({
   accountDropdownLinks,
 }: LegacyDashboardShellProps) {
   const pathname = usePathname() || "";
+  const menuSearchId = useId();
   const [searchParamsStr, setSearchParamsStr] = useState("");
   const searchParams = useMemo(
     () => new URLSearchParams(searchParamsStr),
     [searchParamsStr]
   );
 
-  // Light mode default to guarantee zero SSR hydration mismatch; sync persisted preference on mount
-  const [theme, setTheme] = useState<DashboardTheme>("light");
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(
@@ -152,29 +147,6 @@ export function LegacyDashboardShell({
   const [accountDropdownOpen, setAccountDropdownOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const dropdownRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(storageKey);
-      if (saved === "dark" || saved === "light") {
-        setTheme(saved);
-      }
-    } catch {
-      // Ignore storage access errors in private browsing
-    }
-  }, [storageKey]);
-
-  const handleThemeChange = useCallback(
-    (nextTheme: DashboardTheme) => {
-      setTheme(nextTheme);
-      try {
-        window.localStorage.setItem(storageKey, nextTheme);
-      } catch {
-        // Ignore storage write errors
-      }
-    },
-    [storageKey]
-  );
 
   // Determine which groups currently contain an active child route/query
   const activeGroupIds = useMemo(() => {
@@ -356,12 +328,8 @@ export function LegacyDashboardShell({
       .filter((section) => section.items.length > 0);
   }, [sections, isSearching, normalizedTerm]);
 
-  const isDark = theme === "dark";
-
-  const activeTopClass = isDark
-    ? "bg-amber text-[#0f0e0c] font-semibold"
-    : "bg-ink text-white font-semibold";
-  const activeIconClass = isDark ? "text-[#0f0e0c]" : "text-amber";
+  const activeTopClass = "bg-ink text-white font-semibold";
+  const activeIconClass = "text-amber";
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-paper text-ink-soft border-r border-line">
@@ -375,7 +343,7 @@ export function LegacyDashboardShell({
           aria-label="JMBTicket"
         >
           <Image
-            src={isDark ? "/brand/logo-light.png" : "/brand/logo-dark.png"}
+            src="/brand/logo-dark.png"
             alt="JMBTicket"
             width={140}
             height={28}
@@ -490,7 +458,7 @@ export function LegacyDashboardShell({
 
       {/* 3. Live Menu Search (legacy wording: "Search Menu Here...") */}
       <div className="px-4 pt-3.5 pb-2 shrink-0">
-        <label htmlFor={`${storageKey}-menu-search`} className="sr-only">
+        <label htmlFor={menuSearchId} className="sr-only">
           Search Menu Here...
         </label>
         <div className="relative">
@@ -515,7 +483,7 @@ export function LegacyDashboardShell({
             />
           </svg>
           <input
-            id={`${storageKey}-menu-search`}
+            id={menuSearchId}
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -687,7 +655,7 @@ export function LegacyDashboardShell({
 
   return (
     <div
-      data-dashboard-theme={theme}
+      data-dashboard-theme="light"
       className="min-h-screen dashboard-canvas text-ink-soft flex"
     >
       <Suspense fallback={null}>
@@ -802,68 +770,6 @@ export function LegacyDashboardShell({
                 {topbarAction.label}
               </Link>
             )}
-
-            {/* Light / Dark Theme Pill Switch (matches legacy .org-theme-switch) */}
-            <div
-              role="group"
-              aria-label="Color theme"
-              className="inline-flex p-[3px] border border-line rounded-sm bg-paper"
-            >
-              <button
-                type="button"
-                onClick={() => handleThemeChange("light")}
-                aria-pressed={!isDark}
-                title="Light mode"
-                className={`w-8 h-7 grid place-items-center rounded-[3px] transition-colors ${
-                  !isDark
-                    ? "bg-ink text-paper"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                <svg
-                  className="w-3.5 h-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="4" />
-                  <path
-                    strokeLinecap="round"
-                    d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"
-                  />
-                </svg>
-                <span className="sr-only">Light</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleThemeChange("dark")}
-                aria-pressed={isDark}
-                title="Dark mode"
-                className={`w-8 h-7 grid place-items-center rounded-[3px] transition-colors ${
-                  isDark
-                    ? "bg-ink text-paper"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                <svg
-                  className="w-3.5 h-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"
-                  />
-                </svg>
-                <span className="sr-only">Dark</span>
-              </button>
-            </div>
 
             {/* Account Dropdown */}
             <div ref={dropdownRef} className="relative">

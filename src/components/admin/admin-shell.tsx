@@ -298,7 +298,6 @@ export function AdminShell({
 
   return (
     <LegacyDashboardShell
-      storageKey="jmbticket_admin_theme"
       ariaLabel="Admin navigation"
       title={title}
       description={description}

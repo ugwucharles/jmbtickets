@@ -14,12 +14,42 @@ export interface ScanFeedbackState {
   tierName?: string | null;
   bookingReference?: string | null;
   checkedInAt?: string | null;
+  ticketEventId?: string | null;
   ticketEventTitle?: string | null;
 }
 
 interface ScanFeedbackAnimationProps {
   feedback: ScanFeedbackState | null;
   onDismiss: () => void;
+  canSwitchToTicketEvent?: boolean;
+  onSwitchEvent?: (eventId: string) => void;
+}
+
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  try {
+    if (sharedAudioCtx && sharedAudioCtx.state !== "closed") {
+      if (sharedAudioCtx.state === "suspended") {
+        void sharedAudioCtx.resume().catch(() => {});
+      }
+      return sharedAudioCtx;
+    }
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return null;
+    sharedAudioCtx = new AudioCtx();
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+export function warmScanAudio(): void {
+  void getSharedAudioContext();
 }
 
 function playScanCue(tone: "success" | "warning" | "error") {
@@ -28,31 +58,32 @@ function playScanCue(tone: "success" | "warning" | "error") {
   // Tactile vibration for mobile door scanners (Android)
   try {
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      if (tone === "success") navigator.vibrate(70);
-      else if (tone === "warning") navigator.vibrate([100, 60, 100]);
-      else navigator.vibrate([160, 70, 160]);
+      if (tone === "success") navigator.vibrate(65);
+      else if (tone === "warning") navigator.vibrate([90, 50, 90]);
+      else navigator.vibrate([150, 60, 150]);
     }
   } catch {
     // Ignore unsupported vibration APIs
   }
 
-  // Crisp Web Audio chime (gracefully no-ops if browser hasn't unlocked audio)
+  // Crisp zero-latency Web Audio chime using warm shared AudioContext
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
-    const beep = (freq: number, startOffset: number, duration: number, type: OscillatorType) => {
+    const beep = (
+      freq: number,
+      startOffset: number,
+      duration: number,
+      type: OscillatorType
+    ) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now + startOffset);
       gain.gain.setValueAtTime(0.001, now + startOffset);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + startOffset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + startOffset + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -61,19 +92,15 @@ function playScanCue(tone: "success" | "warning" | "error") {
     };
 
     if (tone === "success") {
-      beep(587.33, 0, 0.14, "sine"); // D5
-      beep(880, 0.11, 0.22, "sine"); // A5
+      beep(587.33, 0, 0.12, "sine"); // D5
+      beep(880, 0.09, 0.18, "sine"); // A5
     } else if (tone === "warning") {
-      beep(440, 0, 0.13, "triangle");
-      beep(440, 0.17, 0.16, "triangle");
+      beep(440, 0, 0.11, "triangle");
+      beep(440, 0.14, 0.14, "triangle");
     } else {
-      beep(310, 0, 0.18, "sawtooth");
-      beep(210, 0.16, 0.26, "sawtooth");
+      beep(310, 0, 0.15, "sawtooth");
+      beep(210, 0.13, 0.22, "sawtooth");
     }
-
-    setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 600);
   } catch {
     // Audio playback optional
   }
@@ -82,284 +109,240 @@ function playScanCue(tone: "success" | "warning" | "error") {
 export function ScanFeedbackAnimation({
   feedback,
   onDismiss,
+  canSwitchToTicketEvent = false,
+  onSwitchEvent,
 }: ScanFeedbackAnimationProps) {
   useEffect(() => {
     if (!feedback) return;
-
     playScanCue(feedback.tone);
+  }, [feedback]);
 
-    const autoCloseMs = feedback.tone === "success" ? 2400 : 3400;
-    const timer = window.setTimeout(() => {
-      onDismiss();
-    }, autoCloseMs);
-
-    return () => window.clearTimeout(timer);
+  useEffect(() => {
+    if (!feedback) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Enter") {
+        e.preventDefault();
+        onDismiss();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [feedback, onDismiss]);
 
   if (!feedback) return null;
 
   const isSuccess = feedback.tone === "success";
   const isWarning = feedback.tone === "warning";
-  const durationMs = isSuccess ? 2400 : 3400;
+
+  const hasTicketDetails = Boolean(
+    feedback.attendeeName ||
+      feedback.tierName ||
+      feedback.ticketNumber ||
+      feedback.bookingReference
+  );
+
+  const modalTitle = isSuccess
+    ? "Verified"
+    : isWarning
+    ? "Already Scanned"
+    : feedback.heading;
 
   return (
     <div
       key={feedback.id}
-      role="status"
+      role="dialog"
+      aria-modal="true"
       aria-live="assertive"
       onClick={onDismiss}
-      className={`fixed inset-0 z-50 flex items-center justify-center p-5 backdrop-blur-md cursor-pointer select-none ${
-        isSuccess
-          ? "bg-emerald-950/80"
-          : isWarning
-          ? "bg-amber-950/80"
-          : "bg-red-950/85"
-      }`}
-      style={{ animation: "scanFadeIn 180ms ease-out forwards" }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-[#14100c]/45 backdrop-blur-[2px] select-none"
+      style={{ animation: "v2ScanFadeIn 80ms ease-out forwards" }}
     >
       <style>{`
-        @keyframes scanFadeIn {
+        @keyframes v2ScanFadeIn {
           from { opacity: 0; }
           to { opacity: 1; }
         }
-        @keyframes scanPopIn {
-          0% { opacity: 0; transform: scale(0.76) translateY(12px); }
-          65% { opacity: 1; transform: scale(1.03) translateY(-2px); }
+        @keyframes v2ScanPop {
+          0% { opacity: 0; transform: scale(0.9) translateY(4px); }
           100% { opacity: 1; transform: scale(1) translateY(0); }
         }
-        @keyframes scanShake {
+        @keyframes v2ScanShake {
           0%, 100% { transform: translateX(0); }
-          15% { transform: translateX(-10px); }
-          30% { transform: translateX(9px); }
-          45% { transform: translateX(-7px); }
-          60% { transform: translateX(6px); }
-          75% { transform: translateX(-3px); }
+          18% { transform: translateX(-7px); }
+          36% { transform: translateX(6px); }
+          54% { transform: translateX(-4px); }
+          72% { transform: translateX(3px); }
         }
-        @keyframes scanPulseRing {
-          0% { transform: scale(0.85); opacity: 0.7; }
-          100% { transform: scale(1.75); opacity: 0; }
-        }
-        @keyframes scanStrokeDraw {
+        @keyframes v2StrokeDraw {
           from { stroke-dashoffset: 100; }
           to { stroke-dashoffset: 0; }
-        }
-        @keyframes scanWarnBounce {
-          0%, 100% { transform: scale(1); }
-          35% { transform: scale(1.14); }
-          65% { transform: scale(0.95); }
-        }
-        @keyframes scanProgress {
-          from { transform: scaleX(1); }
-          to { transform: scaleX(0); }
         }
       `}</style>
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`relative w-full max-w-sm rounded-2xl bg-paper shadow-2xl border-2 overflow-hidden ${
-          isSuccess
-            ? "border-emerald-500"
-            : isWarning
-            ? "border-amber"
-            : "border-red-500"
-        }`}
+        className="relative w-full max-w-[380px] rounded-[16px] border p-6 sm:p-7 text-center shadow-[0_24px_60px_rgba(0,0,0,0.22)] bg-[#ffffff] border-[#e7e0d6] text-[#14100c]"
         style={{
           animation: isSuccess
-            ? "scanPopIn 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards"
-            : isWarning
-            ? "scanPopIn 280ms ease-out forwards"
-            : "scanPopIn 220ms ease-out forwards, scanShake 440ms ease-in-out 100ms",
+            ? "v2ScanPop 130ms cubic-bezier(0.22, 1, 0.36, 1) forwards"
+            : "v2ScanPop 120ms ease-out forwards, v2ScanShake 300ms ease-in-out 50ms",
         }}
       >
-        {/* Top Accent Banner */}
-        <div
-          className={`px-6 pt-8 pb-6 flex flex-col items-center text-center ${
-            isSuccess
-              ? "bg-emerald-600 text-white"
-              : isWarning
-              ? "bg-amber text-plate"
-              : "bg-red-600 text-white"
-          }`}
-        >
-          {/* Animated Icon Container */}
-          <div className="relative w-22 h-22 flex items-center justify-center mb-4">
-            <span
-              className={`absolute inset-0 rounded-full ${
-                isSuccess
-                  ? "bg-white/30"
-                  : isWarning
-                  ? "bg-plate/20"
-                  : "bg-white/25"
-              }`}
-              style={{
-                animation: "scanPulseRing 1s cubic-bezier(0, 0, 0.2, 1) infinite",
-              }}
-            />
-            <div
-              className={`relative w-20 h-20 rounded-full flex items-center justify-center shadow-lg ${
-                isSuccess
-                  ? "bg-white text-emerald-600"
-                  : isWarning
-                  ? "bg-plate text-amber"
-                  : "bg-white text-red-600"
-              }`}
-              style={
-                isWarning
-                  ? { animation: "scanWarnBounce 650ms ease-in-out 120ms" }
-                  : undefined
-              }
-            >
-              {isSuccess ? (
-                <svg
-                  className="w-11 h-11"
-                  viewBox="0 0 48 48"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path
-                    d="M11 25.5L20 34.5L37 15.5"
-                    strokeDasharray="100"
-                    strokeDashoffset="0"
-                    style={{ animation: "scanStrokeDraw 420ms ease-out forwards" }}
-                  />
-                </svg>
-              ) : isWarning ? (
-                <svg
-                  className="w-11 h-11"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M12 9v4" />
-                  <path d="M12 17h.01" />
-                  <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                </svg>
-              ) : (
-                <svg
-                  className="w-11 h-11"
-                  viewBox="0 0 48 48"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                >
-                  <path
-                    d="M14 14L34 34"
-                    strokeDasharray="100"
-                    style={{ animation: "scanStrokeDraw 280ms ease-out forwards" }}
-                  />
-                  <path
-                    d="M34 14L14 34"
-                    strokeDasharray="100"
-                    style={{
-                      animation: "scanStrokeDraw 280ms ease-out 120ms both",
-                    }}
-                  />
-                </svg>
-              )}
-            </div>
-          </div>
-
-          <span
-            className={`text-[11px] font-extrabold uppercase tracking-[0.18em] px-2.5 py-0.5 rounded-full mb-1.5 ${
+        {/* Classic SweetAlert-style animated status circle */}
+        <div className="flex justify-center mb-4">
+          <div
+            className={`w-[78px] h-[78px] rounded-full border-[4px] flex items-center justify-center ${
               isSuccess
-                ? "bg-white/20 text-white"
+                ? "border-[#0f8000]/25 bg-[#0f8000]/8 text-[#0f8000]"
                 : isWarning
-                ? "bg-plate/15 text-plate"
-                : "bg-white/20 text-white"
+                ? "border-[#d97706]/30 bg-[#f5b93c]/15 text-[#b45309]"
+                : "border-[#c22e0a]/25 bg-[#c22e0a]/8 text-[#c22e0a]"
             }`}
           >
-            {isSuccess
-              ? "CHECK-IN CONFIRMED"
-              : isWarning
-              ? "ALREADY SCANNED"
-              : feedback.code.replace(/_/g, " ")}
-          </span>
-
-          <h2 className="font-display text-2xl font-extrabold leading-tight">
-            {isSuccess
-              ? "Access Granted"
-              : isWarning
-              ? "Already Used"
-              : feedback.heading}
-          </h2>
+            {isSuccess ? (
+              <svg
+                className="w-10 h-10"
+                viewBox="0 0 48 48"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path
+                  d="M12 25.5L20.5 34L36.5 16"
+                  strokeDasharray="100"
+                  style={{ animation: "v2StrokeDraw 380ms ease-out forwards" }}
+                />
+              </svg>
+            ) : isWarning ? (
+              <svg
+                className="w-10 h-10"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 8v5" />
+                <path d="M12 16.5h.01" />
+                <circle cx="12" cy="12" r="9.5" />
+              </svg>
+            ) : (
+              <svg
+                className="w-10 h-10"
+                viewBox="0 0 48 48"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+              >
+                <path
+                  d="M15 15L33 33"
+                  strokeDasharray="100"
+                  style={{ animation: "v2StrokeDraw 240ms ease-out forwards" }}
+                />
+                <path
+                  d="M33 15L15 33"
+                  strokeDasharray="100"
+                  style={{
+                    animation: "v2StrokeDraw 240ms ease-out 110ms both",
+                  }}
+                />
+              </svg>
+            )}
+          </div>
         </div>
 
-        {/* Details Body */}
-        <div className="p-5 space-y-3 text-center">
-          {feedback.attendeeName && (
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-ink-muted font-semibold">
-                Attendee
-              </p>
-              <p className="font-display text-lg font-bold text-ink">
-                {feedback.attendeeName}
-              </p>
-            </div>
-          )}
+        {/* Heading */}
+        <h2
+          className="font-display text-[1.5rem] font-bold tracking-[-0.02em] leading-tight"
+        >
+          {modalTitle}
+        </h2>
 
-          {(feedback.tierName || feedback.ticketNumber) && (
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+        {/* Sub-message for non-success or fallback when no attendee info */}
+        {(!isSuccess || !hasTicketDetails) && feedback.message && (
+          <p className="mt-1.5 text-sm leading-relaxed text-[#4a423a]">
+            {feedback.message}
+          </p>
+        )}
+
+        {/* Modern Attendee & Ticket Details Card */}
+        {hasTicketDetails && (
+          <div className="mt-4 rounded-[12px] border p-3.5 text-center space-y-2 bg-[#faf7f2] border-[#e7e0d6]">
+            {feedback.attendeeName && (
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#7a7068]">
+                  Attendee
+                </div>
+                <div className="font-display text-lg font-bold leading-snug">
+                  {feedback.attendeeName}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
               {feedback.tierName && (
-                <span className="badge-v2 badge-v2--neutral font-bold">
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border bg-[#f5b93c]/25 text-[#14100c] border-[#f5b93c]/50">
                   {feedback.tierName}
                 </span>
               )}
               {feedback.ticketNumber && (
-                <span className="font-mono text-ink-muted bg-paper-alt px-2 py-0.5 rounded-xs border border-line">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-xs border bg-white text-[#4a423a] border-[#e7e0d6]">
                   {feedback.ticketNumber}
                 </span>
               )}
             </div>
-          )}
 
-          {isWarning && feedback.checkedInAt && (
-            <p className="text-xs font-semibold text-amber-deep bg-amber/15 border border-amber/40 rounded-sm py-2 px-3">
-              Previously checked in: {formatEventDateTime(feedback.checkedInAt)} (WAT)
-            </p>
-          )}
+            {feedback.bookingReference && (
+              <div className="text-[11px] font-mono text-[#7a7068]">
+                Ref: {feedback.bookingReference}
+              </div>
+            )}
+          </div>
+        )}
 
-          {!isSuccess && (
-            <p className="text-xs text-ink-soft leading-relaxed">
-              {feedback.message}
-            </p>
-          )}
+        {/* Duplicate scan timestamp highlight */}
+        {isWarning && feedback.checkedInAt && (
+          <div className="mt-3 rounded-[10px] border px-3 py-2 text-xs font-semibold bg-[#fef9ec] border-[#f5b93c]/50 text-[#7a5200]">
+            Checked in earlier: {formatEventDateTime(feedback.checkedInAt)} (WAT)
+          </div>
+        )}
 
-          {feedback.ticketEventTitle && (
-            <p className="text-xs font-bold text-critical">
-              Belongs to: {feedback.ticketEventTitle}
-            </p>
-          )}
+        {/* Wrong-event callout + 1-tap switch if authorized */}
+        {feedback.ticketEventTitle && (
+          <div className="mt-3 rounded-[10px] border px-3 py-2 text-xs font-semibold bg-[#fdecea] border-[#c22e0a]/25 text-[#c22e0a]">
+            Ticket belongs to: {feedback.ticketEventTitle}
+          </div>
+        )}
+
+        {/* Action buttons */}
+        <div className="mt-5 space-y-2">
+          {canSwitchToTicketEvent &&
+            feedback.ticketEventId &&
+            onSwitchEvent && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchEvent(feedback.ticketEventId!);
+                  onDismiss();
+                }}
+                className="w-full rounded-[10px] py-2.5 px-4 text-sm font-semibold border transition-colors cursor-pointer bg-[#faf7f2] border-[#e7e0d6] text-[#14100c] hover:bg-[#f2ece2]"
+              >
+                Switch to &ldquo;{feedback.ticketEventTitle}&rdquo;
+              </button>
+            )}
 
           <button
             type="button"
+            autoFocus
             onClick={onDismiss}
-            className="btn-v2 btn-v2--ink w-full btn-v2--sm mt-1"
+            className="w-full rounded-[10px] bg-[#f5b93c] hover:bg-[#e2a51f] active:scale-[0.99] text-[#14100c] font-semibold text-[15px] py-2.5 px-4 transition-all cursor-pointer"
           >
-            Scan Next Ticket
+            OK
           </button>
-        </div>
-
-        {/* Auto-dismiss progress bar */}
-        <div className="h-1.5 w-full bg-paper-deep overflow-hidden">
-          <div
-            className={`h-full origin-left ${
-              isSuccess
-                ? "bg-emerald-600"
-                : isWarning
-                ? "bg-amber"
-                : "bg-red-600"
-            }`}
-            style={{
-              animation: `scanProgress ${durationMs}ms linear forwards`,
-            }}
-          />
         </div>
       </div>
     </div>

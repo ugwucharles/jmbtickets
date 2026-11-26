@@ -66,7 +66,7 @@
   --dashboard-bg: #f6f4ee;
 }
 
-/* Scoped legacy v2 light & dark tokens for Admin and Organizer dashboard shells */
+/* Scoped legacy v2 light tokens for Admin and Organizer dashboard shells */
 [data-dashboard-theme="light"] {
   --dashboard-bg: #f6f4ee;
   --color-paper: #ffffff;
@@ -87,29 +87,6 @@
   --color-critical-soft: #fdecea;
   --color-notice: #8a5a12;
   --color-notice-soft: #fdf3e3;
-}
-
-[data-dashboard-theme="dark"] {
-  --dashboard-bg: #0f0f0e;
-  --color-paper: #171714;
-  --color-paper-alt: #131311;
-  --color-paper-deep: #1e1e1b;
-  --color-ink: #f4f3f0;
-  --color-ink-soft: #c4c1b9;
-  --color-ink-muted: #9d9b94;
-  --color-ink-faint: #75726b;
-  --color-line: #2e2d29;
-  --color-line-strong: #3d3b36;
-  --color-accent: #f5b93c;
-  --color-accent-hover: #f7c948;
-  --color-amber-tint: #2a2113;
-  --color-positive: #5cc196;
-  --color-positive-soft: #12271e;
-  --color-critical: #ef8578;
-  --color-critical-soft: #2d1715;
-  --color-notice: #e0b45c;
-  --color-notice-soft: #2a2113;
-  color-scheme: dark;
 }
 
 .dashboard-canvas {
