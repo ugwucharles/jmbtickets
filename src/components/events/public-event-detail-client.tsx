@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { SafeHtmlDescription } from "@/components/events/safe-html-description";
 import { EventCountdown } from "@/components/events/event-countdown";
+import { EventShareBar } from "@/components/events/event-share-bar";
 import { formatEventDate, formatEventTime, formatMoney } from "@/lib/format";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
 
@@ -331,8 +332,8 @@ export function PublicEventDetailClient({
               </div>
             </div>
 
-            {/* Host Section */}
-            <div className="pt-4 border-t border-line flex items-center justify-between flex-wrap gap-4">
+            {/* Host & Share Section */}
+            <div className="pt-4 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-paper-deep border border-line-strong flex items-center justify-center font-bold text-xs text-ink uppercase">
                   {event.organizer.organizationName.charAt(0)}
@@ -346,6 +347,17 @@ export function PublicEventDetailClient({
                   </span>
                 </div>
               </div>
+
+              <EventShareBar
+                title={event.title}
+                slug={event.slug}
+                startsAt={event.startsAt}
+                location={
+                  event.isOnline
+                    ? "Online Event"
+                    : [event.venue, event.city].filter(Boolean).join(", ")
+                }
+              />
             </div>
           </div>
         </div>
