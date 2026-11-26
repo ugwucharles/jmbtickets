@@ -528,28 +528,41 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* High-Contrast Black & Gold CTA */}
-        <section className="py-20 bg-plate text-white relative overflow-hidden">
+        {/* High-Contrast Black & Gold CTA with Legacy Festival Crowd Background */}
+        <section className="py-24 sm:py-28 bg-plate text-white relative overflow-hidden border-y border-white/10">
+          {/* Background image & dark overlay matching Hero */}
+          <div className="absolute inset-0 z-0">
+            <Image
+              src="/images/organizers-bg.jpg"
+              alt="Packed JMBTicket live event crowd under golden festival lights"
+              fill
+              sizes="100vw"
+              className="object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-black/55" />
+            <div className="absolute inset-0 bg-gradient-to-t from-plate via-black/35 to-plate/45" />
+          </div>
+
           <div className="v2-container text-center space-y-6 max-w-3xl mx-auto relative z-10">
-            <span className="text-xs font-bold uppercase tracking-wider text-amber">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
               For Organizers
             </span>
-            <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-white leading-tight">
+            <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-white leading-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]">
               Ready to launch your next sold-out event?
             </h2>
-            <p className="text-plate-soft text-base leading-relaxed max-w-xl mx-auto">
+            <p className="text-white/90 text-base sm:text-lg leading-relaxed max-w-xl mx-auto drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
               Create your event in minutes, connect your verified Paystack subaccount, and monitor every ticket and naira in real time.
             </p>
             <div className="pt-2 flex flex-wrap justify-center gap-3">
               <Link
                 href="/organizer/events/new"
-                className="btn-v2 btn-v2--primary btn-v2--lg rounded-full"
+                className="btn-v2 btn-v2--primary btn-v2--lg rounded-full shadow-gold hover:scale-[1.02] transition-all"
               >
                 Create Your Event
               </Link>
               <Link
                 href="/events"
-                className="btn-v2 btn-v2--outline btn-v2--lg rounded-full !bg-transparent !text-white !border-white/20 hover:!border-amber"
+                className="btn-v2 btn-v2--outline btn-v2--lg rounded-full !bg-black/40 !text-white !border-white/35 hover:!bg-black/60 hover:!border-amber backdrop-blur-md shadow-lg"
               >
                 Browse Marketplace
               </Link>
