@@ -32,7 +32,7 @@ export interface ScannerActor {
 }
 
 export interface VerifyAndCheckInInput {
-  eventId: string;
+  eventId?: string;
   qrPayload?: string;
   ticketNumber?: string;
   deviceId?: string;
@@ -60,7 +60,7 @@ export interface ScanCheckInSuccess {
 
 type ScannedTicketRecord = IndividualTicket & {
   ticketType: { id: string; name: string };
-  event: { id: string; title: string };
+  event: { id: string; title: string; organizerId?: string; status?: EventStatus };
   booking: {
     id: string;
     bookingReference: string;
@@ -269,6 +269,8 @@ export class TicketScanService {
         updatedAt: Date;
         tierName: string;
         eventTitle: string;
+        eventOrganizerId: string;
+        eventStatus: EventStatus;
         bookingReference: string;
         bookingStatus: BookingStatus;
         requiresManualReview: boolean;
@@ -295,6 +297,8 @@ export class TicketScanService {
         t."updatedAt",
         tt.name AS "tierName",
         e.title AS "eventTitle",
+        e."organizerId" AS "eventOrganizerId",
+        e.status::text AS "eventStatus",
         b."bookingReference",
         b.status::text AS "bookingStatus",
         b."requiresManualReview"
@@ -329,7 +333,12 @@ export class TicketScanService {
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       ticketType: { id: r.ticketTypeId, name: r.tierName },
-      event: { id: r.eventId, title: r.eventTitle },
+      event: {
+        id: r.eventId,
+        title: r.eventTitle,
+        organizerId: r.eventOrganizerId,
+        status: r.eventStatus,
+      },
       booking: {
         id: r.bookingId,
         bookingReference: r.bookingReference,
@@ -575,7 +584,7 @@ export class TicketScanService {
 
     const ticketInclude = {
       ticketType: { select: { id: true, name: true } },
-      event: { select: { id: true, title: true } },
+      event: { select: { id: true, title: true, organizerId: true, status: true } },
       booking: {
         select: {
           id: true,
@@ -586,12 +595,31 @@ export class TicketScanService {
       },
     } as const;
 
-    // 2. Execute event authorization AND ticket/booking lookup in parallel (saves 1 full DB RTT).
+    // Basic actor role gate before any lookup in auto-detect mode (when eventId is omitted)
+    if (actor.role === UserRole.CUSTOMER) {
+      throw new ForbiddenError(
+        "Unauthorized scanner: Customer accounts are not permitted to scan tickets.",
+        "UNAUTHORIZED_SCANNER"
+      );
+    }
+    if (
+      actor.role !== UserRole.SUPER_ADMIN &&
+      actor.role !== UserRole.ADMIN &&
+      actor.role !== UserRole.ORGANIZER &&
+      actor.role !== UserRole.STAFF_SCANNER
+    ) {
+      throw new ForbiddenError(
+        "Unauthorized scanner: Insufficient permissions.",
+        "UNAUTHORIZED_SCANNER"
+      );
+    }
+
+    const explicitEventId = input.eventId?.trim() || null;
+
+    // 2. Execute event authorization (when explicit eventId is provided) AND ticket/booking lookup in parallel.
     // Auth result is always checked first before using or disclosing any ticket data.
     const canPrefetchTicket =
-      actor.role !== UserRole.CUSTOMER &&
-      Boolean(qrRaw || manualNumber) &&
-      !deferredQrError;
+      Boolean(qrRaw || manualNumber) && !deferredQrError;
 
     const legacyBookingRef = legacyMatch ? legacyMatch[1].trim() : null;
     const legacySuffix = legacyMatch ? legacyMatch[2].trim() : null;
@@ -601,10 +629,9 @@ export class TicketScanService {
     const validLegacyIndex =
       legacyIndex === null || (legacyIndex >= 1 && Number.isInteger(legacyIndex));
 
-    const authPromise = this.assertAuthorizedScannerForEvent(
-      actor,
-      input.eventId
-    );
+    const authPromise = explicitEventId
+      ? this.assertAuthorizedScannerForEvent(actor, explicitEventId)
+      : Promise.resolve(null);
 
     const prefetchPromise: Promise<
       | { kind: "ticket"; ticket: ScannedTicketRecord | null }
@@ -653,7 +680,7 @@ export class TicketScanService {
     if (authSettled.status === "rejected") {
       throw authSettled.reason;
     }
-    const targetEvent = authSettled.value;
+    let targetEvent = authSettled.value;
 
     if (!qrRaw && !manualNumber) {
       throw new BadRequestError(
@@ -666,13 +693,13 @@ export class TicketScanService {
       if (deferredQrError instanceof BadRequestError) {
         if (deferredQrError.code === "INVALID_SIGNATURE") {
           console.warn("[scanner] INVALID_SIGNATURE", {
-            eventId: targetEvent.id,
+            eventId: targetEvent?.id ?? "auto",
             keyId: decodedQrEnvelope?.data.keyId,
             ticketNumber: decodedQrEnvelope?.data.ticketNumber,
           });
         } else if (deferredQrError.code === "MALFORMED_QR" && qrRaw) {
           console.warn("[scanner] MALFORMED_QR", {
-            eventId: targetEvent.id,
+            eventId: targetEvent?.id ?? "auto",
             qrLength: qrRaw.length,
             qrPreview: qrRaw.slice(0, 24),
           });
@@ -794,7 +821,7 @@ export class TicketScanService {
     }
 
     if (!ticketRecord) {
-      if (verifiedQrData && verifiedQrData.eventId !== targetEvent.id) {
+      if (targetEvent && verifiedQrData && verifiedQrData.eventId !== targetEvent.id) {
         throw new ConflictError(
           "Ticket belongs to another event.",
           "WRONG_EVENT",
@@ -805,6 +832,64 @@ export class TicketScanService {
         `Ticket "${lookupTicketNumber}" was not found.`,
         "TICKET_NOT_FOUND"
       );
+    }
+
+    // Auto-detect mode (no explicit eventId provided): authorize the scanner strictly against
+    // the ticket's own event BEFORE disclosing any ticket state or performing check-in.
+    if (!targetEvent) {
+      if (
+        actor.role === UserRole.SUPER_ADMIN ||
+        actor.role === UserRole.ADMIN
+      ) {
+        targetEvent = {
+          id: ticketRecord.event.id,
+          title: ticketRecord.event.title,
+          organizerId: ticketRecord.event.organizerId ?? "",
+          status: ticketRecord.event.status ?? EventStatus.PUBLISHED,
+        };
+      } else if (
+        actor.role === UserRole.ORGANIZER &&
+        ticketRecord.event.organizerId
+      ) {
+        if (actor.organizerProfile?.id !== ticketRecord.event.organizerId) {
+          throw new ForbiddenError(
+            "Unauthorized scanner: You can only scan tickets for your own events.",
+            "UNAUTHORIZED_SCANNER"
+          );
+        }
+        const orgProfile =
+          actor.organizerProfile.isSuspended !== undefined
+            ? {
+                isSuspended: actor.organizerProfile.isSuspended,
+                suspendedReason: actor.organizerProfile.suspendedReason ?? null,
+              }
+            : await prisma.organizerProfile.findUnique({
+                where: { id: ticketRecord.event.organizerId },
+                select: {
+                  isSuspended: true,
+                  suspendedReason: true,
+                },
+              });
+        if (orgProfile?.isSuspended) {
+          throw new ForbiddenError(
+            orgProfile.suspendedReason
+              ? `Organizer account is suspended: ${orgProfile.suspendedReason}`
+              : "Your organizer account is suspended and cannot perform organizer operations.",
+            "ORGANIZER_SUSPENDED"
+          );
+        }
+        targetEvent = {
+          id: ticketRecord.event.id,
+          title: ticketRecord.event.title,
+          organizerId: ticketRecord.event.organizerId,
+          status: ticketRecord.event.status ?? EventStatus.PUBLISHED,
+        };
+      } else {
+        targetEvent = await this.assertAuthorizedScannerForEvent(
+          actor,
+          ticketRecord.eventId
+        );
+      }
     }
 
     const isMigratedLegacyTicketRecord =
@@ -1078,6 +1163,7 @@ export class TicketScanService {
           attendeeName: ticketRecord.attendeeName,
           tierName: ticketRecord.ticketType.name,
           bookingReference: ticketRecord.booking.bookingReference,
+          eventTitle: ticketRecord.event.title,
         }
       );
     }

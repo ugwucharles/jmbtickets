@@ -55,6 +55,7 @@ interface ScanOutcomeDisplay {
   ticketNumber?: string;
   attendeeName?: string | null;
   tierName?: string | null;
+  eventTitle?: string | null;
   bookingReference?: string | null;
   checkedInAt?: string | null;
   ticketEventId?: string | null;
@@ -120,6 +121,8 @@ function mapApiErrorToOutcome(
           : null,
       tierName:
         typeof details?.tierName === "string" ? details.tierName : null,
+      eventTitle:
+        typeof details?.eventTitle === "string" ? details.eventTitle : null,
       bookingReference:
         typeof details?.bookingReference === "string"
           ? details.bookingReference
@@ -212,7 +215,8 @@ export default function QRScannerPage() {
   const [navMenuOpen, setNavMenuOpen] = useState(false);
 
   const [events, setEvents] = useState<ScannableEvent[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState("");
+  const [lockedEventId, setLockedEventId] = useState("");
+  const [historyEventId, setHistoryEventId] = useState("");
   const [loadingEvents, setLoadingEvents] = useState(true);
   const [unauthorizedMessage, setUnauthorizedMessage] = useState<string | null>(
     null
@@ -252,11 +256,7 @@ export default function QRScannerPage() {
     useState<ScanFeedbackState | null>(null);
   const feedbackSeqRef = useRef(0);
 
-  // Recent scan summary & collapsible drawer
-  const [summary, setSummary] = useState<{
-    totalValidAndUsed: number;
-    checkedInCount: number;
-  } | null>(null);
+  // Collapsible recent scans drawer
   const [recentScans, setRecentScans] = useState<RecentScanItem[]>([]);
   const [showRecentActivity, setShowRecentActivity] = useState(false);
 
@@ -269,11 +269,6 @@ export default function QRScannerPage() {
     }
     return null;
   }, [user?.role]);
-
-  const selectedEvent = useMemo(
-    () => events.find((e) => e.id === selectedEventId) || null,
-    [events, selectedEventId]
-  );
 
   const presentScanOutcome = useCallback((outcome: ScanOutcomeDisplay) => {
     setLastOutcome(outcome);
@@ -305,7 +300,6 @@ export default function QRScannerPage() {
       );
       const json = await res.json();
       if (res.ok && json.success && json.data) {
-        setSummary(json.data.summary);
         setRecentScans(json.data.scans || []);
       }
     } catch {
@@ -344,9 +338,15 @@ export default function QRScannerPage() {
         const list = (json.data || []) as ScannableEvent[];
         setEvents(list);
         if (list.length > 0) {
-          const initial = pickBestInitialEventId(list, requestedEventId);
-          setSelectedEventId(initial);
-          void loadEventScans(initial);
+          if (requestedEventId && list.some((e) => e.id === requestedEventId)) {
+            setLockedEventId(requestedEventId);
+          }
+          const initialHistoryEvent = pickBestInitialEventId(
+            list,
+            requestedEventId
+          );
+          setHistoryEventId(initialHistoryEvent);
+          void loadEventScans(initialHistoryEvent);
         }
       })
       .catch(() => {
@@ -356,12 +356,6 @@ export default function QRScannerPage() {
       })
       .finally(() => setLoadingEvents(false));
   }, [loadEventScans]);
-
-  useEffect(() => {
-    if (selectedEventId) {
-      void loadEventScans(selectedEventId);
-    }
-  }, [selectedEventId, loadEventScans]);
 
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
@@ -411,16 +405,6 @@ export default function QRScannerPage() {
 
   const submitVerification = useCallback(
     async (params: { qrPayload?: string; ticketNumber?: string }) => {
-      if (!selectedEventId) {
-        presentScanOutcome({
-          tone: "error",
-          heading: "No Event Selected",
-          code: "EVENT_REQUIRED",
-          message: "Please choose an event before verifying a ticket.",
-        });
-        return;
-      }
-
       setVerifying(true);
       try {
         const res = await fetch("/api/scanner/scan", {
@@ -429,7 +413,7 @@ export default function QRScannerPage() {
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            eventId: selectedEventId,
+            ...(lockedEventId ? { eventId: lockedEventId } : {}),
             qrPayload: params.qrPayload,
             ticketNumber: params.ticketNumber,
             deviceId:
@@ -456,23 +440,12 @@ export default function QRScannerPage() {
             ticketNumber: ticket?.ticketNumber,
             attendeeName: ticket?.attendeeName,
             tierName: ticket?.tierName,
+            eventTitle: ticket?.eventTitle,
             bookingReference: ticket?.bookingReference,
             checkedInAt: ticket?.checkedInAt,
           });
           setManualTicketNumber("");
 
-          // Update live headcount & recent activity immediately from response (zero extra wait)
-          setSummary((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  checkedInCount: Math.min(
-                    prev.totalValidAndUsed,
-                    prev.checkedInCount + 1
-                  ),
-                }
-              : prev
-          );
           if (ticket?.ticketNumber) {
             setRecentScans((prev) => [
               {
@@ -501,8 +474,8 @@ export default function QRScannerPage() {
           );
         }
 
-        if (showRecentActivity) {
-          void loadEventScans(selectedEventId);
+        if (showRecentActivity && historyEventId) {
+          void loadEventScans(historyEventId);
         }
       } catch (err) {
         presentScanOutcome({
@@ -519,7 +492,13 @@ export default function QRScannerPage() {
         setVerifying(false);
       }
     },
-    [loadEventScans, presentScanOutcome, selectedEventId, showRecentActivity]
+    [
+      historyEventId,
+      loadEventScans,
+      lockedEventId,
+      presentScanOutcome,
+      showRecentActivity,
+    ]
   );
 
   useEffect(() => {
@@ -805,28 +784,6 @@ export default function QRScannerPage() {
       await submitVerification({ ticketNumber: value });
     }
   };
-
-  const handleSwitchEvent = useCallback((newEventId: string) => {
-    setSelectedEventId(newEventId);
-    setLastOutcome(null);
-    lastScannedRef.current = null;
-  }, []);
-
-  const canSwitchToTicketEvent = Boolean(
-    activeFeedback?.code === "WRONG_EVENT" &&
-      activeFeedback.ticketEventId &&
-      events.some((ev) => ev.id === activeFeedback.ticketEventId)
-  );
-
-  const statusBadgeLabel = verifying
-    ? "Verifying"
-    : activeFeedback
-    ? "Paused"
-    : cameraStatus === "active"
-    ? "Scanning"
-    : cameraStatus === "requesting"
-    ? "Starting"
-    : "Idle";
 
   const surfaceClass = "bg-[#faf7f2] text-[#14100c]";
   const paperClass = "bg-[#ffffff] border-[#e7e0d6]";
@@ -1128,49 +1085,7 @@ export default function QRScannerPage() {
               )}
             </div>
           ) : (
-            <div className="mt-5 mx-auto max-w-[500px] space-y-4">
-              {/* Compact Event Switcher + Live Checked-In Pill */}
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                {events.length > 1 ? (
-                  <div className="flex-1 min-w-0">
-                    <label htmlFor="scanner-event" className="sr-only">
-                      Event to scan
-                    </label>
-                    <select
-                      id="scanner-event"
-                      value={selectedEventId}
-                      onChange={(e) => handleSwitchEvent(e.target.value)}
-                      className="w-full rounded-[10px] border px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#f5b93c]/60 bg-[#ffffff] border-[#e7e0d6] text-[#14100c]"
-                    >
-                      {events.map((ev) => (
-                        <option key={ev.id} value={ev.id}>
-                          {ev.title} —{" "}
-                          {new Date(ev.startsAt).toLocaleDateString()}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : (
-                  <div
-                    className={`flex-1 min-w-0 rounded-[10px] border px-3 py-2 text-sm font-semibold truncate ${paperClass}`}
-                  >
-                    {selectedEvent?.title}
-                  </div>
-                )}
-
-                {summary && (
-                  <div
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold flex-shrink-0 ${paperClass} ${softTextClass}`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-[#0f8000]" />
-                    <span>
-                      {summary.checkedInCount} / {summary.totalValidAndUsed}{" "}
-                      checked in
-                    </span>
-                  </div>
-                )}
-              </div>
-
+            <div className="mt-6 mx-auto max-w-[500px] space-y-4">
               {/* Centered Legacy v2 #reader Card */}
               <section
                 aria-label="QR Code Scanner"
@@ -1178,19 +1093,11 @@ export default function QRScannerPage() {
               >
                 {/* Card Header (matches legacy #reader top bar) */}
                 <div
-                  className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[#f0ebe2]"
+                  className="px-5 py-3.5 border-b border-[#f0ebe2]"
                 >
                   <h2 className="font-display text-[1.125rem] font-bold tracking-[-0.01em]">
                     Scan QrCode
                   </h2>
-                  <span
-                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] bg-[#faf7f2] border-[#e7e0d6] text-[#7a7068]"
-                  >
-                    {cameraStatus === "active" && !activeFeedback && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#0f8000] animate-pulse" />
-                    )}
-                    {statusBadgeLabel}
-                  </span>
                 </div>
 
                 {/* Card Body */}
@@ -1464,15 +1371,17 @@ export default function QRScannerPage() {
                   <div
                     className="px-4 pb-4 pt-2 border-t space-y-2 border-[#f0ebe2]"
                   >
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => void loadEventScans(selectedEventId)}
-                        className="text-xs font-semibold text-[#8a5a00] hover:underline cursor-pointer"
-                      >
-                        Refresh
-                      </button>
-                    </div>
+                    {historyEventId && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => void loadEventScans(historyEventId)}
+                          className="text-xs font-semibold text-[#8a5a00] hover:underline cursor-pointer"
+                        >
+                          Refresh
+                        </button>
+                      </div>
+                    )}
 
                     {recentScans.length === 0 ? (
                       <p className={`text-xs py-2 text-center ${mutedTextClass}`}>
@@ -1540,8 +1449,6 @@ export default function QRScannerPage() {
       <ScanFeedbackAnimation
         feedback={activeFeedback}
         onDismiss={dismissFeedbackOverlay}
-        canSwitchToTicketEvent={canSwitchToTicketEvent}
-        onSwitchEvent={handleSwitchEvent}
       />
     </div>
   );

@@ -19,7 +19,7 @@ export const scanTicketSchema = z.object({
 
 export const scannerVerifySchema = z
   .object({
-    eventId: z.string().trim().min(1, "Event ID is required"),
+    eventId: z.string().trim().min(1).optional(),
     qrPayload: z.string().trim().optional(),
     ticketNumber: z.string().trim().optional(),
     deviceId: z.string().trim().max(120).optional(),

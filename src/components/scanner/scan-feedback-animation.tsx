@@ -12,6 +12,7 @@ export interface ScanFeedbackState {
   ticketNumber?: string;
   attendeeName?: string | null;
   tierName?: string | null;
+  eventTitle?: string | null;
   bookingReference?: string | null;
   checkedInAt?: string | null;
   ticketEventId?: string | null;
@@ -295,6 +296,12 @@ export function ScanFeedbackAnimation({
                 </span>
               )}
             </div>
+
+            {feedback.eventTitle && (
+              <div className="text-xs font-semibold text-[#4a423a]">
+                {feedback.eventTitle}
+              </div>
+            )}
 
             {feedback.bookingReference && (
               <div className="text-[11px] font-mono text-[#7a7068]">
