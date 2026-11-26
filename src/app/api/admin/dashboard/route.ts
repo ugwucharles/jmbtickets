@@ -19,5 +19,7 @@ function extractBearerToken(req: NextRequest): string | undefined {
 export const GET = withErrorHandler(async (req: NextRequest) => {
   await requireSuperAdminRole(extractBearerToken(req));
   const data = await AdminService.getDashboardOverview();
-  return apiSuccess(data);
+  const res = apiSuccess(data);
+  res.headers.set("Cache-Control", "no-store, max-age=0");
+  return res;
 });

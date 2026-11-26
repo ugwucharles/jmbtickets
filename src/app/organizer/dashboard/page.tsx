@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
@@ -117,6 +117,57 @@ export default function OrganizerDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const loadDashboardData = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const [dashJson, bookingsJson] = await Promise.all([
+          fetch("/api/organizer/dashboard", {
+            credentials: "include",
+            cache: "no-store",
+          }).then((res) => {
+            if (res.status === 401) {
+              window.location.href = "/login?redirect=/organizer/dashboard";
+              return null;
+            }
+            return res.json();
+          }),
+          fetch("/api/organizer/bookings", {
+            credentials: "include",
+            cache: "no-store",
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .catch(() => null),
+        ]);
+
+        if (dashJson) {
+          if (dashJson.success) {
+            setData(dashJson.data);
+          } else if (!silent) {
+            setError(
+              dashJson.error?.message || "Failed to load dashboard metrics."
+            );
+          }
+        }
+        if (bookingsJson?.success && Array.isArray(bookingsJson.data)) {
+          setRecentBookings(bookingsJson.data as OrganizerBookingItem[]);
+        }
+      } catch (err) {
+        if (!silent) {
+          setError(err instanceof Error ? err.message : "Network error");
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (authLoading) return;
     if (!user) {
@@ -127,38 +178,8 @@ export default function OrganizerDashboardPage() {
       setLoading(false);
       return;
     }
-
-    Promise.all([
-      fetch("/api/organizer/dashboard", { credentials: "include", cache: "no-store" }).then(
-        (res) => {
-          if (res.status === 401) {
-            window.location.href = "/login?redirect=/organizer/dashboard";
-            return null;
-          }
-          return res.json();
-        }
-      ),
-      fetch("/api/organizer/bookings", { credentials: "include", cache: "no-store" })
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null),
-    ])
-      .then(([dashJson, bookingsJson]) => {
-        if (dashJson) {
-          if (dashJson.success) {
-            setData(dashJson.data);
-          } else {
-            setError(dashJson.error?.message || "Failed to load dashboard metrics.");
-          }
-        }
-        if (bookingsJson?.success && Array.isArray(bookingsJson.data)) {
-          setRecentBookings(bookingsJson.data as OrganizerBookingItem[]);
-        }
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : "Network error");
-      })
-      .finally(() => setLoading(false));
-  }, [authLoading, user, canManage]);
+    void loadDashboardData(false);
+  }, [authLoading, user, canManage, loadDashboardData]);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -619,6 +640,16 @@ export default function OrganizerDashboardPage() {
         <BookingDetailModal
           bookingId={selectedBookingId}
           onClose={() => setSelectedBookingId(null)}
+          onUpdated={({ bookingId: updatedId, bookingStatus }) => {
+            if (bookingStatus) {
+              setRecentBookings((prev) =>
+                prev.map((b) =>
+                  b.id === updatedId ? { ...b, status: bookingStatus } : b
+                )
+              );
+            }
+            void loadDashboardData(true);
+          }}
         />
     </OrganizerShell>
   );

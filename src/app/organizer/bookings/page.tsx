@@ -298,6 +298,7 @@ function OrganizerBookingsContent() {
       <BookingDetailModal
         bookingId={selectedBookingId}
         onClose={() => setSelectedBookingId(null)}
+        onUpdated={() => void loadBookings()}
       />
     </OrganizerShell>
   );

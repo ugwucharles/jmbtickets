@@ -88,6 +88,7 @@ interface BookingDetailPayload {
 interface BookingDetailModalProps {
   bookingId: string | null;
   onClose: () => void;
+  onUpdated?: (info: { bookingId: string; bookingStatus?: string }) => void;
 }
 
 function getBookingBadge(status: string) {
@@ -122,6 +123,7 @@ function getTicketBadge(status: string) {
 export function BookingDetailModal({
   bookingId,
   onClose,
+  onUpdated,
 }: BookingDetailModalProps) {
   const [booking, setBooking] = useState<BookingDetailPayload | null>(null);
   const [loading, setLoading] = useState(false);
@@ -132,6 +134,13 @@ export function BookingDetailModal({
     text: string;
   } | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    setBooking(null);
+    setError(null);
+    setVerifyMsg(null);
+    setReloadTick(0);
+  }, [bookingId]);
 
   // Lock background page scroll while modal is open
   useEffect(() => {
@@ -166,10 +175,6 @@ export function BookingDetailModal({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    if (reloadTick === 0) {
-      setBooking(null);
-      setVerifyMsg(null);
-    }
 
     fetch(`/api/bookings/${encodeURIComponent(bookingId)}`, {
       credentials: "include",
@@ -233,6 +238,15 @@ export function BookingDetailModal({
         });
       }
       setReloadTick((t) => t + 1);
+      if (bookingId) {
+        onUpdated?.({
+          bookingId: json.data?.bookingId || bookingId,
+          bookingStatus:
+            typeof json.data?.bookingStatus === "string"
+              ? json.data.bookingStatus
+              : undefined,
+        });
+      }
     } catch (err) {
       setVerifyMsg({
         type: "error",

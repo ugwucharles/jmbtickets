@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
 import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
@@ -82,21 +82,36 @@ export default function SuperAdminOverviewPage() {
   const [auditPage, setAuditPage] = useState(1);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch("/api/admin/dashboard", { credentials: "include" })
-      .then((res) => res.json())
-      .then((json) => {
-        if (json.success) {
-          setData(json.data);
-        } else {
-          setError(json.error?.message || "Unable to load admin overview.");
-        }
-      })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : "Network error")
-      )
-      .finally(() => setLoading(false));
+  const loadDashboard = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
+    try {
+      const res = await fetch("/api/admin/dashboard", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (json.success) {
+        setData(json.data);
+      } else if (!silent) {
+        setError(json.error?.message || "Unable to load admin overview.");
+      }
+    } catch (err) {
+      if (!silent) {
+        setError(err instanceof Error ? err.message : "Network error");
+      }
+    } finally {
+      if (!silent) {
+        setLoading(false);
+      }
+    }
   }, []);
+
+  useEffect(() => {
+    void loadDashboard(false);
+  }, [loadDashboard]);
 
   const m = data?.metrics;
 
@@ -352,7 +367,15 @@ export default function SuperAdminOverviewPage() {
                             <p className="font-bold text-ink">
                               {formatNgn(item.totalAmount)}
                             </p>
-                            <span className="text-[11px] font-semibold text-accent uppercase">
+                            <span
+                              className={`text-[11px] font-semibold uppercase ${
+                                item.status === "CONFIRMED"
+                                  ? "text-positive"
+                                  : item.status === "PENDING"
+                                  ? "text-accent"
+                                  : "text-critical"
+                              }`}
+                            >
                               {item.status} · View →
                             </span>
                           </div>
@@ -465,6 +488,21 @@ export default function SuperAdminOverviewPage() {
         <BookingDetailModal
           bookingId={selectedBookingId}
           onClose={() => setSelectedBookingId(null)}
+          onUpdated={({ bookingId: updatedId, bookingStatus }) => {
+            if (bookingStatus) {
+              setData((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      recentActivity: prev.recentActivity.map((b) =>
+                        b.id === updatedId ? { ...b, status: bookingStatus } : b
+                      ),
+                    }
+                  : prev
+              );
+            }
+            void loadDashboard(true);
+          }}
         />
       )}
     </AdminShell>
