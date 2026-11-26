@@ -31,10 +31,11 @@ export default function AdminPaymentAccountsPage() {
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [changingAccount, setChangingAccount] =
+    useState<AdminPaymentAccountItem | null>(null);
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -64,44 +65,28 @@ export default function AdminPaymentAccountsPage() {
     void loadAccounts();
   }, [loadAccounts]);
 
-  const updateAccount = async (
-    accountId: string,
-    payload: Record<string, unknown>
-  ) => {
-    setBusyId(accountId);
-    setError(null);
-    try {
-      const res = await fetch(`/api/admin/payment-accounts/${accountId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!json.success) {
-        setError(json.error?.message || "Failed to update payment account.");
-        return;
-      }
-      await loadAccounts();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
-    } finally {
-      setBusyId(null);
-    }
-  };
+  const modalOpen = addModalOpen || Boolean(changingAccount);
 
   return (
     <AdminShell
       title="Payment Accounts Inspection"
-      description="Inspect and provision organizer Paystack subaccounts without exposing gateway secret credentials."
-      actions={
-        <button
-          type="button"
-          onClick={() => setAddModalOpen(true)}
-          className="btn-v2 btn-v2--primary btn-v2--sm"
-        >
-          + Add Organizer Subaccount
-        </button>
+      description={
+        <div className="space-y-1.5">
+          <p>
+            Inspect and provision organizer Paystack subaccounts without exposing
+            gateway secret credentials.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setChangingAccount(null);
+              setAddModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:text-accent-hover hover:underline cursor-pointer"
+          >
+            + Add Organizer Subaccount
+          </button>
+        </div>
       }
     >
       {feedback && (
@@ -205,26 +190,13 @@ export default function AdminPaymentAccountsPage() {
               <div className="flex flex-wrap gap-2 shrink-0">
                 <button
                   type="button"
-                  disabled={busyId === acc.id}
-                  onClick={() =>
-                    void updateAccount(acc.id, { verifyWithProvider: true })
-                  }
+                  onClick={() => {
+                    setAddModalOpen(false);
+                    setChangingAccount(acc);
+                  }}
                   className="btn-v2 btn-v2--outline btn-v2--sm"
                 >
-                  Verify via Provider
-                </button>
-                <button
-                  type="button"
-                  disabled={busyId === acc.id}
-                  onClick={() =>
-                    void updateAccount(acc.id, {
-                      isVerified: !acc.isVerified,
-                      isPayoutEligible: !acc.isVerified,
-                    })
-                  }
-                  className="btn-v2 btn-v2--primary btn-v2--sm"
-                >
-                  {acc.isVerified ? "Mark Unverified" : "Approve Account"}
+                  Change
                 </button>
               </div>
             </div>
@@ -233,14 +205,41 @@ export default function AdminPaymentAccountsPage() {
       )}
 
       <AdminAddSubaccountModal
-        open={addModalOpen}
-        onClose={() => setAddModalOpen(false)}
+        open={modalOpen}
+        onClose={() => {
+          setAddModalOpen(false);
+          setChangingAccount(null);
+        }}
+        lockedOrganizer={
+          changingAccount
+            ? {
+                id: changingAccount.organizerId,
+                organizationName:
+                  changingAccount.organizer?.organizationName ||
+                  changingAccount.organizerId,
+              }
+            : undefined
+        }
+        replacingAccount={
+          changingAccount
+            ? {
+                id: changingAccount.id,
+                providerAccountId: changingAccount.providerAccountId,
+                accountName: changingAccount.accountName,
+                bankName: changingAccount.bankName,
+                accountNumberLast4: changingAccount.accountNumberLast4,
+              }
+            : undefined
+        }
         onCreated={(created) => {
+          const verb = changingAccount ? "updated" : "added";
           setFeedback(
             `Paystack subaccount ${created.providerAccountId} (${created.bankName || "Paystack"}${
               created.accountNumberLast4 ? ` ••••${created.accountNumberLast4}` : ""
-            }) added and verified.`
+            }) ${verb} and verified.`
           );
+          setChangingAccount(null);
+          setAddModalOpen(false);
           void loadAccounts();
         }}
       />

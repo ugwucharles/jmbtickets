@@ -40,6 +40,14 @@ interface AdminAddSubaccountModalProps {
   };
   /** Optional list of organizers when not locked; if omitted, the modal loads them automatically. */
   organizers?: AdminOrganizerSelectItem[];
+  /** When provided, switches the modal to Change/Replace mode for this existing account. */
+  replacingAccount?: {
+    id: string;
+    providerAccountId: string;
+    accountName?: string | null;
+    bankName?: string | null;
+    accountNumberLast4?: string | null;
+  };
 }
 
 export function AdminAddSubaccountModal({
@@ -48,6 +56,7 @@ export function AdminAddSubaccountModal({
   onCreated,
   lockedOrganizer,
   organizers: providedOrganizers,
+  replacingAccount,
 }: AdminAddSubaccountModalProps) {
   const [mode, setMode] = useState<"CREATE_FROM_BANK" | "LINK_EXISTING_CODE">(
     "CREATE_FROM_BANK"
@@ -256,6 +265,7 @@ export function AdminAddSubaccountModal({
         bankCode,
         accountNumber: cleaned,
         isDefault: true,
+        ...(replacingAccount ? { replaceAccountId: replacingAccount.id } : {}),
       };
     } else {
       const cleanedCode = subaccountCode.trim();
@@ -268,6 +278,7 @@ export function AdminAddSubaccountModal({
         organizerId: targetOrgId,
         subaccountCode: cleanedCode,
         isDefault: true,
+        ...(replacingAccount ? { replaceAccountId: replacingAccount.id } : {}),
       };
     }
 
@@ -309,11 +320,26 @@ export function AdminAddSubaccountModal({
               id="add-subaccount-modal-title"
               className="font-display text-lg font-bold text-ink"
             >
-              Add Organizer Paystack Subaccount
+              {replacingAccount
+                ? "Change Organizer Payment Account"
+                : "Add Organizer Paystack Subaccount"}
             </h2>
             <p className="text-xs text-ink-muted mt-0.5">
-              Connect a verified Paystack settlement subaccount so ticket sales split
-              automatically to the organizer.
+              {replacingAccount ? (
+                <>
+                  Replacing{" "}
+                  <span className="font-semibold text-ink">
+                    {replacingAccount.bankName || "Paystack"}
+                    {replacingAccount.accountNumberLast4
+                      ? ` •••• ${replacingAccount.accountNumberLast4}`
+                      : ""}
+                  </span>{" "}
+                  ({replacingAccount.providerAccountId}) with a new verified
+                  settlement account.
+                </>
+              ) : (
+                "Connect a verified Paystack settlement subaccount so ticket sales split automatically to the organizer."
+              )}
             </p>
           </div>
           <button
@@ -537,6 +563,8 @@ export function AdminAddSubaccountModal({
             >
               {submitting
                 ? "Saving Subaccount..."
+                : replacingAccount
+                ? "Save Changed Account"
                 : mode === "CREATE_FROM_BANK"
                 ? "Create Paystack Subaccount"
                 : "Verify & Link Subaccount"}

@@ -65,7 +65,7 @@ export interface ProfileDropdownLink {
 export interface LegacyDashboardShellProps {
   ariaLabel: string;
   title: string;
-  description?: string;
+  description?: React.ReactNode;
   actions?: React.ReactNode;
   children: React.ReactNode;
   identity: {
@@ -820,9 +820,9 @@ export function LegacyDashboardShell({
                 {title}
               </h1>
               {description && (
-                <p className="text-sm text-ink-muted mt-1 leading-relaxed">
+                <div className="text-sm text-ink-muted mt-1 leading-relaxed">
                   {description}
-                </p>
+                </div>
               )}
             </div>
             {actions && (

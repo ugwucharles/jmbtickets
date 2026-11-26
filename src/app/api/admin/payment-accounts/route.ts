@@ -24,6 +24,7 @@ const adminCreateSubaccountSchema = z.discriminatedUnion("mode", [
         .trim()
         .regex(/^\d{10}$/, "Nigerian account number must be exactly 10 digits."),
       isDefault: z.boolean().optional().default(true),
+      replaceAccountId: z.string().trim().min(1).optional(),
     })
     .strict(),
   z
@@ -38,6 +39,7 @@ const adminCreateSubaccountSchema = z.discriminatedUnion("mode", [
           "Enter a valid Paystack subaccount code starting with ACCT_."
         ),
       isDefault: z.boolean().optional().default(true),
+      replaceAccountId: z.string().trim().min(1).optional(),
     })
     .strict(),
 ]);
@@ -103,6 +105,22 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     );
   }
 
+  let accountToReplace: { id: string; providerAccountId: string } | null = null;
+  if (input.replaceAccountId) {
+    accountToReplace = await prisma.paymentAccount.findFirst({
+      where: {
+        id: input.replaceAccountId,
+        organizerId: organizer.id,
+      },
+      select: { id: true, providerAccountId: true },
+    });
+    if (!accountToReplace) {
+      throw new NotFoundError(
+        "The existing payment account to replace was not found for this organizer."
+      );
+    }
+  }
+
   if (input.mode === "CREATE_FROM_BANK") {
     const banks = await PaystackBankService.listNigerianBanks();
     const authoritativeBank = banks.find((b) => b.code === input.bankCode);
@@ -139,10 +157,18 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       verifyWithProvider: true,
     });
 
+    if (accountToReplace && accountToReplace.id !== created.id) {
+      await prisma.paymentAccount.delete({
+        where: { id: accountToReplace.id },
+      });
+    }
+
     await prisma.auditLog.create({
       data: {
         userId: admin.id,
-        action: "ADMIN_PROVISIONED_ORGANIZER_SUBACCOUNT",
+        action: accountToReplace
+          ? "ADMIN_CHANGED_ORGANIZER_SUBACCOUNT"
+          : "ADMIN_PROVISIONED_ORGANIZER_SUBACCOUNT",
         entityType: "PaymentAccount",
         entityId: created.id,
         metadata: {
@@ -151,6 +177,12 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
           organizationName: organizer.organizationName,
           subaccountCode: created.providerAccountId,
           bankName: authoritativeBank.name,
+          ...(accountToReplace
+            ? {
+                replacedAccountId: accountToReplace.id,
+                replacedSubaccountCode: accountToReplace.providerAccountId,
+              }
+            : {}),
         },
       },
     });
@@ -186,10 +218,18 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     verifyWithProvider: true,
   });
 
+  if (accountToReplace && accountToReplace.id !== created.id) {
+    await prisma.paymentAccount.delete({
+      where: { id: accountToReplace.id },
+    });
+  }
+
   await prisma.auditLog.create({
     data: {
       userId: admin.id,
-      action: "ADMIN_PROVISIONED_ORGANIZER_SUBACCOUNT",
+      action: accountToReplace
+        ? "ADMIN_CHANGED_ORGANIZER_SUBACCOUNT"
+        : "ADMIN_PROVISIONED_ORGANIZER_SUBACCOUNT",
       entityType: "PaymentAccount",
       entityId: created.id,
       metadata: {
@@ -197,6 +237,12 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         organizerId: organizer.id,
         organizationName: organizer.organizationName,
         subaccountCode: created.providerAccountId,
+        ...(accountToReplace
+          ? {
+              replacedAccountId: accountToReplace.id,
+              replacedSubaccountCode: accountToReplace.providerAccountId,
+            }
+          : {}),
       },
     },
   });
