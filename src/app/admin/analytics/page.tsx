@@ -129,8 +129,8 @@ export default function AdminAnalyticsPage() {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-end gap-2">
-          <div>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-full sm:w-[155px]">
             <label className="text-[11px] font-semibold text-ink-muted block mb-1">
               From
             </label>
@@ -138,10 +138,10 @@ export default function AdminAnalyticsPage() {
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="input-v2 text-xs"
+              className="input-v2 h-9 px-2.5 py-1.5 text-xs"
             />
           </div>
-          <div>
+          <div className="w-full sm:w-[155px]">
             <label className="text-[11px] font-semibold text-ink-muted block mb-1">
               To
             </label>
@@ -149,13 +149,13 @@ export default function AdminAnalyticsPage() {
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="input-v2 text-xs"
+              className="input-v2 h-9 px-2.5 py-1.5 text-xs"
             />
           </div>
           <button
             type="button"
             onClick={() => void loadAnalytics()}
-            className="btn-v2 btn-v2--ink btn-v2--sm"
+            className="btn-v2 btn-v2--ink btn-v2--sm h-9"
           >
             Apply
           </button>
