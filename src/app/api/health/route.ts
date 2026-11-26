@@ -4,6 +4,7 @@ import { withErrorHandler } from "@/lib/api/error-handler";
 import { APP_CONFIG } from "@/constants";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "fra1";
 
 export const GET = withErrorHandler(async () => {
   return apiSuccess({

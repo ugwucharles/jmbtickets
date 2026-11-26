@@ -130,6 +130,7 @@ export class InMemoryRateLimitAdapter implements RateLimitAdapter {
  */
 export class UpstashRateLimitAdapter implements RateLimitAdapter {
   private redis: Redis;
+  private limiters = new Map<string, Ratelimit>();
 
   constructor(url: string, token: string) {
     this.redis = new Redis({
@@ -138,18 +139,27 @@ export class UpstashRateLimitAdapter implements RateLimitAdapter {
     });
   }
 
+  private getLimiter(maxRequests: number, windowSeconds: number): Ratelimit {
+    const cacheKey = `${maxRequests}:${windowSeconds}`;
+    let limiter = this.limiters.get(cacheKey);
+    if (!limiter) {
+      limiter = new Ratelimit({
+        redis: this.redis,
+        limiter: Ratelimit.slidingWindow(maxRequests, `${windowSeconds} s`),
+        analytics: false,
+      });
+      this.limiters.set(cacheKey, limiter);
+    }
+    return limiter;
+  }
+
   async limit(
     key: string,
     maxRequests: number,
     windowSeconds: number
   ): Promise<RateLimitResult> {
     try {
-      const ratelimit = new Ratelimit({
-        redis: this.redis,
-        limiter: Ratelimit.slidingWindow(maxRequests, `${windowSeconds} s`),
-        analytics: false,
-      });
-
+      const ratelimit = this.getLimiter(maxRequests, windowSeconds);
       const { success, remaining, reset } = await ratelimit.limit(key);
       const resetInSeconds = Math.max(1, Math.ceil((reset - Date.now()) / 1000));
 
@@ -176,12 +186,7 @@ export class UpstashRateLimitAdapter implements RateLimitAdapter {
     windowSeconds: number
   ): Promise<RateLimitResult> {
     try {
-      const ratelimit = new Ratelimit({
-        redis: this.redis,
-        limiter: Ratelimit.slidingWindow(maxRequests, `${windowSeconds} s`),
-        analytics: false,
-      });
-
+      const ratelimit = this.getLimiter(maxRequests, windowSeconds);
       const { remaining, reset } = await ratelimit.getRemaining(key);
       const resetInSeconds =
         reset > 0
@@ -234,6 +239,8 @@ export class UpstashRateLimitAdapter implements RateLimitAdapter {
  * ==============================================================================
  */
 const inMemoryFallback = new InMemoryRateLimitAdapter();
+let cachedUpstashKey: string | null = null;
+let cachedUpstashAdapter: UpstashRateLimitAdapter | null = null;
 
 export function clearInMemoryRateLimits(): void {
   inMemoryFallback.clearAll();
@@ -245,7 +252,12 @@ export function getRateLimitAdapter(): RateLimitAdapter {
   const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
 
   if (upstashUrl && upstashToken) {
-    return new UpstashRateLimitAdapter(upstashUrl, upstashToken);
+    const key = `${upstashUrl}|${upstashToken}`;
+    if (!cachedUpstashAdapter || cachedUpstashKey !== key) {
+      cachedUpstashAdapter = new UpstashRateLimitAdapter(upstashUrl, upstashToken);
+      cachedUpstashKey = key;
+    }
+    return cachedUpstashAdapter;
   }
 
   if (isProduction) {

@@ -6,6 +6,7 @@ import { BadRequestError } from "@/lib/api/api-error";
 import { TicketScanService } from "@/lib/tickets/ticket-scan-service";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "fra1";
 
 function extractBearerToken(req: NextRequest): string | undefined {
   const authHeader = req.headers.get("authorization");

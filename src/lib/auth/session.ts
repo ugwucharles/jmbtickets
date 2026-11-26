@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { generateRandomToken, hashToken } from "./token";
-import type { User, Session, OrganizerProfile } from "@prisma/client";
+import type { User, Session, OrganizerProfile, UserRole } from "@prisma/client";
 
 export const SESSION_COOKIE_NAME = "jmbticket_session";
 export const SESSION_DURATION_DAYS = 7;
@@ -109,6 +109,86 @@ export async function getCurrentUser(
 ): Promise<(User & { organizerProfile: OrganizerProfile | null }) | null> {
   const ctx = await getSession(tokenOverride);
   return ctx ? ctx.user : null;
+}
+
+export interface FastSessionScannerActor {
+  id: string;
+  role: UserRole;
+  organizerProfile: {
+    id: string;
+    isSuspended: boolean;
+    suspendedReason: string | null;
+  } | null;
+}
+
+/**
+ * Single-query SQL JOIN session lookup for latency-critical scanner endpoints.
+ * Replaces Prisma's 3-query nested `include` (`Session` -> `User` -> `OrganizerProfile`)
+ * with 1 indexed SQL JOIN round-trip while enforcing identical expiry/revocation/active checks.
+ */
+export async function getFastScannerActor(
+  tokenOverride?: string
+): Promise<FastSessionScannerActor | null> {
+  let rawToken = tokenOverride;
+
+  if (!rawToken) {
+    try {
+      const cookieStore = await cookies();
+      rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    } catch {
+      return null;
+    }
+  }
+
+  if (!rawToken) {
+    return null;
+  }
+
+  const tokenHash = hashToken(rawToken);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      userId: string;
+      role: UserRole;
+      isActive: boolean;
+      isRevoked: boolean;
+      expiresAt: Date;
+      organizerId: string | null;
+      orgIsSuspended: boolean | null;
+      orgSuspendedReason: string | null;
+    }>
+  >`
+    SELECT
+      u.id AS "userId",
+      u.role::text AS "role",
+      u."isActive",
+      s."isRevoked",
+      s."expiresAt",
+      op.id AS "organizerId",
+      op."isSuspended" AS "orgIsSuspended",
+      op."suspendedReason" AS "orgSuspendedReason"
+    FROM "Session" s
+    JOIN "User" u ON u.id = s."userId"
+    LEFT JOIN "OrganizerProfile" op ON op."userId" = u.id
+    WHERE s."sessionToken" = ${tokenHash}
+    LIMIT 1
+  `;
+
+  const row = rows[0];
+  if (!row || row.isRevoked || row.expiresAt <= new Date() || !row.isActive) {
+    return null;
+  }
+
+  return {
+    id: row.userId,
+    role: row.role,
+    organizerProfile: row.organizerId
+      ? {
+          id: row.organizerId,
+          isSuspended: Boolean(row.orgIsSuspended),
+          suspendedReason: row.orgSuspendedReason ?? null,
+        }
+      : null,
+  };
 }
 
 /**

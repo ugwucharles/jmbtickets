@@ -593,7 +593,7 @@ export default function QRScannerPage() {
 
     const now = performance.now();
     const detector = barcodeDetectorRef.current;
-    const minIntervalMs = detector ? 40 : 55;
+    const minIntervalMs = detector ? 35 : 50;
 
     if (
       now - lastFrameTimeRef.current >= minIntervalMs &&
@@ -626,7 +626,8 @@ export default function QRScannerPage() {
             });
         }
       } else {
-        // Fast jsQR fallback (iOS Safari / Firefox): crop to center viewfinder & cap at 440px
+        // Fast jsQR fallback (iOS Safari / Firefox): crisp 640px center crop so dense Ed25519 QR
+        // codes decode on frame #1 instead of blurring out at lower resolutions.
         const tick = (frameCounterRef.current += 1);
         const vw = video.videoWidth;
         const vh = video.videoHeight;
@@ -637,14 +638,14 @@ export default function QRScannerPage() {
         let sw = vw;
         let sh = vh;
         if (!scanFullFrame) {
-          const side = Math.round(Math.min(vw, vh) * 0.78);
+          const side = Math.round(Math.min(vw, vh) * 0.68);
           sx = Math.round((vw - side) / 2);
           sy = Math.round((vh - side) / 2);
           sw = side;
           sh = side;
         }
 
-        const maxDim = 440;
+        const maxDim = 640;
         const scale = Math.min(1, maxDim / Math.max(sw, sh));
         const targetW = Math.max(1, Math.round(sw * scale));
         const targetH = Math.max(1, Math.round(sh * scale));
@@ -714,12 +715,12 @@ export default function QRScannerPage() {
         const videoConstraints: MediaTrackConstraints = deviceId
           ? {
               deviceId: { exact: deviceId },
-              width: { ideal: 960 },
+              width: { ideal: 1280 },
               height: { ideal: 720 },
             }
           : {
               facingMode: { ideal: "environment" },
-              width: { ideal: 960 },
+              width: { ideal: 1280 },
               height: { ideal: 720 },
             };
 

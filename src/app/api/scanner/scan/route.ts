@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { requireAuth } from "@/lib/auth/authorization";
+import { getFastScannerActor } from "@/lib/auth/session";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import {
   checkAuthRateLimit,
@@ -8,11 +8,16 @@ import {
 } from "@/lib/auth/rate-limiter";
 import { apiError, apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
-import { BadRequestError, NotFoundError } from "@/lib/api/api-error";
+import {
+  BadRequestError,
+  NotFoundError,
+  UnauthorizedError,
+} from "@/lib/api/api-error";
 import { scannerVerifySchema } from "@/lib/validations/ticket.schema";
 import { TicketScanService } from "@/lib/tickets/ticket-scan-service";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "fra1";
 
 function extractBearerToken(req: NextRequest): string | undefined {
   const authHeader = req.headers.get("authorization");
@@ -27,12 +32,18 @@ function extractBearerToken(req: NextRequest): string | undefined {
  * and atomically transitions VALID -> USED with row locking.
  */
 export const POST = withErrorHandler(async (req: NextRequest) => {
+  const t0 = performance.now();
   requireValidOrigin(req);
 
   const [user, body] = await Promise.all([
-    requireAuth(extractBearerToken(req)),
+    getFastScannerActor(extractBearerToken(req)),
     req.json(),
   ]);
+  const tAuth = performance.now();
+
+  if (!user) {
+    throw new UnauthorizedError("Authentication required. Please sign in.");
+  }
 
   const validated = scannerVerifySchema.parse(body);
   const isManualLookup = !validated.qrPayload;
@@ -46,6 +57,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       ? rateLimitAuth("scanner-failed-lookup", user.id)
       : checkAuthRateLimit("scanner-failed-lookup", user.id),
   ]);
+  const tRl = performance.now();
 
   if (!generalLimit.success) {
     if (isManualLookup && failedLookupLimit.success) {
@@ -77,7 +89,17 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     if (isManualLookup) {
       await releaseAuthRateLimit("scanner-failed-lookup", user.id);
     }
-    return apiSuccess(result);
+    const tDone = performance.now();
+    const res = apiSuccess(result);
+    res.headers.set(
+      "Server-Timing",
+      `auth;dur=${Math.round(tAuth - t0)}, rl;dur=${Math.round(
+        tRl - tAuth
+      )}, check;dur=${Math.round(tDone - tRl)}, total;dur=${Math.round(
+        tDone - t0
+      )}`
+    );
+    return res;
   } catch (error) {
     const isLookupFailure =
       error instanceof NotFoundError || error instanceof BadRequestError;

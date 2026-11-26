@@ -244,6 +244,101 @@ export class TicketScanService {
     };
   }
 
+  private static async findTicketByExactNumberFast(
+    ticketNumber: string
+  ): Promise<ScannedTicketRecord | null> {
+    const rows = await prisma.$queryRaw<
+      Array<{
+        id: string;
+        ticketNumber: string;
+        secureHash: string;
+        signature: string;
+        keyId: string;
+        bookingId: string;
+        ticketTypeId: string;
+        eventId: string;
+        attendeeName: string | null;
+        attendeeEmail: string | null;
+        pricePaid: IndividualTicket["pricePaid"];
+        faceValueKobo: bigint | null;
+        platformFeeKobo: bigint | null;
+        organizerProceedsKobo: bigint | null;
+        status: TicketStatus;
+        checkedInAt: Date | null;
+        createdAt: Date;
+        updatedAt: Date;
+        tierName: string;
+        eventTitle: string;
+        bookingReference: string;
+        bookingStatus: BookingStatus;
+        requiresManualReview: boolean;
+      }>
+    >`
+      SELECT
+        t.id,
+        t."ticketNumber",
+        t."secureHash",
+        t.signature,
+        t."keyId",
+        t."bookingId",
+        t."ticketTypeId",
+        t."eventId",
+        t."attendeeName",
+        t."attendeeEmail",
+        t."pricePaid",
+        t."faceValueKobo",
+        t."platformFeeKobo",
+        t."organizerProceedsKobo",
+        t.status::text AS status,
+        t."checkedInAt",
+        t."createdAt",
+        t."updatedAt",
+        tt.name AS "tierName",
+        e.title AS "eventTitle",
+        b."bookingReference",
+        b.status::text AS "bookingStatus",
+        b."requiresManualReview"
+      FROM "IndividualTicket" t
+      JOIN "TicketType" tt ON tt.id = t."ticketTypeId"
+      JOIN "Event" e ON e.id = t."eventId"
+      JOIN "Booking" b ON b.id = t."bookingId"
+      WHERE t."ticketNumber" = ${ticketNumber}
+      LIMIT 1
+    `;
+
+    const r = rows[0];
+    if (!r) return null;
+
+    return {
+      id: r.id,
+      ticketNumber: r.ticketNumber,
+      secureHash: r.secureHash,
+      signature: r.signature,
+      keyId: r.keyId,
+      bookingId: r.bookingId,
+      ticketTypeId: r.ticketTypeId,
+      eventId: r.eventId,
+      attendeeName: r.attendeeName,
+      attendeeEmail: r.attendeeEmail,
+      pricePaid: r.pricePaid,
+      faceValueKobo: r.faceValueKobo,
+      platformFeeKobo: r.platformFeeKobo,
+      organizerProceedsKobo: r.organizerProceedsKobo,
+      status: r.status,
+      checkedInAt: r.checkedInAt,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+      ticketType: { id: r.ticketTypeId, name: r.tierName },
+      event: { id: r.eventId, title: r.eventTitle },
+      booking: {
+        id: r.bookingId,
+        bookingReference: r.bookingReference,
+        status: r.bookingStatus,
+        requiresManualReview: r.requiresManualReview,
+      },
+    };
+  }
+
   /**
    * Enforces event existence plus strict RBAC, ownership, and staff assignment scoping.
    */
@@ -256,6 +351,52 @@ export class TicketScanService {
         "Unauthorized scanner: Customer accounts are not permitted to scan tickets.",
         "UNAUTHORIZED_SCANNER"
       );
+    }
+
+    if (actor.role === UserRole.STAFF_SCANNER) {
+      const rows = await prisma.$queryRaw<
+        Array<{
+          id: string;
+          title: string;
+          organizerId: string;
+          status: EventStatus;
+          hasAssignment: boolean;
+        }>
+      >`
+        SELECT
+          e.id,
+          e.title,
+          e."organizerId",
+          e.status::text AS status,
+          EXISTS (
+            SELECT 1
+            FROM "StaffAssignment" sa
+            WHERE sa."userId" = ${actor.id}
+              AND sa."organizerId" = e."organizerId"
+              AND sa."isActive" = true
+              AND (sa."eventId" IS NULL OR sa."eventId" = e.id)
+          ) AS "hasAssignment"
+        FROM "Event" e
+        WHERE e.id = ${eventId}
+        LIMIT 1
+      `;
+
+      const row = rows[0];
+      if (!row) {
+        throw new NotFoundError("Selected event was not found.", "EVENT_NOT_FOUND");
+      }
+      if (!row.hasAssignment) {
+        throw new ForbiddenError(
+          "Unauthorized scanner: You are not assigned to scan tickets for this event.",
+          "UNAUTHORIZED_SCANNER"
+        );
+      }
+      return {
+        id: row.id,
+        title: row.title,
+        organizerId: row.organizerId,
+        status: row.status,
+      };
     }
 
     const event = await prisma.event.findUnique({
@@ -307,26 +448,6 @@ export class TicketScanService {
         "Unauthorized scanner: You can only scan tickets for your own events.",
         "UNAUTHORIZED_SCANNER"
       );
-    }
-
-    if (actor.role === UserRole.STAFF_SCANNER) {
-      const assignment = await prisma.staffAssignment.findFirst({
-        where: {
-          userId: actor.id,
-          organizerId: event.organizerId,
-          isActive: true,
-          OR: [{ eventId: null }, { eventId: event.id }],
-        },
-      });
-
-      if (!assignment) {
-        throw new ForbiddenError(
-          "Unauthorized scanner: You are not assigned to scan tickets for this event.",
-          "UNAUTHORIZED_SCANNER"
-        );
-      }
-
-      return event;
     }
 
     throw new ForbiddenError(
@@ -518,12 +639,10 @@ export class TicketScanService {
           })
           .then((booking) => ({ kind: "legacyBooking" as const, booking }))
       : lookupTicketNumber
-      ? prisma.individualTicket
-          .findUnique({
-            where: { ticketNumber: lookupTicketNumber },
-            include: ticketInclude,
-          })
-          .then((ticket) => ({ kind: "ticket" as const, ticket }))
+      ? this.findTicketByExactNumberFast(lookupTicketNumber).then((ticket) => ({
+          kind: "ticket" as const,
+          ticket,
+        }))
       : Promise.resolve({ kind: "none" as const });
 
     const [authSettled, prefetchSettled] = await Promise.allSettled([
