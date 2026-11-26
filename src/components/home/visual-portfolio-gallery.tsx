@@ -86,7 +86,7 @@ export function VisualPortfolioGallery({ album }: VisualPortfolioGalleryProps) {
         <button
           type="button"
           onClick={() => openAt(0)}
-          className="group relative text-left rounded-2xl overflow-hidden aspect-[4/3] bg-plate border border-line-strong shadow-subtle hover:shadow-xl transition-all duration-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber"
+          className="group relative text-left rounded-2xl overflow-hidden aspect-[3/4] bg-plate border border-line-strong shadow-subtle hover:shadow-xl transition-all duration-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber"
         >
           <img
             src={album.coverImage}
@@ -156,7 +156,7 @@ export function VisualPortfolioGallery({ album }: VisualPortfolioGalleryProps) {
           aria-modal="true"
           aria-label={`${album.event} photo gallery`}
           onClick={closeModal}
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex flex-col justify-between p-3 sm:p-6 select-none"
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-2xl flex flex-col justify-between p-3 sm:p-6 select-none"
         >
           {/* Top Bar */}
           <div

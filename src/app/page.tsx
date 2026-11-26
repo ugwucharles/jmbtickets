@@ -19,7 +19,7 @@ import { formatEventDate, formatEventTime } from "@/lib/format";
 export const revalidate = 60;
 
 const LAGOS_ISLAND_FALLBACK_COVER = encodeURI(
-  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.27 PM.jpeg"
+  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.27 PM (3).jpeg"
 );
 
 function getLagosIslandImages(): string[] {
@@ -634,8 +634,18 @@ export default async function HomePage() {
                 event: "Lagos Island Party",
                 title: "Lagos Island Party Highlights",
                 venue: "Lagos Island, Lagos",
-                coverImage: getLagosIslandImages()[0] || LAGOS_ISLAND_FALLBACK_COVER,
-                images: getLagosIslandImages(),
+                coverImage: LAGOS_ISLAND_FALLBACK_COVER,
+                images: (() => {
+                  const imgs = getLagosIslandImages();
+                  const coverIdx = imgs.indexOf(LAGOS_ISLAND_FALLBACK_COVER);
+                  if (coverIdx > 0) {
+                    const reordered = [...imgs];
+                    const [cover] = reordered.splice(coverIdx, 1);
+                    reordered.unshift(cover);
+                    return reordered;
+                  }
+                  return imgs;
+                })(),
               }}
             />
           </div>
