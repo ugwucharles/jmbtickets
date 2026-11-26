@@ -1,7 +1,10 @@
+import fs from "fs";
+import path from "path";
 import Link from "next/link";
 import Image from "next/image";
 import { Navbar } from "@/components/navigation/navbar";
 import { EventCountdown } from "@/components/events/event-countdown";
+import { VisualPortfolioGallery } from "@/components/home/visual-portfolio-gallery";
 import { EventService } from "@/lib/events/event-service";
 import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import { getCountdownDisabledEventIds } from "@/lib/events/event-countdown-settings";
@@ -15,83 +18,31 @@ import { formatEventDate, formatEventTime } from "@/lib/format";
 
 export const revalidate = 60;
 
+const LAGOS_ISLAND_FALLBACK_COVER = encodeURI(
+  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.27 PM.jpeg"
+);
+
+function getLagosIslandImages(): string[] {
+  try {
+    const dir = path.join(process.cwd(), "public", "lagos island pictures");
+    const files = fs
+      .readdirSync(dir)
+      .filter((name) => /\.(jpe?g|png|webp|avif)$/i.test(name))
+      .sort((a, b) => a.localeCompare(b));
+    return files.map((name) => encodeURI(`/lagos island pictures/${name}`));
+  } catch {
+    return [];
+  }
+}
+
 const RECENT_CONCLUDED_EVENTS = [
   {
     id: "recent-1",
-    title: "Lagos Countdown 2025: Live Stage",
-    category: "Concerts",
-    date: "Dec 31, 2025",
-    venue: "Landmark Beach, VI, Lagos",
-    image: "/images/portfolio/event-1.jpg",
-  },
-  {
-    id: "recent-2",
-    title: "Afrobeat Live Sessions with Fireboy",
-    category: "Music",
-    date: "Jan 18, 2026",
-    venue: "Hard Rock Cafe, Oniru",
-    image: "/images/portfolio/event-2.jpg",
-  },
-  {
-    id: "recent-3",
-    title: "Phase 4 Stadium Experience",
-    category: "Festivals",
-    date: "Feb 08, 2026",
-    venue: "Eko Convention Centre, Lagos",
-    image: "/images/portfolio/event-3.jpg",
-  },
-  {
-    id: "recent-4",
-    title: "Mainland Street Beats & Rave",
-    category: "Rave",
-    date: "Feb 22, 2026",
-    venue: "Muri Okunola Park, VI",
-    image: "/images/portfolio/event-4.jpg",
-  },
-];
-
-const PORTFOLIO_MOMENTS = [
-  {
-    id: "moment-1",
-    title: "Main Stage Light Show & Pyrotechnics",
-    event: "Lagos Live Fest",
-    venue: "Landmark Beach, VI",
-    image: "/images/portfolio/event-1.jpg",
-  },
-  {
-    id: "moment-2",
-    title: "Acoustic Solo Performance",
-    event: "Afrobeat Sessions",
-    venue: "Hard Rock Cafe, Lagos",
-    image: "/images/portfolio/event-2.jpg",
-  },
-  {
-    id: "moment-3",
-    title: "Arena Stage Setup & Lighting",
-    event: "Phase 4 Tour",
-    venue: "Eko Convention Centre",
-    image: "/images/portfolio/event-3.jpg",
-  },
-  {
-    id: "moment-4",
-    title: "Crowd Energy & Live Fan Zone",
-    event: "Mainland Rave",
-    venue: "Muri Okunola Park, Lagos",
-    image: "/images/portfolio/event-4.jpg",
-  },
-  {
-    id: "moment-5",
-    title: "VIP Backstage & Soundcheck",
-    event: "After Dark Nights",
-    venue: "Lagos Waterfront",
-    image: "/images/portfolio/event-5.jpg",
-  },
-  {
-    id: "moment-6",
-    title: "Headline Artist Performance",
-    event: "Sound & Style Live",
-    venue: "Balmoral Hall, Lagos",
-    image: "/images/portfolio/event-6.jpg",
+    title: "Lagos Island Party",
+    category: "Party",
+    date: "Nov 2026",
+    venue: "Lagos Island, Lagos",
+    image: LAGOS_ISLAND_FALLBACK_COVER,
   },
 ];
 
@@ -161,7 +112,7 @@ export default async function HomePage() {
           : ev.venue || ev.city || "Lagos, Nigeria",
         image:
           toPublicBannerUrl(ev.bannerUrl, ev.slug, ev.updatedAt) ||
-          "/images/portfolio/event-1.jpg",
+          LAGOS_ISLAND_FALLBACK_COVER,
       }));
     }
   } catch (err) {
@@ -677,45 +628,16 @@ export default async function HomePage() {
             </div>
 
             {/* Photo Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {PORTFOLIO_MOMENTS.map((item) => (
-                <div
-                  key={item.id}
-                  className="group relative rounded-2xl overflow-hidden aspect-[4/3] bg-plate border border-line-strong shadow-subtle hover:shadow-xl transition-all duration-300"
-                >
-                  <Image
-                    src={item.image}
-                    alt={item.title}
-                    fill
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                    className="object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
-                  />
-
-                  {/* Gradient Overlay with Caption */}
-                  <div
-                    className="absolute inset-0 flex flex-col justify-end p-5 text-white"
-                    style={{
-                      background:
-                        "linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.40) 50%, transparent 100%)",
-                    }}
-                  >
-                    <span className="text-[11px] font-bold uppercase tracking-widest text-amber">
-                      {item.event}
-                    </span>
-                    <h4 className="font-display text-sm sm:text-base font-bold text-white drop-shadow-sm leading-snug mt-0.5">
-                      {item.title}
-                    </h4>
-                    <p className="text-xs text-white/70 flex items-center gap-1 mt-1">
-                      <svg className="w-3.5 h-3.5 flex-shrink-0 text-white/50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                      <span className="truncate">{item.venue}</span>
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <VisualPortfolioGallery
+              album={{
+                id: "lagos-island-party",
+                event: "Lagos Island Party",
+                title: "Lagos Island Party Highlights",
+                venue: "Lagos Island, Lagos",
+                coverImage: getLagosIslandImages()[0] || LAGOS_ISLAND_FALLBACK_COVER,
+                images: getLagosIslandImages(),
+              }}
+            />
           </div>
         </section>
 
