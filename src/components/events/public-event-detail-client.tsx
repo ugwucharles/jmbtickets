@@ -1,0 +1,764 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Navbar } from "@/components/navigation/navbar";
+import { SafeHtmlDescription } from "@/components/events/safe-html-description";
+import { formatEventDate, formatEventTime, formatMoney } from "@/lib/format";
+import { useAuthSession } from "@/lib/auth/use-auth-session";
+
+export interface PublicTicketType {
+  id: string;
+  name: string;
+  description?: string | null;
+  price: string;
+  currency: string;
+  availableCapacity: number;
+  totalCapacity: number;
+  minPerBooking: number;
+  maxPerBooking: number;
+  salesStartAt?: string | null;
+  salesEndAt?: string | null;
+}
+
+export interface PublicEventDetail {
+  id: string;
+  title: string;
+  slug: string;
+  category: string;
+  description?: string | null;
+  venue?: string | null;
+  address?: string | null;
+  city?: string | null;
+  country?: string | null;
+  isOnline: boolean;
+  onlineStreamUrl?: string | null;
+  startsAt: string;
+  endsAt: string;
+  bannerUrl?: string | null;
+  currency: string;
+  feePayer?: "CUSTOMER_PAYS" | "ORGANIZER_PAYS";
+  salesPaused?: boolean;
+  salesPausedMessage?: string | null;
+  ticketTypes: PublicTicketType[];
+  organizer: {
+    id: string;
+    organizationName: string;
+    slug: string;
+    description?: string | null;
+    logoUrl?: string | null;
+    website?: string | null;
+    isVerified: boolean;
+  };
+}
+
+export function PublicEventDetailClient({
+  initialEvent,
+}: {
+  initialEvent: PublicEventDetail | null;
+}) {
+  const router = useRouter();
+  const { user } = useAuthSession();
+
+  const event = initialEvent;
+
+  // Booking selection state
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [customerName, setCustomerName] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [reviewMode, setReviewMode] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+
+  // Prefill buyer details from shared session cache without an extra /api/auth/me request
+  useEffect(() => {
+    if (!user) return;
+    const fullName = `${user.firstName || ""} ${user.lastName || ""}`.trim();
+    if (fullName) {
+      setCustomerName((prev) => prev || fullName);
+    }
+    if (user.email) {
+      setCustomerEmail((prev) => prev || user.email);
+    }
+    if (user.phone) {
+      setCustomerPhone((prev) => prev || user.phone || "");
+    }
+  }, [user]);
+
+  const setTierQuantity = (tier: PublicTicketType, nextQty: number) => {
+    setBookingError(null);
+    const maxAllowed = Math.min(tier.maxPerBooking, tier.availableCapacity);
+    let sanitized = Math.max(0, Math.min(maxAllowed, nextQty));
+    if (sanitized > 0 && sanitized < tier.minPerBooking) {
+      sanitized = tier.minPerBooking <= maxAllowed ? tier.minPerBooking : 0;
+    }
+    setQuantities((prev) => ({
+      ...prev,
+      [tier.id]: sanitized,
+    }));
+  };
+
+  const getTierAvailabilityStatus = (tier: PublicTicketType) => {
+    const now = new Date();
+    if (tier.availableCapacity <= 0) {
+      return { available: false, label: "Sold Out" };
+    }
+    if (tier.salesStartAt && new Date(tier.salesStartAt) > now) {
+      return {
+        available: false,
+        label: `Sales open ${new Date(tier.salesStartAt).toLocaleDateString()}`,
+      };
+    }
+    if (tier.salesEndAt && new Date(tier.salesEndAt) < now) {
+      return { available: false, label: "Sales Closed" };
+    }
+    return { available: true, label: "Available" };
+  };
+
+  const selectedItems = (event?.ticketTypes || [])
+    .filter((t) => (quantities[t.id] || 0) > 0)
+    .map((t) => ({
+      tier: t,
+      quantity: quantities[t.id] || 0,
+      lineTotal: Math.round(parseFloat(t.price) * 100) * (quantities[t.id] || 0),
+    }));
+
+  const totalSelectedTickets = selectedItems.reduce(
+    (sum, item) => sum + item.quantity,
+    0
+  );
+  const totalAmountMinor = selectedItems.reduce(
+    (sum, item) => sum + item.lineTotal,
+    0
+  );
+
+  const handleProceedToReview = () => {
+    setBookingError(null);
+    if (selectedItems.length === 0) {
+      setBookingError("Please select at least one ticket to continue.");
+      return;
+    }
+    if (totalSelectedTickets > 20) {
+      setBookingError("Maximum 20 tickets allowed per booking.");
+      return;
+    }
+    setReviewMode(true);
+  };
+
+  const handleCreateBooking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!event) return;
+    setBookingError(null);
+
+    if (event.salesPaused) {
+      setBookingError(
+        event.salesPausedMessage ||
+          "Ticket sales are temporarily unavailable. Please check back shortly."
+      );
+      return;
+    }
+
+    if (selectedItems.length === 0) {
+      setBookingError("Please select at least one ticket.");
+      return;
+    }
+
+    if (!customerName.trim() || customerName.trim().length < 2) {
+      setBookingError("Please enter your full name.");
+      return;
+    }
+    if (
+      !customerEmail.trim() ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())
+    ) {
+      setBookingError("Please enter a valid email address for ticket delivery.");
+      return;
+    }
+    if (!customerPhone.trim() || customerPhone.trim().length < 7) {
+      setBookingError("Please enter a valid Nigerian phone number.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: event.id,
+          customerName: customerName.trim(),
+          customerEmail: customerEmail.trim(),
+          customerPhone: customerPhone.trim(),
+          items: selectedItems.map((item) => ({
+            ticketTypeId: item.tier.id,
+            quantity: item.quantity,
+          })),
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || "Unable to reserve tickets.");
+      }
+
+      const bookingId = json.data.id;
+      const guestToken = json.data.guestAccessToken;
+
+      // For free tickets, automatically confirm and issue tickets right away
+      if (totalAmountMinor === 0 && bookingId) {
+        try {
+          const confirmUrl = guestToken
+            ? `/api/bookings/${encodeURIComponent(bookingId)}/confirm-free?token=${encodeURIComponent(guestToken)}`
+            : `/api/bookings/${encodeURIComponent(bookingId)}/confirm-free`;
+          await fetch(confirmUrl, { method: "POST" });
+        } catch {
+          // If auto-confirm fails, user can still confirm on the booking page
+        }
+      }
+
+      const targetUrl = guestToken
+        ? `/bookings/guest?token=${encodeURIComponent(guestToken)}${totalAmountMinor === 0 ? "&justConfirmed=1" : ""}`
+        : `/bookings/${bookingId}${totalAmountMinor === 0 ? "?justConfirmed=1" : ""}`;
+
+      router.push(targetUrl);
+    } catch (err) {
+      setBookingError(
+        err instanceof Error ? err.message : "Booking creation failed."
+      );
+      setSubmitting(false);
+    }
+  };
+
+  if (!event) {
+    return (
+      <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+        <Navbar />
+        <main className="flex-1 max-w-xl mx-auto px-4 py-20 text-center space-y-4">
+          <div className="text-5xl">🎟️</div>
+          <h1 className="font-display text-2xl font-bold text-ink">
+            Event Not Available
+          </h1>
+          <p className="text-sm text-ink-muted">
+            This event may be in draft mode, cancelled, or the link may have expired. Only published public events are accessible.
+          </p>
+          <div className="pt-4">
+            <Link href="/events" className="btn-v2 btn-v2--primary">
+              Browse All Events
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const displayCurrency = selectedItems[0]?.tier.currency || event.currency;
+
+  return (
+    <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+      <Navbar />
+
+      <main className="flex-1 v2-container py-8 sm:py-12 space-y-8">
+        {/* Navigation Breadcrumb */}
+        <div className="flex items-center gap-2 text-xs text-ink-muted">
+          <Link href="/events" className="hover:text-ink font-semibold">
+            ← Explore Events
+          </Link>
+          <span>/</span>
+          <span className="text-ink font-semibold truncate">{event.title}</span>
+        </div>
+
+        {/* Hero Card */}
+        <div className="card-v2 overflow-hidden bg-paper shadow-sm">
+          {event.bannerUrl && (
+            <div className="h-64 sm:h-96 w-full bg-paper-deep relative overflow-hidden border-b border-line">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                key={event.bannerUrl}
+                src={event.bannerUrl}
+                alt={event.title}
+                fetchPriority="high"
+                decoding="async"
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
+
+          <div className="p-6 sm:p-10 space-y-6">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="badge-v2 badge-v2--amber">
+                  {event.category}
+                </span>
+                {event.isOnline && (
+                  <span className="badge-v2 badge-v2--positive">
+                    🌐 Virtual Broadcast
+                  </span>
+                )}
+                {event.organizer.isVerified && (
+                  <span className="badge-v2 badge-v2--neutral">
+                    ✓ Verified Organizer
+                  </span>
+                )}
+              </div>
+
+              <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-ink leading-tight">
+                {event.title}
+              </h1>
+
+              <div className="text-sm text-ink-soft pt-2 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span>📅</span>
+                  <span className="font-bold text-ink">
+                    {formatEventDate(event.startsAt, {
+                      weekday: "long",
+                      month: "long",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>🕒</span>
+                  <span>
+                    {formatEventTime(event.startsAt)}
+                    {event.endsAt ? ` – ${formatEventTime(event.endsAt)}` : ""}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Host Section */}
+            <div className="pt-4 border-t border-line flex items-center justify-between flex-wrap gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-paper-deep border border-line-strong flex items-center justify-center font-bold text-xs text-ink uppercase">
+                  {event.organizer.organizationName.charAt(0)}
+                </div>
+                <div>
+                  <span className="text-xs text-ink-muted block">
+                    Hosted by
+                  </span>
+                  <span className="text-sm font-bold text-ink">
+                    {event.organizer.organizationName}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Content Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
+          {/* Left: Event Description */}
+          <div className="lg:col-span-2 space-y-6">
+            <div className="card-v2 p-6 sm:p-8 space-y-4">
+              <h2 className="font-display text-xl font-bold text-ink">
+                About This Event
+              </h2>
+              {event.description ? (
+                <SafeHtmlDescription
+                  html={event.description}
+                  className="text-sm text-ink-soft leading-relaxed"
+                />
+              ) : (
+                <p className="text-sm text-ink-muted italic">
+                  No description provided by the organizer.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Ticket Selection & Venue Logistics */}
+          <div className="lg:col-span-1 space-y-6">
+            <div className="card-v2 bg-paper-alt p-6 space-y-5">
+              <div className="pb-3 border-b border-line flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-lg font-bold text-ink">
+                    {reviewMode ? "Review Your Booking" : "Tickets & Passes"}
+                  </h3>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    {reviewMode
+                      ? "Confirm attendee info before reserving tickets."
+                      : "Select ticket quantities for this event."}
+                  </p>
+                </div>
+                {reviewMode && (
+                  <button
+                    type="button"
+                    onClick={() => setReviewMode(false)}
+                    className="text-xs font-semibold text-accent hover:underline"
+                  >
+                    Edit Tiers
+                  </button>
+                )}
+              </div>
+
+              {event.salesPaused && (
+                <div
+                  role="status"
+                  className="p-4 rounded-sm bg-amber/15 border border-amber/40 text-xs text-ink space-y-1"
+                >
+                  <p className="font-bold text-ink">Ticket Sales Paused</p>
+                  <p className="text-ink-soft leading-relaxed">
+                    {event.salesPausedMessage ||
+                      "Ticket sales are temporarily unavailable. Please check back shortly."}
+                  </p>
+                </div>
+              )}
+
+              {bookingError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-sm bg-critical/10 border border-critical/30 text-xs text-critical"
+                >
+                  {bookingError}
+                </div>
+              )}
+
+              {!reviewMode ? (
+                <>
+                  {event.ticketTypes.length > 0 ? (
+                    <div className="space-y-3">
+                      {event.ticketTypes.map((tier) => {
+                        const priceNum = parseFloat(tier.price);
+                        const statusInfo = getTierAvailabilityStatus(tier);
+                        const qty = quantities[tier.id] || 0;
+
+                        return (
+                          <div
+                            key={tier.id}
+                            className={`p-4 rounded-sm border transition-all ${
+                              !statusInfo.available
+                                ? "bg-paper-deep/60 border-line opacity-65"
+                                : qty > 0
+                                ? "bg-paper border-ink"
+                                : "bg-paper border-line hover:border-line-strong"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <h4 className="font-bold text-ink text-sm">
+                                  {tier.name}
+                                </h4>
+                                {tier.description && (
+                                  <p className="text-xs text-ink-muted mt-0.5">
+                                    {tier.description}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="text-right flex-shrink-0">
+                                <span className="text-sm font-extrabold text-ink">
+                                  {priceNum === 0
+                                    ? "Free"
+                                    : formatMoney(priceNum, tier.currency)}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 pt-2.5 border-t border-line flex items-center justify-between gap-2 text-xs">
+                              <div>
+                                <span
+                                  className={
+                                    statusInfo.available
+                                      ? "text-ink-muted"
+                                      : "text-critical font-bold"
+                                  }
+                                >
+                                  {statusInfo.label}
+                                </span>
+                                {statusInfo.available && (
+                                  <span className="block text-[11px] text-ink-faint">
+                                    {tier.minPerBooking}–{tier.maxPerBooking}{" "}
+                                    per order
+                                  </span>
+                                )}
+                              </div>
+
+                              {statusInfo.available && !event.salesPaused && (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    aria-label={`Decrease ${tier.name}`}
+                                    onClick={() =>
+                                      setTierQuantity(
+                                        tier,
+                                        qty === tier.minPerBooking ? 0 : qty - 1
+                                      )
+                                    }
+                                    disabled={qty <= 0}
+                                    className="w-7 h-7 rounded-xs border border-line-strong bg-paper text-ink font-bold disabled:opacity-40"
+                                  >
+                                    −
+                                  </button>
+                                  <span className="w-7 text-center font-bold text-ink">
+                                    {qty}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Increase ${tier.name}`}
+                                    onClick={() =>
+                                      setTierQuantity(
+                                        tier,
+                                        qty === 0 ? tier.minPerBooking : qty + 1
+                                      )
+                                    }
+                                    disabled={
+                                      qty >=
+                                      Math.min(
+                                        tier.maxPerBooking,
+                                        tier.availableCapacity
+                                      )
+                                    }
+                                    className="w-7 h-7 rounded-xs border border-line-strong bg-paper text-ink font-bold disabled:opacity-40"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="text-center py-8 text-xs text-ink-muted">
+                      No ticket tiers currently available.
+                    </div>
+                  )}
+
+                  {/* Order Summary */}
+                  <div className="p-4 rounded-sm bg-paper border border-line space-y-2 text-xs">
+                    <div className="flex items-center justify-between text-ink-muted">
+                      <span>Selected Tickets</span>
+                      <span className="font-bold text-ink">
+                        {totalSelectedTickets}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm font-extrabold text-ink pt-2 border-t border-line">
+                      <span>
+                        {event.feePayer === "CUSTOMER_PAYS" &&
+                        totalAmountMinor > 0
+                          ? "Ticket Subtotal"
+                          : "Booking Total"}
+                      </span>
+                      <span>
+                        {totalAmountMinor === 0 && totalSelectedTickets > 0
+                          ? "Free"
+                          : formatMoney(totalAmountMinor / 100, displayCurrency)}
+                      </span>
+                    </div>
+                    {event.feePayer === "CUSTOMER_PAYS" &&
+                      totalAmountMinor > 0 && (
+                        <p className="text-[11px] text-ink-muted">
+                          Platform service fee will be calculated at checkout.
+                        </p>
+                      )}
+                  </div>
+
+                  {event.salesPaused ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="btn-v2 btn-v2--outline w-full opacity-60 cursor-not-allowed"
+                    >
+                      Ticket Sales Temporarily Unavailable
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={selectedItems.length === 0}
+                      onClick={handleProceedToReview}
+                      className="btn-v2 btn-v2--primary w-full"
+                    >
+                      Buy Ticket
+                    </button>
+                  )}
+                </>
+              ) : (
+                <form onSubmit={handleCreateBooking} className="space-y-4">
+                  {/* Itemized Breakdown */}
+                  <div className="p-4 rounded-sm bg-paper border border-line space-y-2 text-xs">
+                    {selectedItems.map((item) => (
+                      <div
+                        key={item.tier.id}
+                        className="flex items-center justify-between"
+                      >
+                        <span className="text-ink-soft">
+                          {item.quantity} × {item.tier.name}
+                        </span>
+                        <span className="font-bold text-ink">
+                          {item.lineTotal === 0
+                            ? "Free"
+                            : formatMoney(
+                                item.lineTotal / 100,
+                                item.tier.currency
+                              )}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between text-sm font-extrabold text-ink pt-2 border-t border-line">
+                      <span>Total Due</span>
+                      <span>
+                        {totalAmountMinor === 0
+                          ? "Free"
+                          : formatMoney(
+                              totalAmountMinor / 100,
+                              displayCurrency
+                            )}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Customer Info */}
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="customerName" className="label-v2 text-xs">
+                        Full Name *
+                      </label>
+                      <input
+                        id="customerName"
+                        type="text"
+                        required
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        className="field-v2 bg-paper text-xs py-2"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="customerEmail"
+                        className="label-v2 text-xs"
+                      >
+                        Ticket Delivery Email *
+                      </label>
+                      <input
+                        id="customerEmail"
+                        type="email"
+                        required
+                        value={customerEmail}
+                        onChange={(e) => setCustomerEmail(e.target.value)}
+                        className="field-v2 bg-paper text-xs py-2"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="customerPhone"
+                        className="label-v2 text-xs"
+                      >
+                        Phone Number *
+                      </label>
+                      <input
+                        id="customerPhone"
+                        type="tel"
+                        required
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="+234 801 234 5678"
+                        className="field-v2 bg-paper text-xs py-2"
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-ink-muted leading-relaxed">
+                    Tickets are held for 15 minutes while you complete payment. Final totals are verified securely on the server.
+                  </p>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn-v2 btn-v2--primary w-full"
+                  >
+                    {submitting
+                      ? totalAmountMinor === 0
+                        ? "Issuing Free Tickets..."
+                        : "Reserving Tickets..."
+                      : totalAmountMinor === 0
+                      ? "Claim Free Tickets →"
+                      : "Pay now"}
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="card-v2 p-6 space-y-4">
+              <h2 className="font-display text-xl font-bold text-ink">
+                Venue & Logistics
+              </h2>
+              <div className="space-y-3 text-sm text-ink-soft">
+                {event.isOnline ? (
+                  <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
+                    <p className="font-bold text-ink">Online Broadcast</p>
+                    <p className="text-xs text-ink-muted">
+                      Streaming access details are delivered to verified ticket holders prior to event commencement.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
+                      <p className="font-bold text-ink">
+                        {event.venue || "Venue"}
+                      </p>
+                      {event.address && (
+                        <p className="text-xs text-ink-muted">
+                          {event.address}
+                        </p>
+                      )}
+                      <p className="text-xs text-ink-muted">
+                        {[event.city, event.country].filter(Boolean).join(", ")}
+                      </p>
+                    </div>
+
+                    {(() => {
+                      const mapQuery = [
+                        event.venue,
+                        event.address,
+                        event.city,
+                        event.country,
+                      ]
+                        .filter(Boolean)
+                        .join(", ")
+                        .trim();
+
+                      if (!mapQuery) return null;
+
+                      const encodedQuery = encodeURIComponent(mapQuery);
+                      const embedUrl = `https://maps.google.com/maps?q=${encodedQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+                      const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodedQuery}`;
+
+                      return (
+                        <div className="space-y-2.5">
+                          <div className="w-full h-56 sm:h-64 rounded-sm overflow-hidden border border-line bg-paper-deep">
+                            <iframe
+                              title={`Map of ${event.venue || event.title}`}
+                              src={embedUrl}
+                              className="w-full h-full border-0"
+                              loading="lazy"
+                              referrerPolicy="no-referrer-when-downgrade"
+                              allowFullScreen
+                            />
+                          </div>
+                          <div>
+                            <a
+                              href={directionsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn-v2 btn-v2--outline btn-v2--sm text-xs inline-flex items-center gap-1.5"
+                            >
+                              <span>📍</span>
+                              <span>Get Directions</span>
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

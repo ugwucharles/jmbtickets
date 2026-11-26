@@ -36,7 +36,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     : undefined;
 
   const user = await requireOrganizerRole(bearerToken);
-  const profile = await getOrCreateOrganizerProfile(user.id);
+  const profile = await getOrCreateOrganizerProfile(user.id, user);
 
   return apiSuccess(profile);
 });
@@ -50,7 +50,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     : undefined;
 
   const user = await requireOrganizerRole(bearerToken);
-  const currentProfile = await getOrCreateOrganizerProfile(user.id);
+  const currentProfile = await getOrCreateOrganizerProfile(user.id, user);
 
   const body = await req.json();
   const validated = organizerProfileSchema.parse(body);

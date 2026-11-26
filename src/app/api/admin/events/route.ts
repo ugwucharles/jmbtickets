@@ -9,6 +9,7 @@ import { createEventSchema } from "@/lib/validations/event.schema";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError, NotFoundError } from "@/lib/api/api-error";
+import { revalidateStorefrontPaths } from "@/lib/cache/revalidate-storefront";
 
 export const dynamic = "force-dynamic";
 
@@ -224,6 +225,8 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       },
     },
   });
+
+  revalidateStorefrontPaths(created.slug);
 
   return apiSuccess(created, undefined, 201);
 });

@@ -71,51 +71,86 @@ function resolveDateRange(
 export class AdminService {
   /**
    * Computes live PostgreSQL metrics for the Super Admin dashboard overview.
+   * Consolidates 10 count/aggregate/groupBy queries into 1 SQL aggregation
+   * round-trip alongside `recentBookings` and `recentAuditLogs` (3 queries total).
    */
   static async getDashboardOverview() {
-    const [
-      totalUsers,
-      totalOrganizers,
-      verifiedOrganizers,
-      suspendedOrganizers,
-      eventCounts,
-      totalBookings,
-      confirmedBookings,
-      ticketsIssued,
-      ticketsCheckedIn,
-      completedVolumeAgg,
-      recentBookings,
-      recentAuditLogs,
-    ] = await Promise.all([
-      prisma.user.count(),
-      prisma.organizerProfile.count(),
-      prisma.organizerProfile.count({ where: { isVerified: true } }),
-      prisma.organizerProfile.count({ where: { isSuspended: true } }),
-      prisma.event.groupBy({
-        by: ["status"],
-        _count: { _all: true },
-      }),
-      prisma.booking.count(),
-      prisma.booking.count({ where: { status: BookingStatus.CONFIRMED } }),
-      prisma.individualTicket.count({
-        where: {
-          status: { in: [TicketStatus.VALID, TicketStatus.USED] },
-        },
-      }),
-      prisma.individualTicket.count({
-        where: {
-          OR: [
-            { status: TicketStatus.USED },
-            { checkedInAt: { not: null } },
-          ],
-        },
-      }),
-      prisma.payment.aggregate({
-        where: {
-          status: { in: [PaymentStatus.COMPLETED, PaymentStatus.REFUNDED] },
-        },
-        _sum: { amount: true },
-      }),
+    const [metricRows, recentBookings, recentAuditLogs] = await Promise.all([
+      prisma.$queryRaw<
+        Array<{
+          totalUsers: number;
+          totalOrganizers: number;
+          verifiedOrganizers: number;
+          suspendedOrganizers: number;
+          totalEvents: number;
+          publishedEvents: number;
+          draftEvents: number;
+          cancelledEvents: number;
+          completedEvents: number;
+          archivedEvents: number;
+          totalBookings: number;
+          confirmedBookings: number;
+          ticketsIssued: number;
+          ticketsCheckedIn: number;
+          grossVolume: string;
+        }>
+      >`
+        SELECT
+          u."totalUsers",
+          op."totalOrganizers",
+          op."verifiedOrganizers",
+          op."suspendedOrganizers",
+          ev."totalEvents",
+          ev."publishedEvents",
+          ev."draftEvents",
+          ev."cancelledEvents",
+          ev."completedEvents",
+          ev."archivedEvents",
+          b."totalBookings",
+          b."confirmedBookings",
+          t."ticketsIssued",
+          t."ticketsCheckedIn",
+          p."grossVolume"
+        FROM
+          (SELECT COUNT(*)::int AS "totalUsers" FROM "User") u,
+          (
+            SELECT
+              COUNT(*)::int AS "totalOrganizers",
+              COUNT(*) FILTER (WHERE "isVerified" = true)::int AS "verifiedOrganizers",
+              COUNT(*) FILTER (WHERE "isSuspended" = true)::int AS "suspendedOrganizers"
+            FROM "OrganizerProfile"
+          ) op,
+          (
+            SELECT
+              COUNT(*)::int AS "totalEvents",
+              COUNT(*) FILTER (WHERE "status"::text = 'PUBLISHED')::int AS "publishedEvents",
+              COUNT(*) FILTER (WHERE "status"::text = 'DRAFT')::int AS "draftEvents",
+              COUNT(*) FILTER (WHERE "status"::text = 'CANCELLED')::int AS "cancelledEvents",
+              COUNT(*) FILTER (WHERE "status"::text = 'COMPLETED')::int AS "completedEvents",
+              COUNT(*) FILTER (WHERE "status"::text = 'ARCHIVED')::int AS "archivedEvents"
+            FROM "Event"
+          ) ev,
+          (
+            SELECT
+              COUNT(*)::int AS "totalBookings",
+              COUNT(*) FILTER (WHERE "status"::text = 'CONFIRMED')::int AS "confirmedBookings"
+            FROM "Booking"
+          ) b,
+          (
+            SELECT
+              COUNT(*) FILTER (WHERE "status"::text IN ('VALID', 'USED'))::int AS "ticketsIssued",
+              COUNT(*) FILTER (WHERE "status"::text = 'USED' OR "checkedInAt" IS NOT NULL)::int AS "ticketsCheckedIn"
+            FROM "IndividualTicket"
+          ) t,
+          (
+            SELECT
+              COALESCE(
+                SUM("amount") FILTER (WHERE "status"::text IN ('COMPLETED', 'REFUNDED')),
+                0
+              )::text AS "grossVolume"
+            FROM "Payment"
+          ) p
+      `,
       prisma.booking.findMany({
         take: 50,
         orderBy: { createdAt: "desc" },
@@ -160,42 +195,27 @@ export class AdminService {
       }),
     ]);
 
-    const eventsByStatus: Record<EventStatus, number> = {
-      DRAFT: 0,
-      PUBLISHED: 0,
-      SUSPENDED: 0,
-      CANCELLED: 0,
-      COMPLETED: 0,
-      ARCHIVED: 0,
-    };
-    let totalEvents = 0;
-    for (const row of eventCounts) {
-      eventsByStatus[row.status] = row._count._all;
-      totalEvents += row._count._all;
-    }
-
-    const grossVolumeNumber = Number(
-      completedVolumeAgg._sum.amount ?? 0
-    );
+    const m = metricRows[0];
+    const grossVolumeNumber = Number(m?.grossVolume ?? 0);
 
     return {
       metrics: {
-        totalUsers,
-        totalOrganizers,
-        verifiedOrganizers,
-        suspendedOrganizers,
-        totalEvents,
+        totalUsers: Number(m?.totalUsers ?? 0),
+        totalOrganizers: Number(m?.totalOrganizers ?? 0),
+        verifiedOrganizers: Number(m?.verifiedOrganizers ?? 0),
+        suspendedOrganizers: Number(m?.suspendedOrganizers ?? 0),
+        totalEvents: Number(m?.totalEvents ?? 0),
         eventsByStatus: {
-          published: eventsByStatus.PUBLISHED,
-          draft: eventsByStatus.DRAFT,
-          cancelled: eventsByStatus.CANCELLED,
-          completed: eventsByStatus.COMPLETED,
-          archived: eventsByStatus.ARCHIVED,
+          published: Number(m?.publishedEvents ?? 0),
+          draft: Number(m?.draftEvents ?? 0),
+          cancelled: Number(m?.cancelledEvents ?? 0),
+          completed: Number(m?.completedEvents ?? 0),
+          archived: Number(m?.archivedEvents ?? 0),
         },
-        totalBookings,
-        confirmedBookings,
-        ticketsIssued,
-        ticketsCheckedIn,
+        totalBookings: Number(m?.totalBookings ?? 0),
+        confirmedBookings: Number(m?.confirmedBookings ?? 0),
+        ticketsIssued: Number(m?.ticketsIssued ?? 0),
+        ticketsCheckedIn: Number(m?.ticketsCheckedIn ?? 0),
         grossTransactionVolume: Number(grossVolumeNumber.toFixed(2)),
         currency: DEFAULT_CURRENCY,
         platformRevenueSupported: false,

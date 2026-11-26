@@ -23,7 +23,7 @@ function extractBearerToken(req: NextRequest): string | undefined {
  */
 export const GET = withErrorHandler(async (req: NextRequest) => {
   const user = await requireOrganizerRole(extractBearerToken(req));
-  const profile = await getOrCreateOrganizerProfile(user.id);
+  const profile = await getOrCreateOrganizerProfile(user.id, user);
   const search = req.nextUrl.searchParams.get("search") || undefined;
 
   const [overview, events] = await Promise.all([
@@ -61,7 +61,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
 export const POST = withErrorHandler(async (req: NextRequest) => {
   requireValidOrigin(req);
   const user = await requireOrganizerRole(extractBearerToken(req));
-  const profile = await getOrCreateOrganizerProfile(user.id);
+  const profile = await getOrCreateOrganizerProfile(user.id, user);
   const isAdmin =
     user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
   await EventService.assertOrganizerVerifiedAndNotSuspended(profile.id, isAdmin);

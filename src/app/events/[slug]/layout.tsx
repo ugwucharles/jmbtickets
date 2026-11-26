@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { EventStatus } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { loadPublicOrCompletedEvent } from "@/lib/events/public-event-loader";
 import { formatEventDate, formatEventTime } from "@/lib/format";
 
 const DEFAULT_SITE_URL = "https://www.jmbticket.com";
@@ -54,29 +53,7 @@ export async function generateMetadata({
   }
 
   try {
-    const event = await prisma.event.findFirst({
-      where: {
-        status: { in: [EventStatus.PUBLISHED, EventStatus.COMPLETED] },
-        OR: [{ slug: identifier }, { id: identifier }],
-      },
-      select: {
-        id: true,
-        title: true,
-        slug: true,
-        description: true,
-        venue: true,
-        city: true,
-        isOnline: true,
-        startsAt: true,
-        bannerUrl: true,
-        updatedAt: true,
-        organizer: {
-          select: {
-            organizationName: true,
-          },
-        },
-      },
-    });
+    const event = await loadPublicOrCompletedEvent(identifier);
 
     if (!event) {
       return {

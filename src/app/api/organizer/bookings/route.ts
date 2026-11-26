@@ -23,7 +23,7 @@ function extractBearerToken(req: NextRequest): string | undefined {
  */
 export const GET = withErrorHandler(async (req: NextRequest) => {
   const user = await requireOrganizerRole(extractBearerToken(req));
-  const profile = await getOrCreateOrganizerProfile(user.id);
+  const profile = await getOrCreateOrganizerProfile(user.id, user);
 
   const { searchParams } = req.nextUrl;
   const eventId = searchParams.get("eventId")?.trim() || undefined;

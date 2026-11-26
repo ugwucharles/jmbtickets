@@ -4,7 +4,7 @@ import { Navbar } from "@/components/navigation/navbar";
 import { EventService } from "@/lib/events/event-service";
 import { formatEventDate, formatEventTime } from "@/lib/format";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 const RECENT_CONCLUDED_EVENTS = [
   {

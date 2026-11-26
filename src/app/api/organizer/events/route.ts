@@ -8,6 +8,7 @@ import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError } from "@/lib/api/api-error";
 import { EventStatus, UserRole } from "@prisma/client";
+import { revalidateStorefrontPaths } from "@/lib/cache/revalidate-storefront";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     : undefined;
 
   const user = await requireOrganizerRole(bearerToken);
-  const organizerProfile = await getOrCreateOrganizerProfile(user.id);
+  const organizerProfile = await getOrCreateOrganizerProfile(user.id, user);
 
   const { searchParams } = req.nextUrl;
   const statusParam = searchParams.get("status");
@@ -107,7 +108,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     : undefined;
 
   const user = await requireOrganizerRole(bearerToken);
-  const organizerProfile = await getOrCreateOrganizerProfile(user.id);
+  const organizerProfile = await getOrCreateOrganizerProfile(user.id, user);
 
   const body = await req.json();
   const validated = createEventSchema.parse(body);
@@ -119,6 +120,8 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     validated,
     isAdmin
   );
+
+  revalidateStorefrontPaths(created.slug);
 
   return apiSuccess(created, undefined, 201);
 });

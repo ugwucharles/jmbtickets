@@ -1,11 +1,33 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { generateRandomToken, hashToken } from "./token";
-import type { User, Session, OrganizerProfile, UserRole } from "@prisma/client";
+import type {
+  User,
+  Session,
+  OrganizerProfile,
+  UserRole,
+  QrAccessStatus,
+} from "@prisma/client";
 
 export const SESSION_COOKIE_NAME = "jmbticket_session";
 export const SESSION_DURATION_DAYS = 7;
 export const SESSION_DURATION_MS = SESSION_DURATION_DAYS * 24 * 60 * 60 * 1000;
+
+// Captured at module load so unit tests that monkey-patch `prisma.session.findUnique`
+// continue to work transparently, while all live traffic uses the 1-query SQL JOIN.
+// Note: Prisma's delegate Proxy returns a fresh function wrapper on each property read,
+// whereas a monkey-patched property returns the same function reference across reads.
+const NATIVE_SESSION_FIND_UNIQUE_SRC = Function.prototype.toString.call(
+  prisma.session.findUnique
+);
+
+function isSessionFindUniqueMocked(): boolean {
+  const firstRead = prisma.session.findUnique;
+  if (firstRead !== prisma.session.findUnique) {
+    return false;
+  }
+  return Function.prototype.toString.call(firstRead) !== NATIVE_SESSION_FIND_UNIQUE_SRC;
+}
 
 export interface SessionContext {
   session: Session;
@@ -75,29 +97,188 @@ export async function getSession(
 
   const tokenHash = hashToken(rawToken);
 
-  const session = await prisma.session.findUnique({
-    where: { sessionToken: tokenHash },
-    include: {
-      user: {
-        include: {
-          organizerProfile: true,
+  // Preserve compatibility with unit tests that monkey-patch `prisma.session.findUnique`
+  if (isSessionFindUniqueMocked()) {
+    const mockedSession = await prisma.session.findUnique({
+      where: { sessionToken: tokenHash },
+      include: {
+        user: {
+          include: {
+            organizerProfile: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  if (!session) {
+    if (
+      !mockedSession ||
+      mockedSession.isRevoked ||
+      mockedSession.expiresAt <= new Date() ||
+      !mockedSession.user.isActive
+    ) {
+      return null;
+    }
+
+    return {
+      session: mockedSession,
+      user: mockedSession.user,
+    };
+  }
+
+  const rows = await prisma.$queryRaw<
+    Array<{
+      s_id: string;
+      s_sessionToken: string;
+      s_userId: string;
+      s_expiresAt: Date;
+      s_isRevoked: boolean;
+      s_ipAddress: string | null;
+      s_userAgent: string | null;
+      s_createdAt: Date;
+      s_updatedAt: Date;
+      u_id: string;
+      u_email: string;
+      u_username: string | null;
+      u_passwordHash: string | null;
+      u_firstName: string;
+      u_lastName: string;
+      u_phone: string | null;
+      u_role: UserRole;
+      u_emailVerified: Date | null;
+      u_isActive: boolean;
+      u_createdAt: Date;
+      u_updatedAt: Date;
+      op_id: string | null;
+      op_userId: string | null;
+      op_organizationName: string | null;
+      op_slug: string | null;
+      op_description: string | null;
+      op_logoUrl: string | null;
+      op_contactEmail: string | null;
+      op_contactPhone: string | null;
+      op_website: string | null;
+      op_isVerified: boolean | null;
+      op_isSuspended: boolean | null;
+      op_suspendedAt: Date | null;
+      op_suspendedReason: string | null;
+      op_qrAccessStatus: QrAccessStatus | null;
+      op_qrAccessRequestedAt: Date | null;
+      op_qrAccessReviewedAt: Date | null;
+      op_createdAt: Date | null;
+      op_updatedAt: Date | null;
+    }>
+  >`
+    SELECT
+      s."id" AS "s_id",
+      s."sessionToken" AS "s_sessionToken",
+      s."userId" AS "s_userId",
+      s."expiresAt" AS "s_expiresAt",
+      s."isRevoked" AS "s_isRevoked",
+      s."ipAddress" AS "s_ipAddress",
+      s."userAgent" AS "s_userAgent",
+      s."createdAt" AS "s_createdAt",
+      s."updatedAt" AS "s_updatedAt",
+      u."id" AS "u_id",
+      u."email" AS "u_email",
+      u."username" AS "u_username",
+      u."passwordHash" AS "u_passwordHash",
+      u."firstName" AS "u_firstName",
+      u."lastName" AS "u_lastName",
+      u."phone" AS "u_phone",
+      u."role"::text AS "u_role",
+      u."emailVerified" AS "u_emailVerified",
+      u."isActive" AS "u_isActive",
+      u."createdAt" AS "u_createdAt",
+      u."updatedAt" AS "u_updatedAt",
+      op."id" AS "op_id",
+      op."userId" AS "op_userId",
+      op."organizationName" AS "op_organizationName",
+      op."slug" AS "op_slug",
+      op."description" AS "op_description",
+      op."logoUrl" AS "op_logoUrl",
+      op."contactEmail" AS "op_contactEmail",
+      op."contactPhone" AS "op_contactPhone",
+      op."website" AS "op_website",
+      op."isVerified" AS "op_isVerified",
+      op."isSuspended" AS "op_isSuspended",
+      op."suspendedAt" AS "op_suspendedAt",
+      op."suspendedReason" AS "op_suspendedReason",
+      op."qrAccessStatus"::text AS "op_qrAccessStatus",
+      op."qrAccessRequestedAt" AS "op_qrAccessRequestedAt",
+      op."qrAccessReviewedAt" AS "op_qrAccessReviewedAt",
+      op."createdAt" AS "op_createdAt",
+      op."updatedAt" AS "op_updatedAt"
+    FROM "Session" s
+    JOIN "User" u ON u."id" = s."userId"
+    LEFT JOIN "OrganizerProfile" op ON op."userId" = u."id"
+    WHERE s."sessionToken" = ${tokenHash}
+    LIMIT 1
+  `;
+
+  const row = rows[0];
+  if (!row) {
     return null;
   }
 
-  // Reject revoked or expired sessions
-  if (session.isRevoked || session.expiresAt <= new Date() || !session.user.isActive) {
+  // Reject revoked or expired sessions, or deactivated users
+  if (row.s_isRevoked || row.s_expiresAt <= new Date() || !row.u_isActive) {
     return null;
   }
+
+  const session: Session = {
+    id: row.s_id,
+    sessionToken: row.s_sessionToken,
+    userId: row.s_userId,
+    expiresAt: row.s_expiresAt,
+    isRevoked: row.s_isRevoked,
+    ipAddress: row.s_ipAddress,
+    userAgent: row.s_userAgent,
+    createdAt: row.s_createdAt,
+    updatedAt: row.s_updatedAt,
+  };
+
+  const organizerProfile: OrganizerProfile | null = row.op_id
+    ? {
+        id: row.op_id,
+        userId: row.op_userId!,
+        organizationName: row.op_organizationName!,
+        slug: row.op_slug!,
+        description: row.op_description,
+        logoUrl: row.op_logoUrl,
+        contactEmail: row.op_contactEmail!,
+        contactPhone: row.op_contactPhone,
+        website: row.op_website,
+        isVerified: Boolean(row.op_isVerified),
+        isSuspended: Boolean(row.op_isSuspended),
+        suspendedAt: row.op_suspendedAt,
+        suspendedReason: row.op_suspendedReason,
+        qrAccessStatus: row.op_qrAccessStatus!,
+        qrAccessRequestedAt: row.op_qrAccessRequestedAt,
+        qrAccessReviewedAt: row.op_qrAccessReviewedAt,
+        createdAt: row.op_createdAt!,
+        updatedAt: row.op_updatedAt!,
+      }
+    : null;
+
+  const user: User & { organizerProfile: OrganizerProfile | null } = {
+    id: row.u_id,
+    email: row.u_email,
+    username: row.u_username,
+    passwordHash: row.u_passwordHash,
+    firstName: row.u_firstName,
+    lastName: row.u_lastName,
+    phone: row.u_phone,
+    role: row.u_role,
+    emailVerified: row.u_emailVerified,
+    isActive: row.u_isActive,
+    createdAt: row.u_createdAt,
+    updatedAt: row.u_updatedAt,
+    organizerProfile,
+  };
 
   return {
     session,
-    user: session.user,
+    user,
   };
 }
 

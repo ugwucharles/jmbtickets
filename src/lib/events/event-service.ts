@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import {
   EventStatus,
   FeePayer,
+  OrganizerProfile,
   PaymentProvider,
   Prisma,
   UserRole,
@@ -41,12 +42,33 @@ const ORGANIZER_ALLOWED_ROLES: readonly UserRole[] = [
   UserRole.SUPER_ADMIN,
 ];
 
+export interface PrefetchedOrganizerUser {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  role: UserRole;
+  isActive: boolean;
+  organizerProfile?: OrganizerProfile | null;
+}
+
 /**
  * Ensures an organizer profile exists for an authorized organizer/admin user, or returns it.
  * Strictly blocks CUSTOMER and STAFF_SCANNER accounts from accessing or provisioning organizer profiles.
+ *
+ * When `prefetchedUser` (from `requireOrganizerRole` / `getSession`) is provided and already
+ * includes `organizerProfile`, avoids 2 redundant DB queries while enforcing identical active,
+ * role, and suspension invariants.
  */
-export async function getOrCreateOrganizerProfile(userId: string) {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
+export async function getOrCreateOrganizerProfile(
+  userId: string,
+  prefetchedUser?: PrefetchedOrganizerUser
+) {
+  const user =
+    prefetchedUser && prefetchedUser.id === userId
+      ? prefetchedUser
+      : await prisma.user.findUnique({ where: { id: userId } });
+
   if (!user || !user.isActive) {
     throw new NotFoundError("Active user account not found.");
   }
@@ -57,9 +79,14 @@ export async function getOrCreateOrganizerProfile(userId: string) {
     );
   }
 
-  let profile = await prisma.organizerProfile.findUnique({
-    where: { userId },
-  });
+  let profile: OrganizerProfile | null =
+    prefetchedUser &&
+    prefetchedUser.id === userId &&
+    prefetchedUser.organizerProfile !== undefined
+      ? prefetchedUser.organizerProfile
+      : await prisma.organizerProfile.findUnique({
+          where: { userId },
+        });
 
   if (!profile) {
     const baseSlug = slugify(`${user.firstName}-${user.lastName}`);
@@ -251,43 +278,57 @@ export class EventService {
 
   /**
    * Organizer Dashboard overview statistics.
+   * Uses a single conditional-aggregation SQL query for the 4 event counts
+   * instead of 4 separate COUNT round-trips.
    */
   static async getOrganizerDashboardStats(organizerId: string) {
     const now = new Date();
 
-    const [totalEvents, publishedEvents, draftEvents, upcomingEvents, recentEvents] =
-      await Promise.all([
-        prisma.event.count({ where: { organizerId } }),
-        prisma.event.count({ where: { organizerId, status: EventStatus.PUBLISHED } }),
-        prisma.event.count({ where: { organizerId, status: EventStatus.DRAFT } }),
-        prisma.event.count({
-          where: {
-            organizerId,
-            status: EventStatus.PUBLISHED,
-            startsAt: { gte: now },
-          },
-        }),
-        prisma.event.findMany({
-          where: { organizerId },
-          take: 5,
-          orderBy: { createdAt: "desc" },
-          include: {
-            ticketTypes: {
-              select: {
-                totalCapacity: true,
-                availableCapacity: true,
-                price: true,
-              },
+    const [countRows, recentEvents] = await Promise.all([
+      prisma.$queryRaw<
+        Array<{
+          totalEvents: number;
+          publishedEvents: number;
+          draftEvents: number;
+          upcomingEvents: number;
+        }>
+      >`
+        SELECT
+          COUNT(*)::int AS "totalEvents",
+          COUNT(*) FILTER (WHERE "status"::text = 'PUBLISHED')::int AS "publishedEvents",
+          COUNT(*) FILTER (WHERE "status"::text = 'DRAFT')::int AS "draftEvents",
+          COUNT(*) FILTER (WHERE "status"::text = 'PUBLISHED' AND "startsAt" >= ${now})::int AS "upcomingEvents"
+        FROM "Event"
+        WHERE "organizerId" = ${organizerId}
+      `,
+      prisma.event.findMany({
+        where: { organizerId },
+        take: 5,
+        orderBy: { createdAt: "desc" },
+        include: {
+          ticketTypes: {
+            select: {
+              totalCapacity: true,
+              availableCapacity: true,
+              price: true,
             },
           },
-        }),
-      ]);
+        },
+      }),
+    ]);
+
+    const counts = countRows[0] ?? {
+      totalEvents: 0,
+      publishedEvents: 0,
+      draftEvents: 0,
+      upcomingEvents: 0,
+    };
 
     return {
-      totalEvents,
-      publishedEvents,
-      draftEvents,
-      upcomingEvents,
+      totalEvents: Number(counts.totalEvents ?? 0),
+      publishedEvents: Number(counts.publishedEvents ?? 0),
+      draftEvents: Number(counts.draftEvents ?? 0),
+      upcomingEvents: Number(counts.upcomingEvents ?? 0),
       recentEvents,
     };
   }

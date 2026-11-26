@@ -132,6 +132,11 @@ const LEGACY_PHP_REDIRECT_SOURCES: string[] = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  compress: true,
+  images: {
+    formats: ["image/avif", "image/webp"],
+    minimumCacheTTL: 3600,
+  },
   async redirects() {
     return LEGACY_PHP_REDIRECT_SOURCES.map((source) => ({
       source,

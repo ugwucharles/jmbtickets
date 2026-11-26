@@ -18,7 +18,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     : undefined;
 
   const user = await requireOrganizerRole(bearerToken);
-  const organizerProfile = await getOrCreateOrganizerProfile(user.id);
+  const organizerProfile = await getOrCreateOrganizerProfile(user.id, user);
 
   const [stats, salesOverview] = await Promise.all([
     EventService.getOrganizerDashboardStats(organizerProfile.id),

@@ -7,6 +7,7 @@ import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError } from "@/lib/api/api-error";
 import { UserRole } from "@prisma/client";
+import { revalidateStorefrontPaths } from "@/lib/cache/revalidate-storefront";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export const POST = withErrorHandler(
       : undefined;
 
     const user = await requireOrganizerRole(bearerToken);
-    const organizerProfile = await getOrCreateOrganizerProfile(user.id);
+    const organizerProfile = await getOrCreateOrganizerProfile(user.id, user);
     const canManageAny =
       user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN;
 
@@ -45,6 +46,8 @@ export const POST = withErrorHandler(
       validated,
       canManageAny
     );
+
+    revalidateStorefrontPaths();
 
     return apiSuccess(ticketType, undefined, validated.id ? 200 : 201);
   }

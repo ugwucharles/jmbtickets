@@ -33,7 +33,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   requireValidOrigin(req);
 
   const user = await requireOrganizerRole(extractBearerToken(req));
-  const profile = await getOrCreateOrganizerProfile(user.id);
+  const profile = await getOrCreateOrganizerProfile(user.id, user);
   const isAdmin =
     user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
   await EventService.assertOrganizerVerifiedAndNotSuspended(profile.id, isAdmin);
