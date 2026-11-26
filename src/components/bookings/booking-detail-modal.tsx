@@ -531,18 +531,7 @@ export function BookingDetailModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-line bg-paper-alt flex items-center justify-between gap-3 shrink-0">
-          {booking ? (
-            <Link
-              href={`/bookings/${booking.id}`}
-              target="_blank"
-              className="text-xs font-semibold text-accent hover:underline"
-            >
-              Open full booking page ↗
-            </Link>
-          ) : (
-            <span />
-          )}
+        <div className="px-5 py-3.5 border-t border-line bg-paper-alt flex items-center justify-end gap-3 shrink-0">
           <button
             type="button"
             onClick={onClose}
