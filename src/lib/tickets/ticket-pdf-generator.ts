@@ -238,12 +238,12 @@ export async function generateLegacyTicketPdf(
 
   const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
 
-  // Embed QR code PNG (high contrast, error correction M, margin 1 — matches legacy TicketPdf.php)
+  // Embed crisp, low-density QR code PNG (ECC L + quiet zone margin 2 for instant camera lock-on)
   const qrPngBuffer = await QRCode.toBuffer(input.qrPayload, {
     type: "png",
     width: 360,
-    margin: 1,
-    errorCorrectionLevel: "M",
+    margin: 2,
+    errorCorrectionLevel: "L",
     color: { dark: "#0f0e0c", light: "#ffffff" },
   });
   const qrImage = await pdfDoc.embedPng(qrPngBuffer);

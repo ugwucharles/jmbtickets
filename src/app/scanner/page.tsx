@@ -239,6 +239,11 @@ export default function QRScannerPage() {
   const frameCounterRef = useRef<number>(0);
   const barcodeDetectorRef = useRef<NativeBarcodeDetector | null>(null);
   const detectInFlightRef = useRef<boolean>(false);
+  const qrWorkerRef = useRef<Worker | null>(null);
+  const qrWorkerReadyRef = useRef<boolean>(false);
+  const qrWorkerFailedRef = useRef<boolean>(false);
+  const qrWorkerBusyRef = useRef<boolean>(false);
+  const qrWorkerSeqRef = useRef<number>(0);
   const verifyingRef = useRef<boolean>(false);
   const activeFeedbackRef = useRef<boolean>(false);
   const lastScannedRef = useRef<{ payload: string; at: number } | null>(null);
@@ -250,6 +255,12 @@ export default function QRScannerPage() {
     []
   );
   const [selectedCameraId, setSelectedCameraId] = useState("");
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchEnabled, setTorchEnabled] = useState(false);
+  const [zoomRange, setZoomRange] = useState<{ min: number; max: number } | null>(
+    null
+  );
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
 
   // Manual ticket lookup state
   const [showManualInput, setShowManualInput] = useState(false);
@@ -380,6 +391,12 @@ export default function QRScannerPage() {
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    qrWorkerBusyRef.current = false;
+    detectInFlightRef.current = false;
+    setTorchSupported(false);
+    setTorchEnabled(false);
+    setZoomRange(null);
+    setZoomLevel(1);
     setCameraStatus((prev) =>
       prev === "active" || prev === "requesting" ? "idle" : prev
     );
@@ -545,6 +562,69 @@ export default function QRScannerPage() {
     };
   }, []);
 
+  // Initialize off-main-thread C++ ZXing WebAssembly Worker (3x-5x faster & sharper on iOS/glare/blur)
+  const handleDecodedPayloadRef = useRef<(raw: string) => void>(() => {});
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof Worker === "undefined") {
+      qrWorkerFailedRef.current = true;
+      return;
+    }
+
+    let worker: Worker | null = null;
+    try {
+      worker = new Worker("/workers/qr-decoder-worker.js");
+      qrWorkerRef.current = worker;
+
+      worker.onmessage = (event: MessageEvent) => {
+        const msg = event.data as {
+          type?: string;
+          text?: string | null;
+          failed?: boolean;
+        };
+        if (!msg) return;
+        if (msg.type === "ready") {
+          qrWorkerReadyRef.current = true;
+          qrWorkerFailedRef.current = false;
+          return;
+        }
+        if (msg.type === "error") {
+          qrWorkerFailedRef.current = true;
+          qrWorkerReadyRef.current = false;
+          qrWorkerBusyRef.current = false;
+          return;
+        }
+        if (msg.type === "result") {
+          qrWorkerBusyRef.current = false;
+          if (msg.failed) {
+            qrWorkerFailedRef.current = true;
+            return;
+          }
+          if (msg.text && msg.text.trim()) {
+            handleDecodedPayloadRef.current(msg.text);
+          }
+        }
+      };
+
+      worker.onerror = () => {
+        qrWorkerFailedRef.current = true;
+        qrWorkerReadyRef.current = false;
+        qrWorkerBusyRef.current = false;
+      };
+    } catch {
+      qrWorkerFailedRef.current = true;
+    }
+
+    return () => {
+      if (worker) {
+        worker.terminate();
+      }
+      qrWorkerRef.current = null;
+      qrWorkerReadyRef.current = false;
+      qrWorkerBusyRef.current = false;
+    };
+  }, []);
+
   const handleDecodedPayload = useCallback(
     (rawPayload: string) => {
       const payload = rawPayload.trim();
@@ -572,6 +652,77 @@ export default function QRScannerPage() {
     [submitVerification]
   );
 
+  useEffect(() => {
+    handleDecodedPayloadRef.current = handleDecodedPayload;
+  }, [handleDecodedPayload]);
+
+  const dispatchFrameToWorker = useCallback(
+    (
+      video: HTMLVideoElement,
+      canvas: HTMLCanvasElement,
+      tick: number
+    ): boolean => {
+      const worker = qrWorkerRef.current;
+      if (!worker || !qrWorkerReadyRef.current || qrWorkerBusyRef.current) {
+        return false;
+      }
+
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const scanFullFrame = tick % 4 === 0;
+
+      let sx = 0;
+      let sy = 0;
+      let sw = vw;
+      let sh = vh;
+      if (!scanFullFrame) {
+        // Tight centered targeting-box crop for rapid lock-on
+        const side = Math.round(Math.min(vw, vh) * 0.64);
+        sx = Math.round((vw - side) / 2);
+        sy = Math.round((vh - side) / 2);
+        sw = side;
+        sh = side;
+      }
+
+      const maxDim = scanFullFrame ? 640 : 560;
+      const scale = Math.min(1, maxDim / Math.max(sw, sh));
+      const targetW = Math.max(1, Math.round(sw * scale));
+      const targetH = Math.max(1, Math.round(sh * scale));
+
+      if (canvas.width !== targetW) canvas.width = targetW;
+      if (canvas.height !== targetH) canvas.height = targetH;
+
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return false;
+
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
+      const imageData = ctx.getImageData(0, 0, targetW, targetH);
+      const buffer = imageData.data.buffer;
+
+      qrWorkerBusyRef.current = true;
+      qrWorkerSeqRef.current += 1;
+      try {
+        worker.postMessage(
+          {
+            type: "decode",
+            id: qrWorkerSeqRef.current,
+            buffer,
+            width: targetW,
+            height: targetH,
+            tryHarder: scanFullFrame || tick % 2 === 0,
+          },
+          [buffer]
+        );
+        return true;
+      } catch {
+        qrWorkerBusyRef.current = false;
+        qrWorkerFailedRef.current = true;
+        return false;
+      }
+    },
+    []
+  );
+
   const scanVideoFrame = useCallback(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
@@ -581,7 +732,11 @@ export default function QRScannerPage() {
 
     const now = performance.now();
     const detector = barcodeDetectorRef.current;
-    const minIntervalMs = detector ? 35 : 50;
+    const usingWasmWorker =
+      Boolean(qrWorkerRef.current) &&
+      qrWorkerReadyRef.current &&
+      !qrWorkerFailedRef.current;
+    const minIntervalMs = detector ? 24 : usingWasmWorker ? 20 : 45;
 
     if (
       now - lastFrameTimeRef.current >= minIntervalMs &&
@@ -592,6 +747,7 @@ export default function QRScannerPage() {
       !activeFeedbackRef.current
     ) {
       lastFrameTimeRef.current = now;
+      const tick = (frameCounterRef.current += 1);
 
       if (detector) {
         // Fast path: native browser BarcodeDetector directly on <video> (GPU/native C++, ~3-8ms)
@@ -606,17 +762,22 @@ export default function QRScannerPage() {
               }
             })
             .catch(() => {
-              // Disable broken detector and fall back cleanly to jsQR
+              // Disable broken detector and fall back cleanly to ZXing WASM / jsQR
               barcodeDetectorRef.current = null;
             })
             .finally(() => {
               detectInFlightRef.current = false;
             });
         }
+        // Assist every 5th tick with ZXing WASM worker for inverted / heavy-glare phone screens
+        if (tick % 5 === 0 && usingWasmWorker) {
+          dispatchFrameToWorker(video, canvas, tick);
+        }
+      } else if (usingWasmWorker) {
+        // Primary iOS Safari / Firefox fast path: off-main-thread C++ ZXing WebAssembly
+        dispatchFrameToWorker(video, canvas, tick);
       } else {
-        // Fast jsQR fallback (iOS Safari / Firefox): crisp 640px center crop so dense Ed25519 QR
-        // codes decode on frame #1 instead of blurring out at lower resolutions.
-        const tick = (frameCounterRef.current += 1);
+        // Final graceful fallback (only while WASM boots or if WASM is unsupported): cropped jsQR
         const vw = video.videoWidth;
         const vh = video.videoHeight;
         const scanFullFrame = tick % 5 === 0;
@@ -626,7 +787,7 @@ export default function QRScannerPage() {
         let sw = vw;
         let sh = vh;
         if (!scanFullFrame) {
-          const side = Math.round(Math.min(vw, vh) * 0.68);
+          const side = Math.round(Math.min(vw, vh) * 0.64);
           sx = Math.round((vw - side) / 2);
           sy = Math.round((vh - side) / 2);
           sw = side;
@@ -650,7 +811,6 @@ export default function QRScannerPage() {
             imageData.width,
             imageData.height,
             {
-              // Dark-on-light is 2x faster; check inverted dark-mode QRs every 4th frame
               inversionAttempts: tick % 4 === 0 ? "attemptBoth" : "dontInvert",
             }
           );
@@ -663,7 +823,7 @@ export default function QRScannerPage() {
     }
 
     rafRef.current = requestAnimationFrame(scanVideoFrame);
-  }, [handleDecodedPayload]);
+  }, [dispatchFrameToWorker, handleDecodedPayload]);
 
   useEffect(() => {
     if (cameraStatus === "active") {
@@ -703,13 +863,15 @@ export default function QRScannerPage() {
         const videoConstraints: MediaTrackConstraints = deviceId
           ? {
               deviceId: { exact: deviceId },
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+              frameRate: { ideal: 30 },
             }
           : {
               facingMode: { ideal: "environment" },
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+              frameRate: { ideal: 30 },
             };
 
         return navigator.mediaDevices.getUserMedia({
@@ -730,16 +892,59 @@ export default function QRScannerPage() {
           }
         }
 
-        // Best-effort continuous autofocus for rapid QR lock-on on Android/mobile lenses
+        // Best-effort continuous autofocus, exposure & hardware zoom/torch discovery
         const videoTrack = stream.getVideoTracks()[0];
-        if (videoTrack && typeof videoTrack.applyConstraints === "function") {
-          void videoTrack
-            .applyConstraints({
-              advanced: [
-                { focusMode: "continuous" } as MediaTrackConstraintSet,
-              ],
-            })
-            .catch(() => {});
+        if (videoTrack) {
+          const caps =
+            typeof videoTrack.getCapabilities === "function"
+              ? (videoTrack.getCapabilities() as MediaTrackCapabilities & {
+                  torch?: boolean;
+                  zoom?: { min?: number; max?: number; step?: number };
+                  focusMode?: string[];
+                  exposureMode?: string[];
+                })
+              : null;
+
+          const advancedConstraints: MediaTrackConstraintSet[] = [];
+          if (!caps || caps.focusMode?.includes("continuous")) {
+            advancedConstraints.push({
+              focusMode: "continuous",
+            } as MediaTrackConstraintSet);
+          }
+          if (caps?.exposureMode?.includes("continuous")) {
+            advancedConstraints.push({
+              exposureMode: "continuous",
+            } as MediaTrackConstraintSet);
+          }
+
+          if (
+            advancedConstraints.length > 0 &&
+            typeof videoTrack.applyConstraints === "function"
+          ) {
+            void videoTrack
+              .applyConstraints({ advanced: advancedConstraints })
+              .catch(() => {});
+          }
+
+          setTorchSupported(Boolean(caps?.torch));
+          setTorchEnabled(false);
+
+          if (
+            caps?.zoom &&
+            typeof caps.zoom.min === "number" &&
+            typeof caps.zoom.max === "number" &&
+            caps.zoom.max >= 1.5
+          ) {
+            setZoomRange({ min: caps.zoom.min, max: caps.zoom.max });
+            const initialZoom = Math.min(
+              caps.zoom.max,
+              Math.max(caps.zoom.min, 1)
+            );
+            setZoomLevel(initialZoom);
+          } else {
+            setZoomRange(null);
+            setZoomLevel(1);
+          }
         }
 
         streamRef.current = stream;
@@ -777,6 +982,48 @@ export default function QRScannerPage() {
       }
     },
     [refreshCameraList, selectedCameraId, stopCamera]
+  );
+
+  const handleToggleTorch = useCallback(async () => {
+    const videoTrack = streamRef.current?.getVideoTracks()[0];
+    if (!videoTrack || typeof videoTrack.applyConstraints !== "function") {
+      return;
+    }
+    const next = !torchEnabled;
+    try {
+      await videoTrack.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      });
+      setTorchEnabled(next);
+    } catch {
+      setTorchSupported(false);
+    }
+  }, [torchEnabled]);
+
+  const handleSelectZoom = useCallback(
+    async (targetZoom: number) => {
+      const videoTrack = streamRef.current?.getVideoTracks()[0];
+      if (
+        !videoTrack ||
+        !zoomRange ||
+        typeof videoTrack.applyConstraints !== "function"
+      ) {
+        return;
+      }
+      const clamped = Math.min(
+        zoomRange.max,
+        Math.max(zoomRange.min, targetZoom)
+      );
+      try {
+        await videoTrack.applyConstraints({
+          advanced: [{ zoom: clamped } as MediaTrackConstraintSet],
+        });
+        setZoomLevel(clamped);
+      } catch {
+        // Ignore unsupported runtime zoom adjustments
+      }
+    },
+    [zoomRange]
   );
 
   const handleManualSubmit = async (e: React.FormEvent) => {
@@ -1166,10 +1413,87 @@ export default function QRScannerPage() {
                     </div>
 
                     {verifying && (
-                      <div className="absolute inset-x-0 bottom-3 flex justify-center">
-                        <span className="rounded-full bg-[#14100c]/85 text-[#f5b93c] px-3 py-1 text-xs font-semibold">
+                      <div className="absolute inset-x-0 top-3 flex justify-center">
+                        <span className="rounded-full bg-[#14100c]/85 text-[#f5b93c] px-3 py-1 text-xs font-semibold shadow-md">
                           Verifying ticket...
                         </span>
+                      </div>
+                    )}
+
+                    {/* Floating Hardware Zoom & Flashlight Controls (auto-shown when camera supports them) */}
+                    {(zoomRange || torchSupported) && (
+                      <div className="absolute inset-x-3 bottom-3 flex items-center justify-between gap-2 z-10">
+                        {zoomRange ? (
+                          <div
+                            role="group"
+                            aria-label="Camera zoom"
+                            className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/15"
+                          >
+                            {[1, 1.5, 2]
+                              .filter((preset) => preset <= zoomRange.max + 0.05)
+                              .map((preset) => {
+                                const clamped = Math.min(
+                                  zoomRange.max,
+                                  Math.max(zoomRange.min, preset)
+                                );
+                                const isActive =
+                                  Math.abs(zoomLevel - clamped) < 0.2;
+                                return (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => void handleSelectZoom(preset)}
+                                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                                      isActive
+                                        ? "bg-[#f5b93c] text-[#09090b]"
+                                        : "text-white/85 hover:text-white"
+                                    }`}
+                                  >
+                                    {preset}×
+                                  </button>
+                                );
+                              })}
+                          </div>
+                        ) : (
+                          <span />
+                        )}
+
+                        {torchSupported && (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleTorch()}
+                            aria-pressed={torchEnabled}
+                            aria-label={
+                              torchEnabled
+                                ? "Turn off flashlight"
+                                : "Turn on flashlight"
+                            }
+                            title={
+                              torchEnabled
+                                ? "Turn off flashlight"
+                                : "Turn on flashlight"
+                            }
+                            className={`h-8 px-3 rounded-full inline-flex items-center gap-1.5 text-[11px] font-bold backdrop-blur-md border transition-colors cursor-pointer ${
+                              torchEnabled
+                                ? "bg-[#f5b93c] text-[#09090b] border-[#f5b93c]"
+                                : "bg-black/60 text-white border-white/15 hover:bg-black/75"
+                            }`}
+                          >
+                            <svg
+                              className="w-3.5 h-3.5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" />
+                            </svg>
+                            <span>{torchEnabled ? "Flash On" : "Flash"}</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

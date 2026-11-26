@@ -23,8 +23,8 @@ export function TicketQrCode({
     let active = true;
     QRCode.toDataURL(payload, {
       width: size,
-      margin: 2,
-      errorCorrectionLevel: "M",
+      margin: 3,
+      errorCorrectionLevel: "L",
       color: {
         dark: "#0f0e0c",
         light: "#ffffff",
