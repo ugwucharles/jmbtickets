@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import jsQR from "jsqr";
+import { AdminShell } from "@/components/admin/admin-shell";
+import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import {
   ScanFeedbackAnimation,
   ScanFeedbackState,
@@ -1004,7 +1006,36 @@ export default function QRScannerPage() {
     </>
   );
 
+  const isSuperAdminUser = user?.role === "SUPER_ADMIN";
+  const useOrganizerShell =
+    user?.role === "ORGANIZER" || user?.role === "ADMIN";
+
   if (loadingEvents) {
+    const spinner = (
+      <div className="flex items-center justify-center py-20">
+        <div className="w-8 h-8 border-2 border-[#f5b93c] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+    if (isSuperAdminUser) {
+      return (
+        <AdminShell
+          title="Verify your bookings"
+          description="Point the camera at a ticket QR code to check the booking in."
+        >
+          {spinner}
+        </AdminShell>
+      );
+    }
+    if (useOrganizerShell) {
+      return (
+        <OrganizerShell
+          title="Verify your bookings"
+          description="Point the camera at a ticket QR code to check the booking in."
+        >
+          {spinner}
+        </OrganizerShell>
+      );
+    }
     return (
       <div className={`min-h-screen flex flex-col ${surfaceClass}`}>
         {renderTopBar()}
@@ -1052,40 +1083,27 @@ export default function QRScannerPage() {
     );
   }
 
-  return (
-    <div className={`min-h-screen flex flex-col ${surfaceClass}`}>
-      {renderTopBar()}
-
-      <main className="flex-1 w-full max-w-[34rem] mx-auto px-5 pt-6 pb-12">
-          {/* Legacy v2 centered title & instruction */}
-          <div className="text-center">
-            <h1 className="font-display text-[1.5rem] font-bold tracking-[-0.02em] leading-snug">
-              Verify your bookings
-            </h1>
-            <p className={`mt-1 text-[15px] ${mutedTextClass}`}>
-              Point the camera at a ticket QR code to check the booking in.
-            </p>
-          </div>
-
-          {events.length === 0 ? (
-            <div
-              className={`mt-6 mx-auto max-w-[500px] rounded-[16px] border p-7 text-center shadow-[0_10px_40px_rgba(0,0,0,0.06)] ${paperClass}`}
+  const scannerBody = (
+    <>
+      {events.length === 0 ? (
+        <div
+          className={`mx-auto max-w-[500px] rounded-[16px] border p-7 text-center shadow-[0_10px_40px_rgba(0,0,0,0.06)] ${paperClass}`}
+        >
+          <p className={`text-sm ${mutedTextClass}`}>
+            No published or assigned events are available for scanning under
+            your account yet.
+          </p>
+          {dashboardHref && (
+            <Link
+              href={dashboardHref}
+              className="inline-block mt-4 rounded-[10px] bg-[#f5b93c] hover:bg-[#e2a51f] text-[#14100c] text-sm font-semibold px-5 py-2.5 transition-colors"
             >
-              <p className={`text-sm ${mutedTextClass}`}>
-                No published or assigned events are available for scanning under
-                your account yet.
-              </p>
-              {dashboardHref && (
-                <Link
-                  href={dashboardHref}
-                  className="inline-block mt-4 rounded-[10px] bg-[#f5b93c] hover:bg-[#e2a51f] text-[#14100c] text-sm font-semibold px-5 py-2.5 transition-colors"
-                >
-                  Back to Dashboard
-                </Link>
-              )}
-            </div>
-          ) : (
-            <div className="mt-6 mx-auto max-w-[500px] space-y-4">
+              Back to Dashboard
+            </Link>
+          )}
+        </div>
+      ) : (
+        <div className="mx-auto max-w-[500px] space-y-4">
               {/* Centered Legacy v2 #reader Card */}
               <section
                 aria-label="QR Code Scanner"
@@ -1437,7 +1455,6 @@ export default function QRScannerPage() {
               </div>
             </div>
           )}
-        </main>
 
       <style>{`
         @keyframes v2ScannerBeam {
@@ -1450,6 +1467,45 @@ export default function QRScannerPage() {
         feedback={activeFeedback}
         onDismiss={dismissFeedbackOverlay}
       />
+    </>
+  );
+
+  if (isSuperAdminUser) {
+    return (
+      <AdminShell
+        title="Verify your bookings"
+        description="Point the camera at a ticket QR code to check the booking in."
+      >
+        <div className="pt-2 pb-8">{scannerBody}</div>
+      </AdminShell>
+    );
+  }
+
+  if (useOrganizerShell) {
+    return (
+      <OrganizerShell
+        title="Verify your bookings"
+        description="Point the camera at a ticket QR code to check the booking in."
+      >
+        <div className="pt-2 pb-8">{scannerBody}</div>
+      </OrganizerShell>
+    );
+  }
+
+  return (
+    <div className={`min-h-screen flex flex-col ${surfaceClass}`}>
+      {renderTopBar()}
+      <main className="flex-1 w-full max-w-[34rem] mx-auto px-5 pt-6 pb-12">
+        <div className="text-center mb-6">
+          <h1 className="font-display text-[1.5rem] font-bold tracking-[-0.02em] leading-snug">
+            Verify your bookings
+          </h1>
+          <p className={`mt-1 text-[15px] ${mutedTextClass}`}>
+            Point the camera at a ticket QR code to check the booking in.
+          </p>
+        </div>
+        {scannerBody}
+      </main>
     </div>
   );
 }
