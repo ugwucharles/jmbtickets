@@ -126,6 +126,12 @@ export function BookingDetailModal({
   const [booking, setBooking] = useState<BookingDetailPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState<{
+    type: "success" | "info" | "error";
+    text: string;
+  } | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   // Lock background page scroll while modal is open
   useEffect(() => {
@@ -153,13 +159,17 @@ export function BookingDetailModal({
     if (!bookingId) {
       setBooking(null);
       setError(null);
+      setVerifyMsg(null);
       return;
     }
 
     let cancelled = false;
     setLoading(true);
     setError(null);
-    setBooking(null);
+    if (reloadTick === 0) {
+      setBooking(null);
+      setVerifyMsg(null);
+    }
 
     fetch(`/api/bookings/${encodeURIComponent(bookingId)}`, {
       credentials: "include",
@@ -189,7 +199,49 @@ export function BookingDetailModal({
     return () => {
       cancelled = true;
     };
-  }, [bookingId]);
+  }, [bookingId, reloadTick]);
+
+  const handleVerifyWithPaystack = async (reference: string) => {
+    setVerifying(true);
+    setVerifyMsg(null);
+    try {
+      const res = await fetch("/api/payments/verify", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference, provider: "PAYSTACK" }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json?.error?.message || "Paystack verification failed.");
+      }
+      const outcome = json.data?.outcome;
+      if (outcome === "CONFIRMED_AND_ISSUED") {
+        setVerifyMsg({
+          type: "success",
+          text: "Verified PAID on Paystack — booking confirmed and tickets issued.",
+        });
+      } else if (outcome === "FAILED") {
+        setVerifyMsg({
+          type: "info",
+          text: `Paystack reports ${json.data?.failureReason || "abandoned/unpaid"} — marked FAILED and seats released.`,
+        });
+      } else {
+        setVerifyMsg({
+          type: "info",
+          text: "Paystack reports this payment is still pending (customer has not completed payment).",
+        });
+      }
+      setReloadTick((t) => t + 1);
+    } catch (err) {
+      setVerifyMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Verification error.",
+      });
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   if (!bookingId) return null;
 
@@ -395,23 +447,61 @@ export function BookingDetailModal({
                     )}
                 </div>
 
-                {booking.payments.length > 0 && (
+                {booking.payments.length > 0 ? (
                   <div className="px-4 py-2.5 bg-paper-alt/60 border-t border-line flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
-                    <span>
-                      Payment:{" "}
-                      <strong className="text-ink">
-                        {booking.payments[0].provider}
-                      </strong>{" "}
-                      ({booking.payments[0].status})
-                    </span>
-                    {booking.payments[0].providerReference && (
-                      <span className="font-mono">
-                        Ref: {booking.payments[0].providerReference}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>
+                        Payment:{" "}
+                        <strong className="text-ink">
+                          {booking.payments[0].provider}
+                        </strong>{" "}
+                        ({booking.payments[0].status})
                       </span>
-                    )}
+                      {booking.payments[0].providerReference && (
+                        <span className="font-mono">
+                          Ref: {booking.payments[0].providerReference}
+                        </span>
+                      )}
+                    </div>
+                    {booking.payments[0].status === "PENDING" &&
+                      booking.payments[0].providerReference && (
+                        <button
+                          type="button"
+                          disabled={verifying}
+                          onClick={() =>
+                            void handleVerifyWithPaystack(
+                              booking.payments[0].providerReference!
+                            )
+                          }
+                          className="btn-v2 btn-v2--primary py-1 px-2.5 text-[11px] disabled:opacity-50"
+                        >
+                          {verifying ? "Checking Paystack..." : "Verify Paystack"}
+                        </button>
+                      )}
                   </div>
+                ) : (
+                  booking.status === "PENDING" && (
+                    <div className="px-4 py-2.5 bg-notice-soft border-t border-notice/25 text-[11px] text-notice font-medium">
+                      No Paystack payment was initiated yet — customer reserved tickets
+                      but never clicked Pay with Paystack.
+                    </div>
+                  )
                 )}
               </div>
+
+              {verifyMsg && (
+                <div
+                  className={`p-3 rounded-sm border text-xs font-medium ${
+                    verifyMsg.type === "success"
+                      ? "bg-positive-soft border-positive/30 text-positive"
+                      : verifyMsg.type === "error"
+                      ? "bg-critical-soft border-critical/30 text-critical"
+                      : "bg-notice-soft border-notice/30 text-notice"
+                  }`}
+                >
+                  {verifyMsg.text}
+                </div>
+              )}
 
               {booking.issuanceError && (
                 <div className="p-3 rounded-sm bg-critical/10 border border-critical/30 text-xs text-critical">

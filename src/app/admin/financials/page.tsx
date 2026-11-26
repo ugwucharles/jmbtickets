@@ -409,7 +409,6 @@ export default function AdminFinancialsPage() {
                           <th className="py-2 pr-3">Commission</th>
                           <th className="py-2 pr-3">Paystack Fee</th>
                           <th className="py-2 pr-3">Recon</th>
-                          <th className="py-2 pr-3 text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-line">
@@ -424,7 +423,35 @@ export default function AdminFinancialsPage() {
                                 </div>
                                 <div className="text-ink-muted">{p.organizerName}</div>
                               </td>
-                              <td className="py-2.5 pr-3 font-semibold">{p.status}</td>
+                              <td className="py-2.5 pr-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span
+                                    className={`font-semibold ${
+                                      p.status === "COMPLETED"
+                                        ? "text-positive"
+                                        : p.status === "PENDING"
+                                        ? "text-notice"
+                                        : "text-critical"
+                                    }`}
+                                  >
+                                    {p.status}
+                                  </span>
+                                  {p.status === "PENDING" && p.providerReference && (
+                                    <button
+                                      type="button"
+                                      disabled={verifyingRef === p.providerReference}
+                                      onClick={() =>
+                                        void handleVerifyPayment(p.providerReference!)
+                                      }
+                                      className="btn-v2 btn-v2--primary py-1 px-2 text-[11px] disabled:opacity-50 whitespace-nowrap"
+                                    >
+                                      {verifyingRef === p.providerReference
+                                        ? "Checking..."
+                                        : "Verify Paystack"}
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
                               <td className="py-2.5 pr-3">{formatKobo(p.amountKobo)}</td>
                               <td className="py-2.5 pr-3">
                                 {formatKobo(p.platformCommissionKobo)}
@@ -433,24 +460,6 @@ export default function AdminFinancialsPage() {
                                 {formatKobo(p.paystackFeeKobo)}
                               </td>
                               <td className="py-2.5 pr-3">{p.reconciliationStatus}</td>
-                              <td className="py-2.5 pr-3 text-right whitespace-nowrap">
-                                {p.status === "PENDING" && p.providerReference ? (
-                                  <button
-                                    type="button"
-                                    disabled={verifyingRef === p.providerReference}
-                                    onClick={() =>
-                                      void handleVerifyPayment(p.providerReference!)
-                                    }
-                                    className="btn-v2 btn-v2--outline btn-v2--sm text-[11px] disabled:opacity-50"
-                                  >
-                                    {verifyingRef === p.providerReference
-                                      ? "Checking..."
-                                      : "Verify Paystack"}
-                                  </button>
-                                ) : (
-                                  <span className="text-ink-faint">—</span>
-                                )}
-                              </td>
                             </tr>
                           );
                         })}
