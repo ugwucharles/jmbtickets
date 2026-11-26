@@ -4,8 +4,11 @@ import { useEffect, useRef, useState } from "react";
 
 interface AddressSuggestion {
   place_id: number;
+  name?: string;
   display_name: string;
   address?: {
+    amenity?: string;
+    building?: string;
     house_number?: string;
     road?: string;
     neighbourhood?: string;
@@ -13,6 +16,7 @@ interface AddressSuggestion {
     city?: string;
     town?: string;
     village?: string;
+    county?: string;
     state?: string;
     country?: string;
   };
@@ -79,7 +83,7 @@ export function AddressAutocomplete({
       setSearching(true);
       try {
         const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=5&q=${encodeURIComponent(
+          `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=ng&accept-language=en&limit=6&q=${encodeURIComponent(
             q
           )}`,
           {
@@ -113,32 +117,34 @@ export function AddressAutocomplete({
     skipNextFetchRef.current = true;
     const addr = item.address;
     const streetParts = [
+      addr?.amenity || addr?.building || item.name,
       addr?.house_number,
       addr?.road,
       addr?.neighbourhood || addr?.suburb,
-    ].filter(Boolean);
+    ].filter((part): part is string => Boolean(part && part.trim()));
+    const dedupedStreetParts = Array.from(new Set(streetParts));
     const shortAddress =
-      streetParts.length > 0
-        ? streetParts.join(", ")
+      dedupedStreetParts.length > 0
+        ? dedupedStreetParts.join(", ")
         : item.display_name.split(",").slice(0, 2).join(",").trim();
 
     const resolvedCity =
-      addr?.city || addr?.town || addr?.village || addr?.state || "";
-    const resolvedCountry = addr?.country || "";
+      addr?.city ||
+      addr?.town ||
+      addr?.village ||
+      addr?.county ||
+      addr?.state ||
+      "";
+    const resolvedCountry = addr?.country || "Nigeria";
 
     onChange(shortAddress);
     onSelectLocation?.({
       address: shortAddress,
       city: resolvedCity || undefined,
-      country: resolvedCountry || undefined,
+      country: resolvedCountry,
     });
     setOpen(false);
   };
-
-  const trimmed = value.trim();
-  const googleMapsSearchUrl = trimmed
-    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmed)}`
-    : "https://www.google.com/maps";
 
   return (
     <div ref={containerRef} className="relative space-y-1.5">
@@ -169,7 +175,7 @@ export function AddressAutocomplete({
               <button
                 type="button"
                 onClick={() => handleSelect(item)}
-                className="w-full text-left px-3 py-2 text-xs text-ink-soft hover:bg-amber/10 hover:text-ink transition-colors flex items-start gap-2"
+                className="w-full text-left px-3 py-2 text-xs text-ink-soft hover:bg-amber/10 hover:text-ink transition-colors flex items-start gap-2 cursor-pointer"
               >
                 <span className="shrink-0 mt-0.5">📍</span>
                 <span className="line-clamp-2">{item.display_name}</span>
@@ -179,20 +185,9 @@ export function AddressAutocomplete({
         </ul>
       )}
 
-      <div className="flex flex-col items-start gap-1 text-[11px] text-ink-muted">
-        <span>Type 3+ characters for address suggestions</span>
-        <a
-          href={googleMapsSearchUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-semibold text-accent hover:underline whitespace-nowrap"
-        >
-          <span aria-hidden="true">📍</span>
-          <span>
-            {trimmed ? "Check on Google Maps ↗" : "Open in Google Maps ↗"}
-          </span>
-        </a>
-      </div>
+      <p className="text-[11px] text-ink-muted">
+        Type 3+ characters for Nigerian address suggestions
+      </p>
     </div>
   );
 }

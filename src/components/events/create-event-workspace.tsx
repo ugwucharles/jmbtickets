@@ -194,7 +194,7 @@ export function CreateEventWorkspace({
   const [venue, setVenue] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
-  const [country, setCountry] = useState("");
+  const [country, setCountry] = useState("Nigeria");
   const [onlineStreamUrl, setOnlineStreamUrl] = useState("");
 
   const [pricingMode, setPricingMode] = useState<
