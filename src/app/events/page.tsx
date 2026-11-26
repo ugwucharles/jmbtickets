@@ -1,4 +1,5 @@
 import { EventService } from "@/lib/events/event-service";
+import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import {
   PublicEventsCatalog,
   type PublicEventCardItem,
@@ -22,7 +23,7 @@ export default async function PublicEventsPage() {
       city: ev.city,
       country: ev.country,
       isOnline: ev.isOnline,
-      bannerUrl: ev.bannerUrl,
+      bannerUrl: toPublicBannerUrl(ev.bannerUrl, ev.slug, ev.updatedAt),
       currency: ev.currency,
       organizer: {
         id: ev.organizer.id,

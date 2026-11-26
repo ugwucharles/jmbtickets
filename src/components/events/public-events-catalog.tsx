@@ -39,27 +39,48 @@ export interface PublicEventCardItem {
 
 const CATEGORIES = ["All", ...EVENT_CATEGORIES];
 
-function PublicEventsCatalogContent({
+function SearchParamsSync({
+  onSync,
+}: {
+  onSync: (search: string, category: string) => void;
+}) {
+  const searchParams = useSearchParams();
+  const syncedRef = useRef(false);
+
+  useEffect(() => {
+    if (syncedRef.current) return;
+    syncedRef.current = true;
+    const s = searchParams.get("search") || "";
+    const c = searchParams.get("category") || "All";
+    if (s.trim() || c !== "All") {
+      onSync(s, c);
+    }
+  }, [searchParams, onSync]);
+
+  return null;
+}
+
+export function PublicEventsCatalog({
   initialEvents,
 }: {
   initialEvents: PublicEventCardItem[];
 }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-
-  const initialSearchParam = searchParams.get("search") || "";
-  const initialCategoryParam = searchParams.get("category") || "All";
-  const hasInitialFilter =
-    Boolean(initialSearchParam.trim()) || initialCategoryParam !== "All";
 
   const [events, setEvents] = useState<PublicEventCardItem[]>(initialEvents);
-  const [loading, setLoading] = useState(hasInitialFilter);
-  const [search, setSearch] = useState(initialSearchParam);
-  const [debouncedSearch, setDebouncedSearch] = useState(initialSearchParam);
-  const [selectedCategory, setSelectedCategory] = useState(initialCategoryParam);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("All");
 
   const isFirstRunRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
+
+  const handleUrlSync = useCallback((urlSearch: string, urlCategory: string) => {
+    setSearch(urlSearch);
+    setDebouncedSearch(urlSearch.trim());
+    setSelectedCategory(urlCategory);
+  }, []);
 
   // Debounce live search typing so we don't fire a request per keystroke
   useEffect(() => {
@@ -110,8 +131,8 @@ function PublicEventsCatalogContent({
   useEffect(() => {
     if (isFirstRunRef.current) {
       isFirstRunRef.current = false;
-      // Default unfiltered view is already hydrated from SSR/ISR — zero client waterfall
-      if (!hasInitialFilter) {
+      // Default unfiltered view is already prerendered & hydrated via ISR — zero initial client waterfall
+      if (!debouncedSearch && selectedCategory === "All") {
         return;
       }
     }
@@ -123,7 +144,7 @@ function PublicEventsCatalogContent({
         abortRef.current.abort();
       }
     };
-  }, [debouncedSearch, selectedCategory, hasInitialFilter, fetchFilteredEvents]);
+  }, [debouncedSearch, selectedCategory, fetchFilteredEvents]);
 
   const handleCategorySelect = (cat: string) => {
     setSelectedCategory(cat);
@@ -143,6 +164,9 @@ function PublicEventsCatalogContent({
 
   return (
     <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
+      <Suspense fallback={null}>
+        <SearchParamsSync onSync={handleUrlSync} />
+      </Suspense>
       <Navbar />
 
       <main className="flex-1 v2-container py-8 sm:py-12 space-y-8">
@@ -372,23 +396,5 @@ function PublicEventsCatalogContent({
         )}
       </main>
     </div>
-  );
-}
-
-export function PublicEventsCatalog({
-  initialEvents,
-}: {
-  initialEvents: PublicEventCardItem[];
-}) {
-  return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-paper text-ink-muted p-8">
-          Loading events catalog...
-        </div>
-      }
-    >
-      <PublicEventsCatalogContent initialEvents={initialEvents} />
-    </Suspense>
   );
 }

@@ -1,5 +1,6 @@
 import { EventStatus } from "@prisma/client";
 import { loadPublicOrCompletedEvent } from "@/lib/events/public-event-loader";
+import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import {
   isTicketSalesPaused,
   TICKET_SALES_PAUSED_MESSAGE,
@@ -38,7 +39,11 @@ export default async function PublicEventDetailPage({
           onlineStreamUrl: event.onlineStreamUrl,
           startsAt: event.startsAt.toISOString(),
           endsAt: event.endsAt.toISOString(),
-          bannerUrl: event.bannerUrl,
+          bannerUrl: toPublicBannerUrl(
+            event.bannerUrl,
+            event.slug,
+            event.updatedAt
+          ),
           currency: event.currency,
           feePayer: event.feePayer,
           salesPaused,

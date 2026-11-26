@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Navbar } from "@/components/navigation/navbar";
 import { EventService } from "@/lib/events/event-service";
+import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import { formatEventDate, formatEventTime } from "@/lib/format";
 
 export const revalidate = 60;
@@ -124,7 +125,10 @@ export default async function HomePage() {
       EventService.getPastEvents(12),
     ]);
     if (result && Array.isArray(result.events)) {
-      topEvents = result.events as unknown as typeof topEvents;
+      topEvents = result.events.map((ev) => ({
+        ...ev,
+        bannerUrl: toPublicBannerUrl(ev.bannerUrl, ev.slug, ev.updatedAt),
+      })) as unknown as typeof topEvents;
     }
     if (Array.isArray(concluded) && concluded.length > 0) {
       pastEvents = concluded.map((ev) => ({
@@ -139,7 +143,9 @@ export default async function HomePage() {
         venue: ev.isOnline
           ? "Online Event"
           : ev.venue || ev.city || "Lagos, Nigeria",
-        image: ev.bannerUrl || "/images/portfolio/event-1.jpg",
+        image:
+          toPublicBannerUrl(ev.bannerUrl, ev.slug, ev.updatedAt) ||
+          "/images/portfolio/event-1.jpg",
         stats:
           ev._count.tickets > 0
             ? `${ev._count.tickets.toLocaleString()} Tickets Issued`

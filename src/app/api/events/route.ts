@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { EventService } from "@/lib/events/event-service";
+import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 
@@ -24,7 +25,12 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     pageSize,
   });
 
-  const res = apiSuccess(result.events, result.meta);
+  const lightweightEvents = result.events.map((ev) => ({
+    ...ev,
+    bannerUrl: toPublicBannerUrl(ev.bannerUrl, ev.slug, ev.updatedAt),
+  }));
+
+  const res = apiSuccess(lightweightEvents, result.meta);
   res.headers.set("Cache-Control", "no-store, max-age=0");
   return res;
 });

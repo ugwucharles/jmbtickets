@@ -219,6 +219,7 @@ export class EventService {
         city: true,
         isOnline: true,
         bannerUrl: true,
+        updatedAt: true,
         _count: {
           select: {
             tickets: true,
