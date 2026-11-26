@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/navbar";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 
 interface BookingSummary {
@@ -32,6 +37,7 @@ interface BookingSummary {
 
 export default function CustomerBookingsPage() {
   const [bookings, setBookings] = useState<BookingSummary[]>([]);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,6 +77,8 @@ export default function CustomerBookingsPage() {
     }
   };
 
+  const pagedBookings = paginateRows(bookings, page, DEFAULT_TABLE_PAGE_SIZE);
+
   return (
     <div className="min-h-screen bg-paper text-ink-soft flex flex-col">
       <Navbar />
@@ -107,7 +115,7 @@ export default function CustomerBookingsPage() {
           </div>
         ) : bookings.length > 0 ? (
           <div className="space-y-4">
-            {bookings.map((b) => (
+            {pagedBookings.items.map((b) => (
               <Link
                 key={b.id}
                 href={`/bookings/${b.id}`}
@@ -163,6 +171,15 @@ export default function CustomerBookingsPage() {
                 </div>
               </Link>
             ))}
+            <TablePagination
+              page={pagedBookings.page}
+              totalPages={pagedBookings.totalPages}
+              total={pagedBookings.total}
+              pageSize={pagedBookings.pageSize}
+              onPageChange={setPage}
+              itemLabel="bookings"
+              variant="card"
+            />
           </div>
         ) : (
           <div className="text-center py-16 px-4 card-v2 bg-paper-alt border-dashed space-y-3">

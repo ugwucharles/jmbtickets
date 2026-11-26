@@ -4,6 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AdminAddSubaccountModal } from "@/components/admin/admin-add-subaccount-modal";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 
 interface AdminPaymentAccountItem {
   id: string;
@@ -28,6 +33,7 @@ interface AdminPaymentAccountItem {
 
 export default function AdminPaymentAccountsPage() {
   const [accounts, setAccounts] = useState<AdminPaymentAccountItem[]>([]);
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -62,9 +68,14 @@ export default function AdminPaymentAccountsPage() {
   }, [search, providerFilter]);
 
   useEffect(() => {
+    setPage(1);
+  }, [search, providerFilter]);
+
+  useEffect(() => {
     void loadAccounts();
   }, [loadAccounts]);
 
+  const pagedAccounts = paginateRows(accounts, page, DEFAULT_TABLE_PAGE_SIZE);
   const modalOpen = addModalOpen || Boolean(changingAccount);
 
   return (
@@ -144,7 +155,7 @@ export default function AdminPaymentAccountsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {accounts.map((acc) => (
+          {pagedAccounts.items.map((acc) => (
             <div
               key={acc.id}
               className="card-v2 p-5 bg-paper flex flex-col lg:flex-row lg:items-center justify-between gap-4"
@@ -201,6 +212,15 @@ export default function AdminPaymentAccountsPage() {
               </div>
             </div>
           ))}
+          <TablePagination
+            page={pagedAccounts.page}
+            totalPages={pagedAccounts.totalPages}
+            total={pagedAccounts.total}
+            pageSize={pagedAccounts.pageSize}
+            onPageChange={setPage}
+            itemLabel="payment accounts"
+            variant="card"
+          />
         </div>
       )}
 

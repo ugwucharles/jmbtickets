@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount } from "@/lib/format";
 
 interface TagProductRow {
@@ -21,6 +26,7 @@ interface TagProductRow {
 
 export default function AdminTagsPage() {
   const [tags, setTags] = useState<TagProductRow[]>([]);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,6 +45,8 @@ export default function AdminTagsPage() {
       )
       .finally(() => setLoading(false));
   }, []);
+
+  const pagedTags = paginateRows(tags, page, DEFAULT_TABLE_PAGE_SIZE);
 
   return (
     <AdminShell
@@ -91,7 +99,7 @@ export default function AdminTagsPage() {
                   </td>
                 </tr>
               ) : (
-                tags.map((tag) => (
+                pagedTags.items.map((tag) => (
                   <tr
                     key={tag.id}
                     className="hover:bg-paper-alt/60 transition-colors"
@@ -141,6 +149,17 @@ export default function AdminTagsPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePagination
+            page={pagedTags.page}
+            totalPages={pagedTags.totalPages}
+            total={pagedTags.total}
+            pageSize={pagedTags.pageSize}
+            onPageChange={setPage}
+            itemLabel="tags"
+            variant="footer"
+          />
+        )}
       </div>
     </AdminShell>
   );

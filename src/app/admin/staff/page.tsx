@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 
 interface StaffOverviewResponse {
   assignments: Array<{
@@ -38,6 +43,8 @@ interface StaffOverviewResponse {
 
 export default function AdminStaffManagementPage() {
   const [data, setData] = useState<StaffOverviewResponse | null>(null);
+  const [assignmentsPage, setAssignmentsPage] = useState(1);
+  const [accountsPage, setAccountsPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -298,76 +305,124 @@ export default function AdminStaffManagementPage() {
       </form>
 
       {/* Active Assignments Table */}
-      <div className="card-v2 p-5 bg-paper space-y-3">
-        <h2 className="font-display text-lg font-bold text-ink">
-          Active Staff Assignments ({data?.assignments.length ?? 0})
-        </h2>
-        {loading ? (
-          <div className="h-24 bg-paper-deep rounded-sm animate-pulse" />
-        ) : !data || data.assignments.length === 0 ? (
-          <p className="text-sm text-ink-muted">No active staff assignments yet.</p>
-        ) : (
-          <div className="divide-y divide-line text-sm">
-            {data.assignments.map((a) => (
-              <div
-                key={a.id}
-                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-              >
-                <div>
-                  <p className="font-semibold text-ink">
-                    {a.user.firstName} {a.user.lastName}{" "}
-                    <span className="text-xs font-normal text-ink-muted">
-                      ({a.user.email})
-                    </span>
-                  </p>
-                  <p className="text-xs text-ink-muted">
-                    Organizer: <strong className="text-ink">{a.organizer.organizationName}</strong> ·
-                    Scope: {a.event ? a.event.title : "All organizer events"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleRemove(a.id)}
-                  className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40 self-start sm:self-center"
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      {(() => {
+        const pagedAssignments = paginateRows(
+          data?.assignments ?? [],
+          assignmentsPage,
+          DEFAULT_TABLE_PAGE_SIZE
+        );
+        const pagedStaffAccounts = paginateRows(
+          data?.staffAccounts ?? [],
+          accountsPage,
+          DEFAULT_TABLE_PAGE_SIZE
+        );
+        return (
+          <>
+            <div className="card-v2 p-5 bg-paper space-y-3">
+              <h2 className="font-display text-lg font-bold text-ink">
+                Active Staff Assignments ({data?.assignments.length ?? 0})
+              </h2>
+              {loading ? (
+                <div className="h-24 bg-paper-deep rounded-sm animate-pulse" />
+              ) : !data || data.assignments.length === 0 ? (
+                <p className="text-sm text-ink-muted">
+                  No active staff assignments yet.
+                </p>
+              ) : (
+                <>
+                  <div className="divide-y divide-line text-sm">
+                    {pagedAssignments.items.map((a) => (
+                      <div
+                        key={a.id}
+                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div>
+                          <p className="font-semibold text-ink">
+                            {a.user.firstName} {a.user.lastName}{" "}
+                            <span className="text-xs font-normal text-ink-muted">
+                              ({a.user.email})
+                            </span>
+                          </p>
+                          <p className="text-xs text-ink-muted">
+                            Organizer:{" "}
+                            <strong className="text-ink">
+                              {a.organizer.organizationName}
+                            </strong>{" "}
+                            · Scope:{" "}
+                            {a.event ? a.event.title : "All organizer events"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRemove(a.id)}
+                          className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40 self-start sm:self-center"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <TablePagination
+                    page={pagedAssignments.page}
+                    totalPages={pagedAssignments.totalPages}
+                    total={pagedAssignments.total}
+                    pageSize={pagedAssignments.pageSize}
+                    onPageChange={setAssignmentsPage}
+                    itemLabel="assignments"
+                    variant="inline"
+                  />
+                </>
+              )}
+            </div>
 
-      {/* Staff Accounts Overview */}
-      <div className="card-v2 p-5 bg-paper space-y-3">
-        <h2 className="font-display text-lg font-bold text-ink">
-          Registered Scanner Accounts ({data?.staffAccounts.length ?? 0})
-        </h2>
-        {data && data.staffAccounts.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-            {data.staffAccounts.map((staff) => (
-              <div
-                key={staff.id}
-                className="p-3 rounded-sm bg-paper-alt border border-line flex justify-between items-center gap-2"
-              >
-                <div className="min-w-0">
-                  <p className="font-semibold text-ink truncate">
-                    {staff.firstName} {staff.lastName}
-                  </p>
-                  <p className="text-xs text-ink-muted truncate">{staff.email}</p>
-                </div>
-                <div className="text-right text-xs text-ink-muted shrink-0">
-                  <p>{staff.assignmentCount} assignments</p>
-                  <p>{staff.scanCount} scans</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-ink-muted">No STAFF_SCANNER accounts found.</p>
-        )}
-      </div>
+            {/* Staff Accounts Overview */}
+            <div className="card-v2 p-5 bg-paper space-y-3">
+              <h2 className="font-display text-lg font-bold text-ink">
+                Registered Scanner Accounts ({data?.staffAccounts.length ?? 0})
+              </h2>
+              {data && data.staffAccounts.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                    {pagedStaffAccounts.items.map((staff) => (
+                      <div
+                        key={staff.id}
+                        className="p-3 rounded-sm bg-paper-alt border border-line flex justify-between items-center gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-ink truncate">
+                            {staff.firstName} {staff.lastName}
+                          </p>
+                          <p className="text-xs text-ink-muted truncate">
+                            {staff.email}
+                          </p>
+                        </div>
+                        <div className="text-right text-xs text-ink-muted shrink-0">
+                          <p>{staff.assignmentCount} assignments</p>
+                          <p>{staff.scanCount} scans</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <TablePagination
+                    page={pagedStaffAccounts.page}
+                    totalPages={pagedStaffAccounts.totalPages}
+                    total={pagedStaffAccounts.total}
+                    pageSize={pagedStaffAccounts.pageSize}
+                    onPageChange={setAccountsPage}
+                    itemLabel="scanner accounts"
+                    variant="inline"
+                  />
+                </>
+              ) : (
+                <p className="text-sm text-ink-muted">
+                  No STAFF_SCANNER accounts found.
+                </p>
+              )}
+            </div>
+          </>
+        );
+      })()}
     </AdminShell>
   );
 }

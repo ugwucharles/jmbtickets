@@ -4,6 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
+import {
   canUserManageEvents,
   useAuthSession,
 } from "@/lib/auth/use-auth-session";
@@ -39,6 +44,7 @@ export default function OrganizerPaymentAccountsPage() {
   const canManage = canUserManageEvents(user?.role);
 
   const [accounts, setAccounts] = useState<PaymentAccountItem[]>([]);
+  const [accountsPage, setAccountsPage] = useState(1);
   const [banks, setBanks] = useState<NigerianBank[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -391,79 +397,103 @@ export default function OrganizerPaymentAccountsPage() {
               No bank accounts linked yet. Verify your Nigerian bank account above to get started.
             </p>
           ) : (
-            <div className="divide-y divide-line">
-              {accounts.map((acc) => (
-                <div
-                  key={acc.id}
-                  className="py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-sm"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-ink">
-                        {acc.accountName || "Verified Account"}
-                      </span>
-                      {acc.isDefault && (
-                        <span className="badge-v2 badge-v2--notice">Default</span>
-                      )}
-                      {acc.isVerified ? (
-                        <span className="badge-v2 badge-v2--positive">
-                          Verified
-                        </span>
-                      ) : (
-                        <span className="badge-v2 badge-v2--neutral">
-                          Pending Verification
-                        </span>
-                      )}
-                      {acc.isPayoutEligible && (
-                        <span className="badge-v2 badge-v2--positive">
-                          Payout Ready
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-ink-muted mt-1">
-                      {acc.bankName || "Bank N/A"}{" "}
-                      {acc.accountNumberLast4
-                        ? `•••• ${acc.accountNumberLast4}`
-                        : ""}{" "}
-                      · {acc.currency}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 shrink-0">
-                    {!acc.isDefault && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void handleUpdate(acc.id, { isDefault: true })
-                        }
-                        className="btn-v2 btn-v2--outline btn-v2--sm"
+            (() => {
+              const pagedAccounts = paginateRows(
+                accounts,
+                accountsPage,
+                DEFAULT_TABLE_PAGE_SIZE
+              );
+              return (
+                <>
+                  <div className="divide-y divide-line">
+                    {pagedAccounts.items.map((acc) => (
+                      <div
+                        key={acc.id}
+                        className="py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-sm"
                       >
-                        Set Default
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void handleUpdate(acc.id, { verifyWithProvider: true })
-                      }
-                      className="btn-v2 btn-v2--outline btn-v2--sm"
-                    >
-                      Verify Status
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleRemove(acc.id)}
-                      className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
-                    >
-                      Remove
-                    </button>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-ink">
+                              {acc.accountName || "Verified Account"}
+                            </span>
+                            {acc.isDefault && (
+                              <span className="badge-v2 badge-v2--notice">
+                                Default
+                              </span>
+                            )}
+                            {acc.isVerified ? (
+                              <span className="badge-v2 badge-v2--positive">
+                                Verified
+                              </span>
+                            ) : (
+                              <span className="badge-v2 badge-v2--neutral">
+                                Pending Verification
+                              </span>
+                            )}
+                            {acc.isPayoutEligible && (
+                              <span className="badge-v2 badge-v2--positive">
+                                Payout Ready
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-ink-muted mt-1">
+                            {acc.bankName || "Bank N/A"}{" "}
+                            {acc.accountNumberLast4
+                              ? `•••• ${acc.accountNumberLast4}`
+                              : ""}{" "}
+                            · {acc.currency}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 shrink-0">
+                          {!acc.isDefault && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleUpdate(acc.id, { isDefault: true })
+                              }
+                              className="btn-v2 btn-v2--outline btn-v2--sm"
+                            >
+                              Set Default
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleUpdate(acc.id, {
+                                verifyWithProvider: true,
+                              })
+                            }
+                            className="btn-v2 btn-v2--outline btn-v2--sm"
+                          >
+                            Verify Status
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRemove(acc.id)}
+                            className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                </div>
-              ))}
-            </div>
+                  <TablePagination
+                    page={pagedAccounts.page}
+                    totalPages={pagedAccounts.totalPages}
+                    total={pagedAccounts.total}
+                    pageSize={pagedAccounts.pageSize}
+                    onPageChange={setAccountsPage}
+                    itemLabel="payout accounts"
+                    variant="inline"
+                  />
+                </>
+              );
+            })()
           )}
         </div>
     </OrganizerShell>

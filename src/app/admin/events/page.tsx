@@ -4,6 +4,10 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 
 interface AdminEventListItem {
@@ -74,18 +78,30 @@ function AdminEventsPageContent() {
     rawEventType === "venue" || rawEventType === "online" ? rawEventType : "all";
 
   const [events, setEvents] = useState<AdminEventListItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    pageSize: DEFAULT_TABLE_PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
 
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, eventTypeFilter, appliedSearch]);
+
   const fetchEvents = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams();
-      params.set("pageSize", "100");
+      params.set("page", String(page));
+      params.set("pageSize", String(DEFAULT_TABLE_PAGE_SIZE));
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       if (eventTypeFilter !== "all") params.set("event_type", eventTypeFilter);
       if (appliedSearch.trim()) params.set("search", appliedSearch.trim());
@@ -99,12 +115,20 @@ function AdminEventsPageContent() {
         throw new Error(json.error?.message || "Failed to load platform events.");
       }
       setEvents(json.data || []);
+      if (json.meta) {
+        setPagination({
+          page: json.meta.page ?? page,
+          pageSize: json.meta.pageSize ?? DEFAULT_TABLE_PAGE_SIZE,
+          total: json.meta.total ?? (json.data?.length || 0),
+          totalPages: Math.max(1, json.meta.totalPages ?? 1),
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load events.");
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, eventTypeFilter, appliedSearch]);
+  }, [statusFilter, eventTypeFilter, appliedSearch, page]);
 
   useEffect(() => {
     void fetchEvents();
@@ -331,6 +355,15 @@ function AdminEventsPageContent() {
               </div>
             );
           })}
+          <TablePagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            pageSize={pagination.pageSize}
+            onPageChange={setPage}
+            itemLabel="events"
+            variant="card"
+          />
         </div>
       )}
     </AdminShell>

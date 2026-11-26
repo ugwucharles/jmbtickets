@@ -4,6 +4,10 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount } from "@/lib/format";
 
 interface OrganizerItem {
@@ -90,7 +94,7 @@ function AdminOrganizersPageContent() {
   const [organizers, setOrganizers] = useState<OrganizerItem[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta>({
     page: 1,
-    pageSize: 25,
+    pageSize: DEFAULT_TABLE_PAGE_SIZE,
     total: 0,
     totalPages: 1,
   });
@@ -151,7 +155,7 @@ function AdminOrganizersPageContent() {
       params.set("verified", verifiedFilter);
       params.set("status", statusFilter);
       params.set("page", String(page));
-      params.set("pageSize", "25");
+      params.set("pageSize", String(DEFAULT_TABLE_PAGE_SIZE));
 
       const res = await fetch(`/api/admin/organizers?${params.toString()}`, {
         credentials: "include",
@@ -163,7 +167,7 @@ function AdminOrganizersPageContent() {
         if (json.meta) {
           setPagination({
             page: json.meta.page ?? page,
-            pageSize: json.meta.pageSize ?? 25,
+            pageSize: json.meta.pageSize ?? DEFAULT_TABLE_PAGE_SIZE,
             total: json.meta.total ?? json.data.length,
             totalPages: json.meta.totalPages ?? 1,
           });
@@ -292,13 +296,6 @@ function AdminOrganizersPageContent() {
       setBusyId(null);
     }
   };
-
-  const rangeStart =
-    pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
-  const rangeEnd = Math.min(
-    pagination.total,
-    pagination.page * pagination.pageSize
-  );
 
   return (
     <AdminShell
@@ -860,40 +857,15 @@ function AdminOrganizersPageContent() {
             </div>
           ))}
 
-          {/* Pagination */}
-          {pagination.total > 0 && (
-            <div className="card-v2 px-4 py-3 bg-paper flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
-              <span>
-                Showing {formatCount(rangeStart)}–{formatCount(rangeEnd)} of{" "}
-                {formatCount(pagination.total)} organizers
-              </span>
-              {pagination.totalPages > 1 && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Previous
-                  </button>
-                  <span className="font-semibold text-ink">
-                    Page {pagination.page} of {pagination.totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={page >= pagination.totalPages}
-                    onClick={() =>
-                      setPage((p) => Math.min(pagination.totalPages, p + 1))
-                    }
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Next
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+          <TablePagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            pageSize={pagination.pageSize}
+            onPageChange={setPage}
+            itemLabel="organizers"
+            variant="card"
+          />
         </div>
       )}
     </AdminShell>

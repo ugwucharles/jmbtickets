@@ -3,6 +3,11 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
 
 type FinancialTab =
@@ -147,7 +152,11 @@ function AdminFinancialsContent() {
     });
   };
   const [ledgerPage, setLedgerPage] = useState(1);
-  const LEDGER_PAGE_SIZE = 10;
+  const [paymentsPage, setPaymentsPage] = useState(1);
+  const [exceptionsPage, setExceptionsPage] = useState(1);
+  const [journalsPage, setJournalsPage] = useState(1);
+  const [refundsPage, setRefundsPage] = useState(1);
+  const [auditPage, setAuditPage] = useState(1);
   const [data, setData] = useState<AdminFinancialOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -238,6 +247,41 @@ function AdminFinancialsContent() {
     }
     return payments.filter((p) => p.status === paymentStatusFilter);
   }, [data, paymentStatusFilter]);
+
+  useEffect(() => {
+    setPaymentsPage(1);
+  }, [paymentStatusFilter]);
+
+  const pagedLedgerAccounts = paginateRows(
+    data?.ledgerAccounts ?? [],
+    ledgerPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
+  const pagedPayments = paginateRows(
+    filteredPayments,
+    paymentsPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
+  const pagedExceptions = paginateRows(
+    data?.exceptions ?? [],
+    exceptionsPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
+  const pagedJournals = paginateRows(
+    data?.journalTransactions ?? [],
+    journalsPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
+  const pagedRefunds = paginateRows(
+    data?.refunds ?? [],
+    refundsPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
+  const pagedAuditLogs = paginateRows(
+    data?.auditLogs ?? [],
+    auditPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
 
   useEffect(() => {
     if (!authLoading && isSuperAdmin) {
@@ -418,21 +462,6 @@ function AdminFinancialsContent() {
                       <h2 className="font-display text-base font-bold text-ink">
                         Ledger Accounts ({data.ledgerAccounts.length})
                       </h2>
-                      {data.ledgerAccounts.length > 0 && (
-                        <span className="text-xs text-ink-muted">
-                          Showing{" "}
-                          {Math.min(
-                            (ledgerPage - 1) * LEDGER_PAGE_SIZE + 1,
-                            data.ledgerAccounts.length
-                          )}
-                          –
-                          {Math.min(
-                            ledgerPage * LEDGER_PAGE_SIZE,
-                            data.ledgerAccounts.length
-                          )}{" "}
-                          of {data.ledgerAccounts.length}
-                        </span>
-                      )}
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
@@ -445,12 +474,7 @@ function AdminFinancialsContent() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
-                          {data.ledgerAccounts
-                            .slice(
-                              (ledgerPage - 1) * LEDGER_PAGE_SIZE,
-                              ledgerPage * LEDGER_PAGE_SIZE
-                            )
-                            .map((a) => (
+                          {pagedLedgerAccounts.items.map((a) => (
                             <tr key={a.id}>
                               <td className="py-2 pr-3 font-mono text-ink">
                                 {a.code}
@@ -467,50 +491,15 @@ function AdminFinancialsContent() {
                         </tbody>
                       </table>
                     </div>
-                    {data.ledgerAccounts.length > LEDGER_PAGE_SIZE && (
-                      <div className="flex items-center justify-between pt-2 border-t border-line text-xs">
-                        <span className="text-ink-muted">
-                          Page {ledgerPage} of{" "}
-                          {Math.ceil(
-                            data.ledgerAccounts.length / LEDGER_PAGE_SIZE
-                          )}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={ledgerPage <= 1}
-                            onClick={() =>
-                              setLedgerPage((p) => Math.max(1, p - 1))
-                            }
-                            className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
-                          >
-                            Previous
-                          </button>
-                          <button
-                            type="button"
-                            disabled={
-                              ledgerPage >=
-                              Math.ceil(
-                                data.ledgerAccounts.length / LEDGER_PAGE_SIZE
-                              )
-                            }
-                            onClick={() =>
-                              setLedgerPage((p) =>
-                                Math.min(
-                                  Math.ceil(
-                                    data.ledgerAccounts.length / LEDGER_PAGE_SIZE
-                                  ),
-                                  p + 1
-                                )
-                              )
-                            }
-                            className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
-                          >
-                            Next
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <TablePagination
+                      page={pagedLedgerAccounts.page}
+                      totalPages={pagedLedgerAccounts.totalPages}
+                      total={pagedLedgerAccounts.total}
+                      pageSize={pagedLedgerAccounts.pageSize}
+                      onPageChange={setLedgerPage}
+                      itemLabel="ledger accounts"
+                      variant="inline"
+                    />
                   </div>
                 </div>
               )}
@@ -530,95 +519,106 @@ function AdminFinancialsContent() {
                       {verifyFeedback.message}
                     </div>
                   )}
-                  <div className="card-v2 p-5 bg-paper overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-line text-ink-muted uppercase">
-                          <th className="py-2 pr-3">Ref</th>
-                          <th className="py-2 pr-3">Organizer / Event</th>
-                          <th className="py-2 pr-3">Status</th>
-                          <th className="py-2 pr-3">Gross</th>
-                          <th className="py-2 pr-3">Commission</th>
-                          <th className="py-2 pr-3">Paystack Fee</th>
-                          <th className="py-2 pr-3">Recon</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line">
-                        {filteredPayments.length === 0 ? (
-                          <tr>
-                            <td
-                              colSpan={7}
-                              className="py-8 text-center text-ink-muted"
-                            >
-                              No payments match the selected status filter.
-                            </td>
+                  <div className="card-v2 p-5 bg-paper space-y-3">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-line text-ink-muted uppercase">
+                            <th className="py-2 pr-3">Ref</th>
+                            <th className="py-2 pr-3">Organizer / Event</th>
+                            <th className="py-2 pr-3">Status</th>
+                            <th className="py-2 pr-3">Gross</th>
+                            <th className="py-2 pr-3">Commission</th>
+                            <th className="py-2 pr-3">Paystack Fee</th>
+                            <th className="py-2 pr-3">Recon</th>
                           </tr>
-                        ) : (
-                          filteredPayments.map((p) => {
-                            const ref = p.providerReference || p.bookingReference;
-                            return (
-                              <tr key={p.id}>
-                                <td className="py-2.5 pr-3 font-mono">{ref}</td>
-                                <td className="py-2.5 pr-3">
-                                  <div className="font-semibold text-ink">
-                                    {p.eventTitle}
-                                  </div>
-                                  <div className="text-ink-muted">
-                                    {p.organizerName}
-                                  </div>
-                                </td>
-                                <td className="py-2.5 pr-3">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span
-                                      className={`font-semibold ${
-                                        p.status === "COMPLETED"
-                                          ? "text-positive"
-                                          : p.status === "PENDING"
-                                          ? "text-notice"
-                                          : "text-critical"
-                                      }`}
-                                    >
-                                      {p.status}
-                                    </span>
-                                    {p.status === "PENDING" &&
-                                      p.providerReference && (
-                                        <button
-                                          type="button"
-                                          disabled={
-                                            verifyingRef === p.providerReference
-                                          }
-                                          onClick={() =>
-                                            void handleVerifyPayment(
-                                              p.providerReference!
-                                            )
-                                          }
-                                          className="btn-v2 btn-v2--primary py-1 px-2 text-[11px] disabled:opacity-50 whitespace-nowrap"
-                                        >
-                                          {verifyingRef === p.providerReference
-                                            ? "Checking..."
-                                            : "Verify Paystack"}
-                                        </button>
-                                      )}
-                                  </div>
-                                </td>
-                                <td className="py-2.5 pr-3">
-                                  {formatKobo(p.amountKobo)}
-                                </td>
-                                <td className="py-2.5 pr-3">
-                                  {formatKobo(p.platformCommissionKobo)}
-                                </td>
-                                <td className="py-2.5 pr-3">
-                                  {formatKobo(p.paystackFeeKobo)}
-                                </td>
-                                <td className="py-2.5 pr-3">
-                                  {p.reconciliationStatus}
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                          {pagedPayments.items.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={7}
+                                className="py-8 text-center text-ink-muted"
+                              >
+                                No payments match the selected status filter.
+                              </td>
+                            </tr>
+                          ) : (
+                            pagedPayments.items.map((p) => {
+                              const ref = p.providerReference || p.bookingReference;
+                              return (
+                                <tr key={p.id}>
+                                  <td className="py-2.5 pr-3 font-mono">{ref}</td>
+                                  <td className="py-2.5 pr-3">
+                                    <div className="font-semibold text-ink">
+                                      {p.eventTitle}
+                                    </div>
+                                    <div className="text-ink-muted">
+                                      {p.organizerName}
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 pr-3">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span
+                                        className={`font-semibold ${
+                                          p.status === "COMPLETED"
+                                            ? "text-positive"
+                                            : p.status === "PENDING"
+                                            ? "text-notice"
+                                            : "text-critical"
+                                        }`}
+                                      >
+                                        {p.status}
+                                      </span>
+                                      {p.status === "PENDING" &&
+                                        p.providerReference && (
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              verifyingRef === p.providerReference
+                                            }
+                                            onClick={() =>
+                                              void handleVerifyPayment(
+                                                p.providerReference!
+                                              )
+                                            }
+                                            className="btn-v2 btn-v2--primary py-1 px-2 text-[11px] disabled:opacity-50 whitespace-nowrap"
+                                          >
+                                            {verifyingRef === p.providerReference
+                                              ? "Checking..."
+                                              : "Verify Paystack"}
+                                          </button>
+                                        )}
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 pr-3">
+                                    {formatKobo(p.amountKobo)}
+                                  </td>
+                                  <td className="py-2.5 pr-3">
+                                    {formatKobo(p.platformCommissionKobo)}
+                                  </td>
+                                  <td className="py-2.5 pr-3">
+                                    {formatKobo(p.paystackFeeKobo)}
+                                  </td>
+                                  <td className="py-2.5 pr-3">
+                                    {p.reconciliationStatus}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                    <TablePagination
+                      page={pagedPayments.page}
+                      totalPages={pagedPayments.totalPages}
+                      total={pagedPayments.total}
+                      pageSize={pagedPayments.pageSize}
+                      onPageChange={setPaymentsPage}
+                      itemLabel="payments"
+                      variant="inline"
+                    />
                   </div>
                 </div>
               )}
@@ -633,40 +633,51 @@ function AdminFinancialsContent() {
                       No failed payments or reconciliation exceptions.
                     </p>
                   ) : (
-                    <div className="space-y-2">
-                      {data.exceptions.map((ex) => (
-                        <div
-                          key={ex.id}
-                          className="p-3 rounded-sm border border-line bg-paper-alt text-xs space-y-1"
-                        >
-                          <div className="flex justify-between font-bold text-ink">
-                            <span>
-                              {ex.bookingReference} — {ex.eventTitle}
-                            </span>
-                            <span>
-                              {ex.status} / {ex.reconciliationStatus} (
-                              {formatKobo(ex.amountKobo)})
-                            </span>
+                    <>
+                      <div className="space-y-2">
+                        {pagedExceptions.items.map((ex) => (
+                          <div
+                            key={ex.id}
+                            className="p-3 rounded-sm border border-line bg-paper-alt text-xs space-y-1"
+                          >
+                            <div className="flex justify-between font-bold text-ink">
+                              <span>
+                                {ex.bookingReference} — {ex.eventTitle}
+                              </span>
+                              <span>
+                                {ex.status} / {ex.reconciliationStatus} (
+                                {formatKobo(ex.amountKobo)})
+                              </span>
+                            </div>
+                            {(ex.reconciliationNote ||
+                              ex.failureReason ||
+                              ex.issuanceError) && (
+                              <p className="text-ink-muted">
+                                {ex.reconciliationNote ||
+                                  ex.failureReason ||
+                                  ex.issuanceError}
+                              </p>
+                            )}
                           </div>
-                          {(ex.reconciliationNote ||
-                            ex.failureReason ||
-                            ex.issuanceError) && (
-                            <p className="text-ink-muted">
-                              {ex.reconciliationNote ||
-                                ex.failureReason ||
-                                ex.issuanceError}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                      <TablePagination
+                        page={pagedExceptions.page}
+                        totalPages={pagedExceptions.totalPages}
+                        total={pagedExceptions.total}
+                        pageSize={pagedExceptions.pageSize}
+                        onPageChange={setExceptionsPage}
+                        itemLabel="exceptions"
+                        variant="inline"
+                      />
+                    </>
                   )}
                 </div>
               )}
 
               {tab === "journals" && (
                 <div className="space-y-3">
-                  {data.journalTransactions.map((tx) => (
+                  {pagedJournals.items.map((tx) => (
                     <div
                       key={tx.id}
                       className="card-v2 p-4 bg-paper text-xs space-y-2"
@@ -694,6 +705,15 @@ function AdminFinancialsContent() {
                       </div>
                     </div>
                   ))}
+                  <TablePagination
+                    page={pagedJournals.page}
+                    totalPages={pagedJournals.totalPages}
+                    total={pagedJournals.total}
+                    pageSize={pagedJournals.pageSize}
+                    onPageChange={setJournalsPage}
+                    itemLabel="journal entries"
+                    variant="card"
+                  />
                 </div>
               )}
 
@@ -704,7 +724,7 @@ function AdminFinancialsContent() {
                       {error}
                     </div>
                   )}
-                  {data.refunds.map((r) => (
+                  {pagedRefunds.items.map((r) => (
                     <div
                       key={r.id}
                       className="card-v2 p-4 bg-paper text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -748,44 +768,65 @@ function AdminFinancialsContent() {
                       </div>
                     </div>
                   ))}
-                  {data.refunds.length === 0 && (
+                  {data.refunds.length === 0 ? (
                     <div className="card-v2 p-6 bg-paper text-center text-xs text-ink-muted">
                       No historical refund records found. Active refunds are disabled on JMBTickets.
                     </div>
+                  ) : (
+                    <TablePagination
+                      page={pagedRefunds.page}
+                      totalPages={pagedRefunds.totalPages}
+                      total={pagedRefunds.total}
+                      pageSize={pagedRefunds.pageSize}
+                      onPageChange={setRefundsPage}
+                      itemLabel="refund records"
+                      variant="card"
+                    />
                   )}
                 </div>
               )}
 
               {tab === "audit" && (
-                <div className="card-v2 p-5 bg-paper overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-line text-ink-muted uppercase">
-                        <th className="py-2 pr-3">Action</th>
-                        <th className="py-2 pr-3">Entity</th>
-                        <th className="py-2 pr-3">Actor</th>
-                        <th className="py-2 pr-3">Timestamp</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {data.auditLogs.map((log) => (
-                        <tr key={log.id}>
-                          <td className="py-2 pr-3 font-mono font-bold text-ink">
-                            {log.action}
-                          </td>
-                          <td className="py-2 pr-3">
-                            {log.entityType} {log.entityId || ""}
-                          </td>
-                          <td className="py-2 pr-3">
-                            {log.user?.email || "System"}
-                          </td>
-                          <td className="py-2 pr-3 text-ink-muted">
-                            {new Date(log.createdAt).toLocaleString()}
-                          </td>
+                <div className="card-v2 p-5 bg-paper space-y-3">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-line text-ink-muted uppercase">
+                          <th className="py-2 pr-3">Action</th>
+                          <th className="py-2 pr-3">Entity</th>
+                          <th className="py-2 pr-3">Actor</th>
+                          <th className="py-2 pr-3">Timestamp</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {pagedAuditLogs.items.map((log) => (
+                          <tr key={log.id}>
+                            <td className="py-2 pr-3 font-mono font-bold text-ink">
+                              {log.action}
+                            </td>
+                            <td className="py-2 pr-3">
+                              {log.entityType} {log.entityId || ""}
+                            </td>
+                            <td className="py-2 pr-3">
+                              {log.user?.email || "System"}
+                            </td>
+                            <td className="py-2 pr-3 text-ink-muted">
+                              {new Date(log.createdAt).toLocaleString()}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    page={pagedAuditLogs.page}
+                    totalPages={pagedAuditLogs.totalPages}
+                    total={pagedAuditLogs.total}
+                    pageSize={pagedAuditLogs.pageSize}
+                    onPageChange={setAuditPage}
+                    itemLabel="audit logs"
+                    variant="inline"
+                  />
                 </div>
               )}
             </>

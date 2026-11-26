@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount } from "@/lib/format";
 
 interface AnalyticsResponse {
@@ -65,6 +70,8 @@ export default function AdminAnalyticsPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [data, setData] = useState<AnalyticsResponse | null>(null);
+  const [eventPerfPage, setEventPerfPage] = useState(1);
+  const [orgPerfPage, setOrgPerfPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -318,79 +325,122 @@ export default function AdminAnalyticsPage() {
           </div>
 
           {/* Event & Organizer Performance */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <div className="card-v2 p-5 bg-paper space-y-3 overflow-x-auto">
-              <h2 className="font-display text-lg font-bold text-ink">
-                Event Performance
-              </h2>
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-line text-ink-muted uppercase">
-                    <th className="py-2 pr-3">Event</th>
-                    <th className="py-2 pr-3">Sold</th>
-                    <th className="py-2 pr-3">Check-In</th>
-                    <th className="py-2 text-right">Gross Volume</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {data.eventPerformance.map((ev) => (
-                    <tr key={ev.eventId}>
-                      <td className="py-2.5 pr-3">
-                        <p className="font-semibold text-ink">{ev.title}</p>
-                        <p className="text-ink-muted">{ev.organizerName}</p>
-                      </td>
-                      <td className="py-2.5 pr-3">{formatCount(ev.ticketsSold)}</td>
-                      <td className="py-2.5 pr-3">
-                        {formatCount(ev.ticketsCheckedIn)} ({ev.attendanceRatePercent}%)
-                      </td>
-                      <td className="py-2.5 text-right font-bold text-ink">
-                        {formatNgn(ev.grossVolume)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          {(() => {
+            const pagedEventPerf = paginateRows(
+              data.eventPerformance,
+              eventPerfPage,
+              DEFAULT_TABLE_PAGE_SIZE
+            );
+            const pagedOrgPerf = paginateRows(
+              data.organizerPerformance,
+              orgPerfPage,
+              DEFAULT_TABLE_PAGE_SIZE
+            );
+            return (
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <div className="card-v2 p-5 bg-paper space-y-3">
+                  <h2 className="font-display text-lg font-bold text-ink">
+                    Event Performance
+                  </h2>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-line text-ink-muted uppercase">
+                          <th className="py-2 pr-3">Event</th>
+                          <th className="py-2 pr-3">Sold</th>
+                          <th className="py-2 pr-3">Check-In</th>
+                          <th className="py-2 text-right">Gross Volume</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {pagedEventPerf.items.map((ev) => (
+                          <tr key={ev.eventId}>
+                            <td className="py-2.5 pr-3">
+                              <p className="font-semibold text-ink">{ev.title}</p>
+                              <p className="text-ink-muted">{ev.organizerName}</p>
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              {formatCount(ev.ticketsSold)}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              {formatCount(ev.ticketsCheckedIn)} (
+                              {ev.attendanceRatePercent}%)
+                            </td>
+                            <td className="py-2.5 text-right font-bold text-ink">
+                              {formatNgn(ev.grossVolume)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    page={pagedEventPerf.page}
+                    totalPages={pagedEventPerf.totalPages}
+                    total={pagedEventPerf.total}
+                    pageSize={pagedEventPerf.pageSize}
+                    onPageChange={setEventPerfPage}
+                    itemLabel="events"
+                    variant="inline"
+                  />
+                </div>
 
-            <div className="card-v2 p-5 bg-paper space-y-3 overflow-x-auto">
-              <h2 className="font-display text-lg font-bold text-ink">
-                Organizer Performance
-              </h2>
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-line text-ink-muted uppercase">
-                    <th className="py-2 pr-3">Organizer</th>
-                    <th className="py-2 pr-3">Events</th>
-                    <th className="py-2 pr-3">Tickets</th>
-                    <th className="py-2 text-right">Gross Volume</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {data.organizerPerformance.map((org) => (
-                    <tr key={org.organizerId}>
-                      <td className="py-2.5 pr-3">
-                        <p className="font-semibold text-ink">
-                          {org.organizationName}
-                        </p>
-                        <p className="text-ink-muted">
-                          {org.isSuspended
-                            ? "Suspended"
-                            : org.isVerified
-                            ? "Verified"
-                            : "Unverified"}
-                        </p>
-                      </td>
-                      <td className="py-2.5 pr-3">{formatCount(org.eventCount)}</td>
-                      <td className="py-2.5 pr-3">{formatCount(org.ticketsSold)}</td>
-                      <td className="py-2.5 text-right font-bold text-ink">
-                        {formatNgn(org.grossVolume)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                <div className="card-v2 p-5 bg-paper space-y-3">
+                  <h2 className="font-display text-lg font-bold text-ink">
+                    Organizer Performance
+                  </h2>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-line text-ink-muted uppercase">
+                          <th className="py-2 pr-3">Organizer</th>
+                          <th className="py-2 pr-3">Events</th>
+                          <th className="py-2 pr-3">Tickets</th>
+                          <th className="py-2 text-right">Gross Volume</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {pagedOrgPerf.items.map((org) => (
+                          <tr key={org.organizerId}>
+                            <td className="py-2.5 pr-3">
+                              <p className="font-semibold text-ink">
+                                {org.organizationName}
+                              </p>
+                              <p className="text-ink-muted">
+                                {org.isSuspended
+                                  ? "Suspended"
+                                  : org.isVerified
+                                  ? "Verified"
+                                  : "Unverified"}
+                              </p>
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              {formatCount(org.eventCount)}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              {formatCount(org.ticketsSold)}
+                            </td>
+                            <td className="py-2.5 text-right font-bold text-ink">
+                              {formatNgn(org.grossVolume)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    page={pagedOrgPerf.page}
+                    totalPages={pagedOrgPerf.totalPages}
+                    total={pagedOrgPerf.total}
+                    pageSize={pagedOrgPerf.pageSize}
+                    onPageChange={setOrgPerfPage}
+                    itemLabel="organizers"
+                    variant="inline"
+                  />
+                </div>
+              </div>
+            );
+          })()}
         </>
       )}
     </AdminShell>

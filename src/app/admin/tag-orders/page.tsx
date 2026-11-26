@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount } from "@/lib/format";
 
 interface TagOrderRow {
@@ -55,7 +59,7 @@ export default function AdminTagOrdersPage() {
   const [orders, setOrders] = useState<TagOrderRow[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta>({
     page: 1,
-    pageSize: 25,
+    pageSize: DEFAULT_TABLE_PAGE_SIZE,
     total: 0,
     totalPages: 1,
   });
@@ -84,7 +88,7 @@ export default function AdminTagOrdersPage() {
       const params = new URLSearchParams();
       params.set("status", status);
       params.set("page", String(page));
-      params.set("pageSize", "25");
+      params.set("pageSize", String(DEFAULT_TABLE_PAGE_SIZE));
       if (appliedSearch.trim()) {
         params.set("search", appliedSearch.trim());
       }
@@ -102,7 +106,7 @@ export default function AdminTagOrdersPage() {
       if (json.meta) {
         setPagination({
           page: json.meta.page ?? page,
-          pageSize: json.meta.pageSize ?? 25,
+          pageSize: json.meta.pageSize ?? DEFAULT_TABLE_PAGE_SIZE,
           total: json.meta.total ?? 0,
           totalPages: json.meta.totalPages ?? 1,
         });
@@ -289,34 +293,15 @@ export default function AdminTagOrdersPage() {
             </table>
           </div>
 
-          {pagination.totalPages > 1 && (
-            <div className="px-4 py-3 border-t border-line flex items-center justify-between text-xs bg-paper-alt">
-              <span className="text-ink-muted">
-                Showing page {pagination.page} of {pagination.totalPages} (
-                {pagination.total.toLocaleString()} total)
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={pagination.page <= 1}
-                  className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
-                >
-                  ← Previous
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPage((p) => Math.min(pagination.totalPages, p + 1))
-                  }
-                  disabled={pagination.page >= pagination.totalPages}
-                  className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-40"
-                >
-                  Next →
-                </button>
-              </div>
-            </div>
-          )}
+          <TablePagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            pageSize={pagination.pageSize}
+            onPageChange={setPage}
+            itemLabel="orders"
+            variant="footer"
+          />
         </div>
       </div>
     </AdminShell>

@@ -4,6 +4,11 @@ import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AddressAutocomplete } from "@/components/events/address-autocomplete";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { htmlToPlainText } from "@/lib/html-text";
 import { EVENT_CATEGORIES } from "@/constants";
 import {
@@ -119,6 +124,7 @@ export default function AdminEventManagePage({
   const [ticketActive, setTicketActive] = useState(true);
   const [savingTicket, setSavingTicket] = useState(false);
   const [ticketError, setTicketError] = useState<string | null>(null);
+  const [tiersPage, setTiersPage] = useState(1);
 
   const populateEventForm = useCallback((ev: AdminEventDetail) => {
     setTitle(ev.title);
@@ -726,79 +732,103 @@ export default function AdminEventManagePage({
                 No ticket tiers configured for this event yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-line text-ink-muted uppercase tracking-wider">
-                      <th className="py-2.5 pr-4">Ticket Tier</th>
-                      <th className="py-2.5 pr-4">Price</th>
-                      <th className="py-2.5 pr-4">Capacity</th>
-                      <th className="py-2.5 pr-4">Available</th>
-                      <th className="py-2.5 pr-4">Per Order</th>
-                      <th className="py-2.5 pr-4">Status</th>
-                      <th className="py-2.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {event.ticketTypes.map((tier) => (
-                      <tr
-                        key={tier.id}
-                        className={tier.isActive ? "" : "opacity-60 bg-paper-alt/50"}
-                      >
-                        <td className="py-3.5 pr-4">
-                          <p className="font-bold text-ink">{tier.name}</p>
-                          {tier.description && (
-                            <p className="text-[11px] text-ink-muted mt-0.5">
-                              {tier.description}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-3.5 pr-4 font-bold text-ink whitespace-nowrap">
-                          {parseFloat(tier.price) === 0
-                            ? "Free"
-                            : formatMoney(tier.price, tier.currency)}
-                        </td>
-                        <td className="py-3.5 pr-4 font-semibold text-ink">
-                          {formatCount(tier.totalCapacity)}
-                        </td>
-                        <td className="py-3.5 pr-4 font-bold text-positive">
-                          {formatCount(tier.availableCapacity)}
-                        </td>
-                        <td className="py-3.5 pr-4 text-ink-muted whitespace-nowrap">
-                          {tier.minPerBooking}–{tier.maxPerBooking}
-                        </td>
-                        <td className="py-3.5 pr-4">
-                          <span
-                            className={`badge-v2 ${
-                              tier.isActive ? "badge-v2--positive" : "badge-v2--neutral"
-                            }`}
-                          >
-                            {tier.isActive ? "Active" : "Inactive"}
-                          </span>
-                        </td>
-                        <td className="py-3.5 text-right whitespace-nowrap space-x-2">
-                          <button
-                            type="button"
-                            onClick={() => openTicketModal(tier)}
-                            className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-2.5 text-xs"
-                          >
-                            Edit
-                          </button>
-                          {tier.isActive && (
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteTicket(tier)}
-                              className="btn-v2 btn-v2--ghost btn-v2--sm py-1 px-2.5 text-xs text-critical hover:text-critical"
+              (() => {
+                const pagedTiers = paginateRows(
+                  event.ticketTypes,
+                  tiersPage,
+                  DEFAULT_TABLE_PAGE_SIZE
+                );
+                return (
+                  <div className="space-y-3">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-line text-ink-muted uppercase tracking-wider">
+                            <th className="py-2.5 pr-4">Ticket Tier</th>
+                            <th className="py-2.5 pr-4">Price</th>
+                            <th className="py-2.5 pr-4">Capacity</th>
+                            <th className="py-2.5 pr-4">Available</th>
+                            <th className="py-2.5 pr-4">Per Order</th>
+                            <th className="py-2.5 pr-4">Status</th>
+                            <th className="py-2.5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                          {pagedTiers.items.map((tier) => (
+                            <tr
+                              key={tier.id}
+                              className={
+                                tier.isActive ? "" : "opacity-60 bg-paper-alt/50"
+                              }
                             >
-                              Remove
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                              <td className="py-3.5 pr-4">
+                                <p className="font-bold text-ink">{tier.name}</p>
+                                {tier.description && (
+                                  <p className="text-[11px] text-ink-muted mt-0.5">
+                                    {tier.description}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="py-3.5 pr-4 font-bold text-ink whitespace-nowrap">
+                                {parseFloat(tier.price) === 0
+                                  ? "Free"
+                                  : formatMoney(tier.price, tier.currency)}
+                              </td>
+                              <td className="py-3.5 pr-4 font-semibold text-ink">
+                                {formatCount(tier.totalCapacity)}
+                              </td>
+                              <td className="py-3.5 pr-4 font-bold text-positive">
+                                {formatCount(tier.availableCapacity)}
+                              </td>
+                              <td className="py-3.5 pr-4 text-ink-muted whitespace-nowrap">
+                                {tier.minPerBooking}–{tier.maxPerBooking}
+                              </td>
+                              <td className="py-3.5 pr-4">
+                                <span
+                                  className={`badge-v2 ${
+                                    tier.isActive
+                                      ? "badge-v2--positive"
+                                      : "badge-v2--neutral"
+                                  }`}
+                                >
+                                  {tier.isActive ? "Active" : "Inactive"}
+                                </span>
+                              </td>
+                              <td className="py-3.5 text-right whitespace-nowrap space-x-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openTicketModal(tier)}
+                                  className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-2.5 text-xs"
+                                >
+                                  Edit
+                                </button>
+                                {tier.isActive && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteTicket(tier)}
+                                    className="btn-v2 btn-v2--ghost btn-v2--sm py-1 px-2.5 text-xs text-critical hover:text-critical"
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <TablePagination
+                      page={pagedTiers.page}
+                      totalPages={pagedTiers.totalPages}
+                      total={pagedTiers.total}
+                      pageSize={pagedTiers.pageSize}
+                      onPageChange={setTiersPage}
+                      itemLabel="ticket tiers"
+                      variant="inline"
+                    />
+                  </div>
+                );
+              })()
             )}
           </div>
 

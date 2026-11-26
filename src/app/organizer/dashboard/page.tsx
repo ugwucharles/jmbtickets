@@ -5,6 +5,11 @@ import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
 import { ResendVerificationButton } from "@/components/account/resend-verification-button";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 import {
   canUserManageEvents,
@@ -99,12 +104,14 @@ interface OrganizerBookingItem {
 }
 
 export default function OrganizerDashboardPage() {
-  const BOOKINGS_PAGE_SIZE = 10;
+  const BOOKINGS_PAGE_SIZE = DEFAULT_TABLE_PAGE_SIZE;
   const { user, loading: authLoading } = useAuthSession();
   const canManage = canUserManageEvents(user?.role);
 
   const [data, setData] = useState<DashboardData | null>(null);
   const [recentBookings, setRecentBookings] = useState<OrganizerBookingItem[]>([]);
+  const [salesPage, setSalesPage] = useState(1);
+  const [eventsPage, setEventsPage] = useState(1);
   const [bookingsPage, setBookingsPage] = useState(1);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -166,6 +173,16 @@ export default function OrganizerDashboardPage() {
     }
   };
 
+  const pagedSalesByEvent = paginateRows(
+    data?.salesByEvent ?? [],
+    salesPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
+  const pagedRecentEvents = paginateRows(
+    data?.stats.recentEvents ?? [],
+    eventsPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
   const totalBookings = recentBookings.length;
   const bookingsTotalPages = Math.max(1, Math.ceil(totalBookings / BOOKINGS_PAGE_SIZE));
   const safeBookingsPage = Math.min(bookingsPage, bookingsTotalPages);
@@ -314,7 +331,7 @@ export default function OrganizerDashboardPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {data.salesByEvent.map((ev) => (
+                  {pagedSalesByEvent.items.map((ev) => (
                     <tr key={ev.eventId} className="hover:bg-paper-alt transition-colors">
                       <td className="py-3 px-4">
                         <Link
@@ -363,6 +380,15 @@ export default function OrganizerDashboardPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={pagedSalesByEvent.page}
+              totalPages={pagedSalesByEvent.totalPages}
+              total={pagedSalesByEvent.total}
+              pageSize={pagedSalesByEvent.pageSize}
+              onPageChange={setSalesPage}
+              itemLabel="events"
+              variant="footer"
+            />
           </div>
         )}
 
@@ -390,8 +416,9 @@ export default function OrganizerDashboardPage() {
               ))}
             </div>
           ) : data?.stats.recentEvents && data.stats.recentEvents.length > 0 ? (
-            <div className="card-v2 overflow-hidden bg-paper divide-y divide-line">
-              {data.stats.recentEvents.map((event) => {
+            <div className="card-v2 overflow-hidden bg-paper">
+              <div className="divide-y divide-line">
+              {pagedRecentEvents.items.map((event) => {
                 const totalCap = event.ticketTypes.reduce(
                   (acc, t) => acc + t.totalCapacity,
                   0
@@ -454,6 +481,16 @@ export default function OrganizerDashboardPage() {
                   </div>
                 );
               })}
+              </div>
+              <TablePagination
+                page={pagedRecentEvents.page}
+                totalPages={pagedRecentEvents.totalPages}
+                total={pagedRecentEvents.total}
+                pageSize={pagedRecentEvents.pageSize}
+                onPageChange={setEventsPage}
+                itemLabel="events"
+                variant="footer"
+              />
             </div>
           ) : (
             <div className="text-center py-12 px-4 card-v2 bg-paper-alt border-dashed">

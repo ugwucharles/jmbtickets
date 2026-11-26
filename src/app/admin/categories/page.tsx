@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount } from "@/lib/format";
 
 interface CategoryRow {
@@ -17,6 +22,7 @@ interface CategoryRow {
 
 export default function AdminCategoriesPage() {
   const [categories, setCategories] = useState<CategoryRow[]>([]);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,6 +41,12 @@ export default function AdminCategoriesPage() {
       )
       .finally(() => setLoading(false));
   }, []);
+
+  const pagedCategories = paginateRows(
+    categories,
+    page,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
 
   return (
     <AdminShell
@@ -88,7 +100,7 @@ export default function AdminCategoriesPage() {
                   </td>
                 </tr>
               ) : (
-                categories.map((cat) => (
+                pagedCategories.items.map((cat) => (
                   <tr
                     key={cat.name}
                     className="hover:bg-paper-alt/60 transition-colors"
@@ -136,6 +148,17 @@ export default function AdminCategoriesPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <TablePagination
+            page={pagedCategories.page}
+            totalPages={pagedCategories.totalPages}
+            total={pagedCategories.total}
+            pageSize={pagedCategories.pageSize}
+            onPageChange={setPage}
+            itemLabel="categories"
+            variant="footer"
+          />
+        )}
       </div>
     </AdminShell>
   );

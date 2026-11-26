@@ -4,6 +4,10 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
 import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount } from "@/lib/format";
 
 interface ReviewBooking {
@@ -72,7 +76,7 @@ function AdminBookingsContent() {
   const [bookings, setBookings] = useState<ReviewBooking[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta>({
     page: 1,
-    pageSize: 25,
+    pageSize: DEFAULT_TABLE_PAGE_SIZE,
     total: 0,
     totalPages: 1,
   });
@@ -93,7 +97,7 @@ function AdminBookingsContent() {
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
-      params.set("pageSize", "25");
+      params.set("pageSize", String(DEFAULT_TABLE_PAGE_SIZE));
       if (activeTab === "REVIEW") {
         params.set("reviewOnly", "true");
       } else {
@@ -116,7 +120,7 @@ function AdminBookingsContent() {
         if (json.meta) {
           setPagination({
             page: json.meta.page ?? page,
-            pageSize: json.meta.pageSize ?? 25,
+            pageSize: json.meta.pageSize ?? DEFAULT_TABLE_PAGE_SIZE,
             total: json.meta.total ?? (json.data?.length || 0),
             totalPages: json.meta.totalPages ?? 1,
           });
@@ -137,9 +141,6 @@ function AdminBookingsContent() {
 
   const currentTabMeta =
     BOOKING_TABS.find((tab) => tab.key === activeTab) || BOOKING_TABS[0];
-  const rangeStart =
-    pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
-  const rangeEnd = Math.min(pagination.total, pagination.page * pagination.pageSize);
 
   return (
     <AdminShell
@@ -249,39 +250,15 @@ function AdminBookingsContent() {
             </button>
           ))}
 
-          {pagination.total > 0 && (
-            <div className="card-v2 px-4 py-3 bg-paper flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
-              <span>
-                Showing {formatCount(rangeStart)}–{formatCount(rangeEnd)} of{" "}
-                {formatCount(pagination.total)} bookings
-              </span>
-              {pagination.totalPages > 1 && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Previous
-                  </button>
-                  <span className="font-semibold text-ink">
-                    Page {pagination.page} of {pagination.totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={page >= pagination.totalPages}
-                    onClick={() =>
-                      setPage((p) => Math.min(pagination.totalPages, p + 1))
-                    }
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Next
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+          <TablePagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            pageSize={pagination.pageSize}
+            onPageChange={setPage}
+            itemLabel="bookings"
+            variant="card"
+          />
         </div>
       )}
 

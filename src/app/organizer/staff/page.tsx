@@ -4,6 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
+import {
   canUserManageEvents,
   useAuthSession,
 } from "@/lib/auth/use-auth-session";
@@ -29,6 +34,7 @@ export default function OrganizerStaffPage() {
   const canManage = canUserManageEvents(user?.role);
 
   const [data, setData] = useState<OrganizerStaffOverview | null>(null);
+  const [assignmentsPage, setAssignmentsPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -270,34 +276,55 @@ export default function OrganizerStaffPage() {
               No staff scanners assigned yet.
             </p>
           ) : (
-            <div className="divide-y divide-line text-sm">
-              {data.assignments.map((a) => (
-                <div
-                  key={a.id}
-                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                >
-                  <div>
-                    <p className="font-semibold text-ink">
-                      {a.user.firstName} {a.user.lastName}{" "}
-                      <span className="text-xs font-normal text-ink-muted">
-                        ({a.user.email})
-                      </span>
-                    </p>
-                    <p className="text-xs text-ink-muted">
-                      Scope: {a.event ? a.event.title : "All organizer events"}
-                    </p>
+            (() => {
+              const pagedAssignments = paginateRows(
+                data.assignments,
+                assignmentsPage,
+                DEFAULT_TABLE_PAGE_SIZE
+              );
+              return (
+                <>
+                  <div className="divide-y divide-line text-sm">
+                    {pagedAssignments.items.map((a) => (
+                      <div
+                        key={a.id}
+                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div>
+                          <p className="font-semibold text-ink">
+                            {a.user.firstName} {a.user.lastName}{" "}
+                            <span className="text-xs font-normal text-ink-muted">
+                              ({a.user.email})
+                            </span>
+                          </p>
+                          <p className="text-xs text-ink-muted">
+                            Scope:{" "}
+                            {a.event ? a.event.title : "All organizer events"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRemove(a.id)}
+                          className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40 self-start sm:self-center"
+                        >
+                          Remove Access
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleRemove(a.id)}
-                    className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40 self-start sm:self-center"
-                  >
-                    Remove Access
-                  </button>
-                </div>
-              ))}
-            </div>
+                  <TablePagination
+                    page={pagedAssignments.page}
+                    totalPages={pagedAssignments.totalPages}
+                    total={pagedAssignments.total}
+                    pageSize={pagedAssignments.pageSize}
+                    onPageChange={setAssignmentsPage}
+                    itemLabel="staff assignments"
+                    variant="inline"
+                  />
+                </>
+              );
+            })()
           )}
         </div>
     </OrganizerShell>

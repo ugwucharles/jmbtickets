@@ -5,6 +5,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AdminShell, formatNgn } from "@/components/admin/admin-shell";
 import { AdminAddSubaccountModal } from "@/components/admin/admin-add-subaccount-modal";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount } from "@/lib/format";
 
 interface OrganizerDetailResponse {
@@ -82,6 +87,9 @@ export default function AdminOrganizerDetailPage() {
   const organizerId = params?.id || "";
 
   const [detail, setDetail] = useState<OrganizerDetailResponse | null>(null);
+  const [accountsPage, setAccountsPage] = useState(1);
+  const [eventsPage, setEventsPage] = useState(1);
+  const [auditPage, setAuditPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -400,129 +408,206 @@ export default function AdminOrganizerDetailPage() {
                 No payment subaccounts configured by this organizer.
               </p>
             ) : (
-              <div className="divide-y divide-line">
-                {org.paymentAccounts.map((acc) => (
-                  <div
-                    key={acc.id}
-                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-ink">{acc.provider}</span>
-                        <span className="font-mono text-xs bg-paper-alt px-2 py-0.5 rounded-sm border border-line">
-                          {acc.providerAccountId}
-                        </span>
-                        {acc.isDefault && (
-                          <span className="badge-v2 badge-v2--notice">Default</span>
-                        )}
-                        {acc.isVerified ? (
-                          <span className="badge-v2 badge-v2--positive">Verified</span>
-                        ) : (
-                          <span className="badge-v2 badge-v2--neutral">Unverified</span>
-                        )}
-                        {acc.isPayoutEligible && (
-                          <span className="badge-v2 badge-v2--positive">
-                            Payout Eligible
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-ink-muted mt-1">
-                        {acc.accountName || "Unnamed"} · {acc.bankName || "Bank N/A"}{" "}
-                        {acc.accountNumberLast4 ? `•••• ${acc.accountNumberLast4}` : ""} ·{" "}
-                        {acc.currency}
-                      </p>
+              (() => {
+                const pagedPaymentAccounts = paginateRows(
+                  org.paymentAccounts,
+                  accountsPage,
+                  DEFAULT_TABLE_PAGE_SIZE
+                );
+                return (
+                  <>
+                    <div className="divide-y divide-line">
+                      {pagedPaymentAccounts.items.map((acc) => (
+                        <div
+                          key={acc.id}
+                          className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-ink">
+                                {acc.provider}
+                              </span>
+                              <span className="font-mono text-xs bg-paper-alt px-2 py-0.5 rounded-sm border border-line">
+                                {acc.providerAccountId}
+                              </span>
+                              {acc.isDefault && (
+                                <span className="badge-v2 badge-v2--notice">
+                                  Default
+                                </span>
+                              )}
+                              {acc.isVerified ? (
+                                <span className="badge-v2 badge-v2--positive">
+                                  Verified
+                                </span>
+                              ) : (
+                                <span className="badge-v2 badge-v2--neutral">
+                                  Unverified
+                                </span>
+                              )}
+                              {acc.isPayoutEligible && (
+                                <span className="badge-v2 badge-v2--positive">
+                                  Payout Eligible
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-ink-muted mt-1">
+                              {acc.accountName || "Unnamed"} ·{" "}
+                              {acc.bankName || "Bank N/A"}{" "}
+                              {acc.accountNumberLast4
+                                ? `•••• ${acc.accountNumberLast4}`
+                                : ""}{" "}
+                              · {acc.currency}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void togglePaymentAccount(acc.id, {
+                                  isVerified: !acc.isVerified,
+                                  isPayoutEligible: !acc.isVerified,
+                                })
+                              }
+                              className="btn-v2 btn-v2--outline btn-v2--sm"
+                            >
+                              {acc.isVerified
+                                ? "Revoke Verification"
+                                : "Approve & Enable"}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void togglePaymentAccount(acc.id, {
-                            isVerified: !acc.isVerified,
-                            isPayoutEligible: !acc.isVerified,
-                          })
-                        }
-                        className="btn-v2 btn-v2--outline btn-v2--sm"
-                      >
-                        {acc.isVerified ? "Revoke Verification" : "Approve & Enable"}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                    <TablePagination
+                      page={pagedPaymentAccounts.page}
+                      totalPages={pagedPaymentAccounts.totalPages}
+                      total={pagedPaymentAccounts.total}
+                      pageSize={pagedPaymentAccounts.pageSize}
+                      onPageChange={setAccountsPage}
+                      itemLabel="payment accounts"
+                      variant="inline"
+                    />
+                  </>
+                );
+              })()
             )}
           </div>
 
           {/* Events & Audit Logs */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <div className="card-v2 p-5 bg-paper space-y-3">
-              <h2 className="font-display text-lg font-bold text-ink">
-                Events ({formatCount(org.events.length)})
-              </h2>
-              {org.events.length === 0 ? (
-                <p className="text-sm text-ink-muted">No events created yet.</p>
-              ) : (
-                <div className="divide-y divide-line text-sm">
-                  {org.events.map((ev) => (
-                    <div
-                      key={ev.id}
-                      className="py-2.5 flex items-center justify-between gap-2"
-                    >
-                      <div>
-                        <Link
-                          href={`/admin/events/${ev.id}`}
-                          className="font-semibold text-ink hover:text-accent hover:underline"
-                        >
-                          {ev.title}
-                        </Link>
-                        <p className="text-xs text-ink-muted">
-                          {new Date(ev.startsAt).toLocaleDateString()} ·{" "}
-                          {formatCount(ev._count.bookings)} bookings ·{" "}
-                          {formatCount(ev._count.tickets)} tickets
-                        </p>
+          {(() => {
+            const pagedOrgEvents = paginateRows(
+              org.events,
+              eventsPage,
+              DEFAULT_TABLE_PAGE_SIZE
+            );
+            const pagedAuditLogs = paginateRows(
+              detail.auditLogs,
+              auditPage,
+              DEFAULT_TABLE_PAGE_SIZE
+            );
+            return (
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <div className="card-v2 p-5 bg-paper space-y-3">
+                  <h2 className="font-display text-lg font-bold text-ink">
+                    Events ({formatCount(org.events.length)})
+                  </h2>
+                  {org.events.length === 0 ? (
+                    <p className="text-sm text-ink-muted">
+                      No events created yet.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="divide-y divide-line text-sm">
+                        {pagedOrgEvents.items.map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="py-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div>
+                              <Link
+                                href={`/admin/events/${ev.id}`}
+                                className="font-semibold text-ink hover:text-accent hover:underline"
+                              >
+                                {ev.title}
+                              </Link>
+                              <p className="text-xs text-ink-muted">
+                                {new Date(ev.startsAt).toLocaleDateString()} ·{" "}
+                                {formatCount(ev._count.bookings)} bookings ·{" "}
+                                {formatCount(ev._count.tickets)} tickets
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="badge-v2 badge-v2--neutral">
+                                {ev.status}
+                              </span>
+                              <Link
+                                href={`/admin/events/${ev.id}`}
+                                className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-2 text-xs"
+                              >
+                                Edit
+                              </Link>
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="badge-v2 badge-v2--neutral">
-                          {ev.status}
-                        </span>
-                        <Link
-                          href={`/admin/events/${ev.id}`}
-                          className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-2 text-xs"
-                        >
-                          Edit
-                        </Link>
-                      </div>
-                    </div>
-                  ))}
+                      <TablePagination
+                        page={pagedOrgEvents.page}
+                        totalPages={pagedOrgEvents.totalPages}
+                        total={pagedOrgEvents.total}
+                        pageSize={pagedOrgEvents.pageSize}
+                        onPageChange={setEventsPage}
+                        itemLabel="events"
+                        variant="inline"
+                      />
+                    </>
+                  )}
                 </div>
-              )}
-            </div>
 
-            <div className="card-v2 p-5 bg-paper space-y-3">
-              <h2 className="font-display text-lg font-bold text-ink">
-                Governance &amp; Audit History
-              </h2>
-              {detail.auditLogs.length === 0 ? (
-                <p className="text-sm text-ink-muted">No audit logs found.</p>
-              ) : (
-                <div className="divide-y divide-line text-xs">
-                  {detail.auditLogs.map((log) => (
-                    <div key={log.id} className="py-2.5 space-y-0.5">
-                      <div className="flex justify-between">
-                        <span className="font-bold text-ink">{log.action}</span>
-                        <span className="text-ink-muted">
-                          {new Date(log.createdAt).toLocaleString()}
-                        </span>
+                <div className="card-v2 p-5 bg-paper space-y-3">
+                  <h2 className="font-display text-lg font-bold text-ink">
+                    Governance &amp; Audit History
+                  </h2>
+                  {detail.auditLogs.length === 0 ? (
+                    <p className="text-sm text-ink-muted">
+                      No audit logs found.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="divide-y divide-line text-xs">
+                        {pagedAuditLogs.items.map((log) => (
+                          <div key={log.id} className="py-2.5 space-y-0.5">
+                            <div className="flex justify-between">
+                              <span className="font-bold text-ink">
+                                {log.action}
+                              </span>
+                              <span className="text-ink-muted">
+                                {new Date(log.createdAt).toLocaleString()}
+                              </span>
+                            </div>
+                            <p className="text-ink-muted">
+                              {log.actor
+                                ? `Actor: ${log.actor.email}`
+                                : "System"}
+                            </p>
+                          </div>
+                        ))}
                       </div>
-                      <p className="text-ink-muted">
-                        {log.actor ? `Actor: ${log.actor.email}` : "System"}
-                      </p>
-                    </div>
-                  ))}
+                      <TablePagination
+                        page={pagedAuditLogs.page}
+                        totalPages={pagedAuditLogs.totalPages}
+                        total={pagedAuditLogs.total}
+                        pageSize={pagedAuditLogs.pageSize}
+                        onPageChange={setAuditPage}
+                        itemLabel="audit logs"
+                        variant="inline"
+                      />
+                    </>
+                  )}
                 </div>
-              )}
-            </div>
-          </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

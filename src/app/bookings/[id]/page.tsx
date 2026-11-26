@@ -6,6 +6,11 @@ import { useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { TicketQrCode } from "@/components/tickets/ticket-qr-code";
 import { PurchaseSuccessAnimation } from "@/components/ui/purchase-success-animation";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatAmount, formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 
 interface BookingTicket {
@@ -108,6 +113,7 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
   const [selectedProvider] = useState<"PAYSTACK">("PAYSTACK");
   const [actionLoading, setActionLoading] = useState(false);
   const [showCelebration, setShowCelebration] = useState(false);
+  const [paymentsPage, setPaymentsPage] = useState(1);
 
   const loadBooking = useCallback(() => {
     setLoading(true);
@@ -777,53 +783,70 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
           )}
 
         {/* Payment Attempts History */}
-        {booking.payments.length > 0 && (
-          <div className="card-v2 p-6 space-y-3">
-            <h2 className="font-display text-base font-bold text-ink">
-              Payment Records
-            </h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-line text-ink-muted uppercase tracking-wider">
-                    <th className="pb-2">Reference</th>
-                    <th className="pb-2">Gateway</th>
-                    <th className="pb-2">Amount</th>
-                    <th className="pb-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {booking.payments.map((p) => (
-                    <tr key={p.id}>
-                      <td className="py-2.5 font-mono text-ink">
-                        {p.providerReference || p.id}
-                      </td>
-                      <td className="py-2.5 font-semibold text-ink">
-                        {p.provider}
-                      </td>
-                      <td className="py-2.5 font-bold text-ink">
-                        {formatMoney(p.amount, p.currency)}
-                      </td>
-                      <td className="py-2.5">
-                        <span
-                          className={`badge-v2 ${
-                            p.status === "COMPLETED"
-                              ? "badge-v2--positive"
-                              : p.status === "PENDING"
-                              ? "badge-v2--notice"
-                              : "badge-v2--critical"
-                          }`}
-                        >
-                          {p.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+        {booking.payments.length > 0 &&
+          (() => {
+            const pagedPayments = paginateRows(
+              booking.payments,
+              paymentsPage,
+              DEFAULT_TABLE_PAGE_SIZE
+            );
+            return (
+              <div className="card-v2 p-6 space-y-3">
+                <h2 className="font-display text-base font-bold text-ink">
+                  Payment Records
+                </h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-line text-ink-muted uppercase tracking-wider">
+                        <th className="pb-2">Reference</th>
+                        <th className="pb-2">Gateway</th>
+                        <th className="pb-2">Amount</th>
+                        <th className="pb-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {pagedPayments.items.map((p) => (
+                        <tr key={p.id}>
+                          <td className="py-2.5 font-mono text-ink">
+                            {p.providerReference || p.id}
+                          </td>
+                          <td className="py-2.5 font-semibold text-ink">
+                            {p.provider}
+                          </td>
+                          <td className="py-2.5 font-bold text-ink">
+                            {formatMoney(p.amount, p.currency)}
+                          </td>
+                          <td className="py-2.5">
+                            <span
+                              className={`badge-v2 ${
+                                p.status === "COMPLETED"
+                                  ? "badge-v2--positive"
+                                  : p.status === "PENDING"
+                                  ? "badge-v2--notice"
+                                  : "badge-v2--critical"
+                              }`}
+                            >
+                              {p.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <TablePagination
+                  page={pagedPayments.page}
+                  totalPages={pagedPayments.totalPages}
+                  total={pagedPayments.total}
+                  pageSize={pagedPayments.pageSize}
+                  onPageChange={setPaymentsPage}
+                  itemLabel="payment records"
+                  variant="inline"
+                />
+              </div>
+            );
+          })()}
       </main>
 
       {booking && (

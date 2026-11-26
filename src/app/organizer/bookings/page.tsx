@@ -4,6 +4,10 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { BookingDetailModal } from "@/components/bookings/booking-detail-modal";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 import {
   canUserManageEvents,
@@ -86,7 +90,7 @@ function OrganizerBookingsContent() {
   const [bookings, setBookings] = useState<OrganizerBookingItem[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta>({
     page: 1,
-    pageSize: 10,
+    pageSize: DEFAULT_TABLE_PAGE_SIZE,
     total: 0,
     totalPages: 1,
   });
@@ -104,7 +108,7 @@ function OrganizerBookingsContent() {
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
-      params.set("pageSize", "10");
+      params.set("pageSize", String(DEFAULT_TABLE_PAGE_SIZE));
       if (activeStatus !== "ALL") {
         params.set("status", activeStatus);
       }
@@ -129,7 +133,7 @@ function OrganizerBookingsContent() {
       if (json.meta) {
         setPagination({
           page: json.meta.page ?? page,
-          pageSize: json.meta.pageSize ?? 10,
+          pageSize: json.meta.pageSize ?? DEFAULT_TABLE_PAGE_SIZE,
           total: json.meta.total ?? (json.data?.length || 0),
           totalPages: json.meta.totalPages ?? 1,
         });
@@ -162,9 +166,6 @@ function OrganizerBookingsContent() {
   };
 
   const activeTabMeta = BOOKING_TABS.find((t) => t.key === activeStatus) || BOOKING_TABS[0];
-  const rangeStart =
-    pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
-  const rangeEnd = Math.min(pagination.total, pagination.page * pagination.pageSize);
 
   return (
     <OrganizerShell
@@ -282,40 +283,15 @@ function OrganizerBookingsContent() {
             </button>
           ))}
 
-          {/* Pagination */}
-          {pagination.total > 0 && (
-            <div className="card-v2 px-4 py-3 bg-paper flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
-              <span>
-                Showing {formatCount(rangeStart)}–{formatCount(rangeEnd)} of{" "}
-                {formatCount(pagination.total)} bookings
-              </span>
-              {pagination.totalPages > 1 && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Previous
-                  </button>
-                  <span className="font-semibold text-ink">
-                    Page {pagination.page} of {pagination.totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={page >= pagination.totalPages}
-                    onClick={() =>
-                      setPage((p) => Math.min(pagination.totalPages, p + 1))
-                    }
-                    className="btn-v2 btn-v2--outline btn-v2--sm"
-                  >
-                    Next
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+          <TablePagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            pageSize={pagination.pageSize}
+            onPageChange={setPage}
+            itemLabel="bookings"
+            variant="card"
+          />
         </div>
       )}
 

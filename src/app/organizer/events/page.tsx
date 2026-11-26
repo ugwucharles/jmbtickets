@@ -4,6 +4,10 @@ import { Suspense, useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { formatCount, formatEventDateTime } from "@/lib/format";
 
 interface OrganizerEvent {
@@ -57,6 +61,13 @@ function OrganizerEventsListContent() {
     rawEventType === "venue" || rawEventType === "online" ? rawEventType : "all";
 
   const [events, setEvents] = useState<OrganizerEvent[]>([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    pageSize: DEFAULT_TABLE_PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+  });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -66,9 +77,15 @@ function OrganizerEventsListContent() {
     message: string;
   } | null>(null);
 
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, eventTypeFilter]);
+
   const fetchEvents = useCallback(() => {
     setLoading(true);
     const params = new URLSearchParams();
+    params.set("page", String(page));
+    params.set("pageSize", String(DEFAULT_TABLE_PAGE_SIZE));
     if (search.trim()) params.set("search", search.trim());
     if (statusFilter !== "ALL") params.set("status", statusFilter);
     if (eventTypeFilter !== "all") params.set("event_type", eventTypeFilter);
@@ -88,6 +105,14 @@ function OrganizerEventsListContent() {
         if (!json) return;
         if (json.success) {
           setEvents(json.data || []);
+          if (json.meta) {
+            setPagination({
+              page: json.meta.page ?? page,
+              pageSize: json.meta.pageSize ?? DEFAULT_TABLE_PAGE_SIZE,
+              total: json.meta.total ?? (json.data?.length || 0),
+              totalPages: Math.max(1, json.meta.totalPages ?? 1),
+            });
+          }
         } else {
           setFeedback({
             type: "error",
@@ -102,7 +127,7 @@ function OrganizerEventsListContent() {
         });
       })
       .finally(() => setLoading(false));
-  }, [search, statusFilter, eventTypeFilter]);
+  }, [search, statusFilter, eventTypeFilter, page]);
 
   useEffect(() => {
     fetchEvents();
@@ -385,6 +410,15 @@ function OrganizerEventsListContent() {
                 </div>
               );
             })}
+            <TablePagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              total={pagination.total}
+              pageSize={pagination.pageSize}
+              onPageChange={setPage}
+              itemLabel="events"
+              variant="card"
+            />
           </div>
         ) : (
           <div className="text-center py-16 px-4 card-v2 bg-paper-alt border-dashed">

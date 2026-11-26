@@ -11,6 +11,11 @@ import {
   ScanFeedbackState,
   warmScanAudio,
 } from "@/components/scanner/scan-feedback-animation";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { signOutClient, useAuthSession } from "@/lib/auth/use-auth-session";
 
 interface ScannableEvent {
@@ -260,6 +265,7 @@ export default function QRScannerPage() {
 
   // Collapsible recent scans drawer
   const [recentScans, setRecentScans] = useState<RecentScanItem[]>([]);
+  const [recentScansPage, setRecentScansPage] = useState(1);
   const [showRecentActivity, setShowRecentActivity] = useState(false);
 
   const dashboardHref = useMemo(() => {
@@ -1406,49 +1412,67 @@ export default function QRScannerPage() {
                         No scans recorded for this event yet.
                       </p>
                     ) : (
-                      <div
-                        className="divide-y divide-[#f0ebe2]"
-                      >
-                        {recentScans.map((scan) => (
-                          <div
-                            key={scan.id}
-                            className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-semibold truncate">
-                                {scan.ticket.attendeeName ||
-                                  scan.ticket.ticketNumber}
-                              </div>
-                              <div className={`truncate ${mutedTextClass}`}>
-                                {scan.ticket.ticketType?.name || "Ticket"} ·{" "}
-                                <span className="font-mono">
-                                  {scan.ticket.ticketNumber}
-                                </span>
-                              </div>
-                            </div>
+                      (() => {
+                        const pagedScans = paginateRows(
+                          recentScans,
+                          recentScansPage,
+                          DEFAULT_TABLE_PAGE_SIZE
+                        );
+                        return (
+                          <>
+                            <div className="divide-y divide-[#f0ebe2]">
+                              {pagedScans.items.map((scan) => (
+                                <div
+                                  key={scan.id}
+                                  className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-semibold truncate">
+                                      {scan.ticket.attendeeName ||
+                                        scan.ticket.ticketNumber}
+                                    </div>
+                                    <div className={`truncate ${mutedTextClass}`}>
+                                      {scan.ticket.ticketType?.name || "Ticket"} ·{" "}
+                                      <span className="font-mono">
+                                        {scan.ticket.ticketNumber}
+                                      </span>
+                                    </div>
+                                  </div>
 
-                            <div className="flex items-center gap-2 flex-shrink-0">
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                  scan.result === "SUCCESS"
-                                    ? "bg-[#e7f4ed] text-[#0f8000]"
-                                    : "bg-[#fdecea] text-[#c22e0a]"
-                                }`}
-                              >
-                                {scan.result === "SUCCESS"
-                                  ? "Verified"
-                                  : scan.result.replace(/_/g, " ")}
-                              </span>
-                              <span className={mutedTextClass}>
-                                {new Date(scan.scannedAt).toLocaleTimeString(
-                                  [],
-                                  { hour: "2-digit", minute: "2-digit" }
-                                )}
-                              </span>
+                                  <div className="flex items-center gap-2 flex-shrink-0">
+                                    <span
+                                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                        scan.result === "SUCCESS"
+                                          ? "bg-[#e7f4ed] text-[#0f8000]"
+                                          : "bg-[#fdecea] text-[#c22e0a]"
+                                      }`}
+                                    >
+                                      {scan.result === "SUCCESS"
+                                        ? "Verified"
+                                        : scan.result.replace(/_/g, " ")}
+                                    </span>
+                                    <span className={mutedTextClass}>
+                                      {new Date(scan.scannedAt).toLocaleTimeString(
+                                        [],
+                                        { hour: "2-digit", minute: "2-digit" }
+                                      )}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
                             </div>
-                          </div>
-                        ))}
-                      </div>
+                            <TablePagination
+                              page={pagedScans.page}
+                              totalPages={pagedScans.totalPages}
+                              total={pagedScans.total}
+                              pageSize={pagedScans.pageSize}
+                              onPageChange={setRecentScansPage}
+                              itemLabel="scans"
+                              variant="inline"
+                            />
+                          </>
+                        );
+                      })()
                     )}
                   </div>
                 )}

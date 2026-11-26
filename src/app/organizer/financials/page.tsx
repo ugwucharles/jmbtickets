@@ -4,6 +4,11 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
+import {
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateRows,
+  TablePagination,
+} from "@/components/ui/table-pagination";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
 import { formatCount, formatEventDateTime } from "@/lib/format";
 
@@ -117,6 +122,9 @@ function OrganizerFinancialsContent() {
     user?.role === "SUPER_ADMIN";
 
   const [data, setData] = useState<OrganizerFinancialsPayload | null>(null);
+  const [eventsPage, setEventsPage] = useState(1);
+  const [txPage, setTxPage] = useState(1);
+  const [refundsPage, setRefundsPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -154,12 +162,30 @@ function OrganizerFinancialsContent() {
   }, [authLoading, canManage, loadData]);
 
   const handleSelectEvent = (nextEventId: string) => {
+    setTxPage(1);
+    setRefundsPage(1);
     if (nextEventId) {
       router.replace(`/organizer/financials?eventId=${encodeURIComponent(nextEventId)}`);
     } else {
       router.replace("/organizer/financials");
     }
   };
+
+  const pagedSalesByEvent = paginateRows(
+    data?.salesByEvent ?? [],
+    eventsPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
+  const pagedTransactions = paginateRows(
+    data?.transactions ?? [],
+    txPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
+  const pagedRefunds = paginateRows(
+    data?.refunds ?? [],
+    refundsPage,
+    DEFAULT_TABLE_PAGE_SIZE
+  );
 
   const activeEventRow = selectedEventId
     ? data?.salesByEvent.find((e) => e.eventId === selectedEventId) ?? null
@@ -315,7 +341,7 @@ function OrganizerFinancialsContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
-                    {data.salesByEvent.map((ev) => {
+                    {pagedSalesByEvent.items.map((ev) => {
                       const isSelected = selectedEventId === ev.eventId;
                       return (
                         <tr
@@ -388,6 +414,15 @@ function OrganizerFinancialsContent() {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                page={pagedSalesByEvent.page}
+                totalPages={pagedSalesByEvent.totalPages}
+                total={pagedSalesByEvent.total}
+                pageSize={pagedSalesByEvent.pageSize}
+                onPageChange={setEventsPage}
+                itemLabel="events"
+                variant="inline"
+              />
             </div>
 
             {/* Settlement Subaccounts */}
@@ -466,7 +501,7 @@ function OrganizerFinancialsContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
-                    {data.transactions.map((t) => (
+                    {pagedTransactions.items.map((t) => (
                       <tr key={t.id}>
                         <td className="py-2.5 pr-3 font-mono text-ink">
                           {t.bookingReference}
@@ -503,6 +538,15 @@ function OrganizerFinancialsContent() {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                page={pagedTransactions.page}
+                totalPages={pagedTransactions.totalPages}
+                total={pagedTransactions.total}
+                pageSize={pagedTransactions.pageSize}
+                onPageChange={setTxPage}
+                itemLabel="transactions"
+                variant="inline"
+              />
             </div>
 
             {/* Historical Refunds Table (only show if any historical refund records exist) */}
@@ -524,7 +568,7 @@ function OrganizerFinancialsContent() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
-                      {data.refunds.map((r) => (
+                      {pagedRefunds.items.map((r) => (
                         <tr key={r.id}>
                           <td className="py-2.5 pr-3 font-mono text-ink">
                             {r.bookingReference}
@@ -547,6 +591,15 @@ function OrganizerFinancialsContent() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={pagedRefunds.page}
+                  totalPages={pagedRefunds.totalPages}
+                  total={pagedRefunds.total}
+                  pageSize={pagedRefunds.pageSize}
+                  onPageChange={setRefundsPage}
+                  itemLabel="refund records"
+                  variant="inline"
+                />
               </div>
             )}
           </div>
