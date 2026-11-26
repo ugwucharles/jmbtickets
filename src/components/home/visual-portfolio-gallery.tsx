@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export interface PortfolioAlbum {
   id: string;
@@ -49,12 +50,27 @@ export function VisualPortfolioGallery({ album }: VisualPortfolioGalleryProps) {
       else if (e.key === "ArrowRight") goNext();
     };
 
-    const previousOverflow = document.body.style.overflow;
+    const scrollY = window.scrollY;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyPosition = document.body.style.position;
+    const prevBodyTop = document.body.style.top;
+    const prevBodyWidth = document.body.style.width;
+
+    document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
+    document.body.style.position = "fixed";
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.width = "100%";
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
-      document.body.style.overflow = previousOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      document.body.style.position = prevBodyPosition;
+      document.body.style.top = prevBodyTop;
+      document.body.style.width = prevBodyWidth;
+      window.scrollTo(0, scrollY);
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [isOpen, closeModal, goPrev, goNext]);
@@ -149,15 +165,24 @@ export function VisualPortfolioGallery({ album }: VisualPortfolioGalleryProps) {
         </button>
       </div>
 
-      {/* Swipeable Lightbox Popup */}
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${album.event} photo gallery`}
-          onClick={closeModal}
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-2xl flex flex-col justify-between p-3 sm:p-6 select-none"
-        >
+      {/* Swipeable Lightbox Popup (portaled to document.body so backdrop-filter blurs the entire page) */}
+      {isOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${album.event} photo gallery`}
+            onClick={closeModal}
+            style={{
+              backgroundColor: "rgba(10, 9, 8, 0.72)",
+              backdropFilter: "blur(28px) saturate(1.2)",
+              WebkitBackdropFilter: "blur(28px) saturate(1.2)",
+              touchAction: "none",
+              overscrollBehavior: "none",
+            }}
+            className="fixed inset-0 z-[9999] flex flex-col justify-between p-3 sm:p-6 select-none"
+          >
           {/* Top Bar */}
           <div
             onClick={(e) => e.stopPropagation()}
@@ -269,8 +294,9 @@ export function VisualPortfolioGallery({ album }: VisualPortfolioGalleryProps) {
               </button>
             ))}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 }
