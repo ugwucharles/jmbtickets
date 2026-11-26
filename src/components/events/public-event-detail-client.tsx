@@ -352,6 +352,9 @@ export function PublicEventDetailClient({
                 title={event.title}
                 slug={event.slug}
                 startsAt={event.startsAt}
+                category={event.category}
+                bannerUrl={event.bannerUrl}
+                organizerName={event.organizer.organizationName}
                 location={
                   event.isOnline
                     ? "Online Event"
