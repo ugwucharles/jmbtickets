@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
+import { ResendVerificationButton } from "@/components/account/resend-verification-button";
 import {
   canUserManageEvents,
   notifyAuthChanged,
@@ -144,6 +145,27 @@ export default function OrganizerEditProfilePage() {
           {success}
         </div>
       )}
+
+      {!loading &&
+        user &&
+        (!user.emailVerified || (profile && !profile.isVerified)) && (
+          <div className="max-w-2xl card-v2 bg-amber-tint border-amber/40 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="font-display text-sm sm:text-base font-bold text-ink">
+                Verify your organizer account
+              </h2>
+              <p className="text-xs sm:text-sm text-ink-soft">
+                Check <strong className="text-ink">{user.email}</strong> (and your spam
+                folder) or request a new verification link to unlock event creation,
+                payouts, and team management.{" "}
+                <strong className="text-ink">The verification link expires in 10 minutes.</strong>
+              </p>
+            </div>
+            <div className="shrink-0">
+              <ResendVerificationButton variant="primary" />
+            </div>
+          </div>
+        )}
 
       {loading ? (
         <div className="max-w-2xl card-v2 p-6 bg-paper animate-pulse space-y-4">

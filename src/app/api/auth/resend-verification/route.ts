@@ -81,21 +81,35 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       email: true,
       firstName: true,
       lastName: true,
+      role: true,
       isActive: true,
       emailVerified: true,
+      organizerProfile: {
+        select: {
+          id: true,
+          isVerified: true,
+        },
+      },
     },
   });
 
-  // If authenticated and already verified, inform user cleanly
-  if (sessionCtx && user && user.emailVerified) {
+  const needsOrganizerVerification = Boolean(
+    user?.role === "ORGANIZER" &&
+      user.organizerProfile &&
+      !user.organizerProfile.isVerified
+  );
+  const isFullyVerified = Boolean(user?.emailVerified) && !needsOrganizerVerification;
+
+  // If authenticated and already fully verified, inform user cleanly
+  if (sessionCtx && user && isFullyVerified) {
     return apiSuccess({
       alreadyVerified: true,
-      message: "Your email address is already verified.",
+      message: "Your account is already verified.",
     });
   }
 
   // Non-enumerating response when unauthenticated and account does not exist / is inactive / already verified
-  if (!user || !user.isActive || user.emailVerified) {
+  if (!user || !user.isActive || isFullyVerified) {
     return apiSuccess({
       sent: true,
       expiresInMinutes: EMAIL_VERIFICATION_TTL_MINUTES,

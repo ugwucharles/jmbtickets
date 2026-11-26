@@ -294,8 +294,11 @@ export default function ProfilePage() {
 
       {/* Main Content */}
       <main className="flex-1 v2-container py-8 sm:py-10 space-y-6">
-        {/* Email Verification Banner (shown whenever email is not yet verified) */}
-        {!user.emailVerified && (
+        {/* Email / Organizer Verification Banner */}
+        {(!user.emailVerified ||
+          (user.role === "ORGANIZER" &&
+            user.organizerProfile &&
+            !user.organizerProfile.isVerified)) && (
           <div className="card-v2 bg-amber-tint border-amber/40 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
             <div className="flex items-start gap-3.5">
               <div className="w-10 h-10 rounded-full bg-amber/20 border border-amber/40 text-accent flex items-center justify-center shrink-0 mt-0.5">
