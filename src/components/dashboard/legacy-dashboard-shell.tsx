@@ -335,13 +335,7 @@ export function LegacyDashboardShell({
     <div className="flex flex-col h-full bg-paper text-ink-soft border-r border-line">
       {/* 1. Brand Header (matches legacy .org-sidebar-head / .logo-header 64px) */}
       <div className="h-16 px-5 border-b border-line flex items-center justify-between shrink-0">
-        <Link
-          href="/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2"
-          aria-label="JMBTicket"
-        >
+        <div className="flex items-center gap-2" aria-label="JMBTicket">
           <Image
             src="/brand/logo-dark.png"
             alt="JMBTicket"
@@ -350,7 +344,7 @@ export function LegacyDashboardShell({
             className="h-7 w-auto"
             priority
           />
-        </Link>
+        </div>
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
@@ -696,55 +690,27 @@ export function LegacyDashboardShell({
       <div className="flex-1 min-w-0 lg:pl-[264px] flex flex-col min-h-screen">
         {/* Sticky Top Utility Bar (matches legacy v2 topbar.blade.php / top-navbar.blade.php) */}
         <header className="sticky top-0 z-20 h-16 bg-paper border-b border-line px-4 lg:px-6 flex items-center gap-3 shrink-0">
-          {/* Mobile menu toggle */}
+          {/* Mobile menu toggle: signature JMBTicket 2-dash nav icon */}
           <button
             type="button"
             onClick={() => setMobileOpen((open) => !open)}
-            className="lg:hidden w-9 h-9 inline-grid place-items-center rounded-sm border border-transparent hover:border-line hover:bg-paper-deep text-ink-soft hover:text-ink transition-colors"
+            className="lg:hidden w-10 h-10 flex items-center justify-center focus:outline-none active:scale-95 transition-transform"
             aria-label="Open menu"
             aria-expanded={mobileOpen}
           >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d="M3.5 7.5h17M3.5 12h17M3.5 16.5h17"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
+            <span className="relative block w-5 h-3.5">
+              <span
+                className={`absolute right-0 h-[2.5px] rounded-full bg-ink transition-all duration-300 ease-out ${
+                  mobileOpen ? "top-1/2 -translate-y-1/2 w-5 rotate-45" : "top-0 w-5"
+                }`}
               />
-            </svg>
+              <span
+                className={`absolute right-0 h-[2.5px] rounded-full bg-amber transition-all duration-300 ease-out ${
+                  mobileOpen ? "top-1/2 -translate-y-1/2 w-5 -rotate-45" : "top-2.5 w-3"
+                }`}
+              />
+            </span>
           </button>
-
-          {/* View public website */}
-          <Link
-            href="/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-9 h-9 inline-grid place-items-center rounded-sm border border-transparent hover:border-line hover:bg-paper-deep text-ink-soft hover:text-ink transition-colors"
-            title="View website"
-            aria-label="View website"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 20 20"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d="M11 3.5h5.5V9M16.5 3.5L9 11M8 4.5H4.5a1 1 0 00-1 1v10a1 1 0 001 1h10a1 1 0 001-1V12"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </Link>
 
           <div className="ml-auto flex items-center gap-2.5">
             {/* Optional Quick CTA (e.g. "+ Add Event" on Organizer topbar) */}

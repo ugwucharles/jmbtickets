@@ -74,7 +74,7 @@ interface StatCardDef {
 }
 
 export default function SuperAdminOverviewPage() {
-  const PAGE_SIZE = 10;
+  const PAGE_SIZE = 5;
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -238,16 +238,6 @@ export default function SuperAdminOverviewPage() {
     <AdminShell
       title="Dashboard"
       description="Here is what is happening on JMBTicket. Tap any card to open its full table."
-      actions={
-        <>
-          <Link href="/admin/bookings" className="btn-v2 btn-v2--outline btn-v2--sm">
-            Bookings
-          </Link>
-          <Link href="/admin/events" className="btn-v2 btn-v2--primary btn-v2--sm">
-            Events
-          </Link>
-        </>
-      }
     >
       {error && (
         <div className="p-4 rounded-sm bg-critical/10 border border-critical/30 text-sm text-critical">
