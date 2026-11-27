@@ -38,7 +38,7 @@ function getLagosIslandImages(): string[] {
 const RECENT_CONCLUDED_EVENTS = [
   {
     id: "recent-1",
-    title: "Lagos Island Party",
+    title: "Lagos Island Block Party",
     category: "Party",
     date: "Nov 2026",
     venue: "Lagos Island, Lagos",
@@ -630,9 +630,9 @@ export default async function HomePage() {
             {/* Photo Grid */}
             <VisualPortfolioGallery
               album={{
-                id: "lagos-island-party",
-                event: "Lagos Island Party",
-                title: "Lagos Island Party Highlights",
+                id: "lagos-island-block-party",
+                event: "Lagos Island Block Party",
+                title: "Lagos Island Block Party Highlights",
                 venue: "Lagos Island, Lagos",
                 coverImage: LAGOS_ISLAND_FALLBACK_COVER,
                 images: (() => {
