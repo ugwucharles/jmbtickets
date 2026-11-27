@@ -67,6 +67,11 @@ const sendBroadcastSchema = z.object({
     .trim()
     .min(5, "Email message body is required.")
     .max(20_000, "Email message body is too long."),
+  imageUrl: z
+    .string()
+    .trim()
+    .max(2_600_000, "Uploaded image is too large.")
+    .optional(),
   ctaLabel: z
     .string()
     .trim()
@@ -103,6 +108,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       subject: parsed.subject,
       heading: parsed.heading,
       body: parsed.body,
+      imageUrl: parsed.imageUrl,
       ctaLabel: parsed.ctaLabel,
       ctaUrl: parsed.ctaUrl,
       includeGreeting: parsed.includeGreeting,

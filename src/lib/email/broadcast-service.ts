@@ -42,9 +42,88 @@ export interface BroadcastContentInput {
   subject: string;
   heading?: string;
   body: string;
+  imageUrl?: string;
   ctaLabel?: string;
   ctaUrl?: string;
   includeGreeting?: boolean;
+}
+
+const DATA_IMAGE_REGEX =
+  /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i;
+const MAX_BROADCAST_IMAGE_BYTES = 1_800_000;
+
+/**
+ * If `imageUrl` is a base64 data URL, persists it in PlatformSetting and returns
+ * a public HTTPS URL (`/api/media/broadcast/<hash>.jpg`) so Gmail/Outlook render it.
+ */
+export async function resolvePublicBroadcastImageUrl(
+  rawImageUrl: string | undefined,
+  actorUserId?: string
+): Promise<string | undefined> {
+  const trimmed = rawImageUrl?.trim();
+  if (!trimmed) return undefined;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  const match = trimmed.match(DATA_IMAGE_REGEX);
+  if (!match) {
+    throw new BadRequestError(
+      "Email image must be a valid PNG, JPEG, or WebP upload or an https:// image link."
+    );
+  }
+
+  const rawMime = match[1].toLowerCase();
+  const mimeType = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+  const base64 = match[2];
+  const byteLength = Buffer.byteLength(base64, "base64");
+
+  if (byteLength <= 0 || byteLength > MAX_BROADCAST_IMAGE_BYTES) {
+    throw new BadRequestError(
+      "Uploaded email image is too large (maximum 1.8 MB)."
+    );
+  }
+
+  const hash = crypto
+    .createHash("sha256")
+    .update(base64)
+    .digest("hex")
+    .slice(0, 24);
+  const key = `broadcast_media_${hash}`;
+
+  await prisma.platformSetting.upsert({
+    where: { key },
+    create: {
+      key,
+      value: {
+        mimeType,
+        base64,
+        byteLength,
+        createdAt: new Date().toISOString(),
+      },
+      description: "Uploaded admin broadcast email banner image.",
+      updatedById: actorUserId ?? null,
+    },
+    update: {
+      value: {
+        mimeType,
+        base64,
+        byteLength,
+        createdAt: new Date().toISOString(),
+      },
+      updatedById: actorUserId ?? null,
+    },
+  });
+
+  const ext =
+    mimeType === "image/png"
+      ? "png"
+      : mimeType === "image/webp"
+      ? "webp"
+      : "jpg";
+  const appUrl = getTrustedAppBaseUrl().replace(/\/+$/, "");
+  return `${appUrl}/api/media/broadcast/${hash}.${ext}`;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -134,6 +213,16 @@ export function buildBroadcastEmailContent(
       )}</h1>`
     : "";
 
+  const imageUrl = input.imageUrl?.trim() || "";
+  const imageHtml =
+    imageUrl && /^https?:\/\//i.test(imageUrl)
+      ? `<div style="margin:0 0 20px 0;">
+          <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(
+            personalizedHeading || personalizedSubject || "JMBTickets"
+          )}" width="536" style="display:block;width:100%;max-width:536px;height:auto;border-radius:10px;border:1px solid #e4dfd2;" />
+        </div>`
+      : "";
+
   const greetingHtml = greetingLine
     ? `<p style="margin:0 0 16px 0;color:#14100c;font-size:15px;font-weight:600;">${escapeHtml(
         greetingLine
@@ -155,7 +244,7 @@ export function buildBroadcastEmailContent(
 
   const signoffHtml = `<p style="margin:24px 0 0 0;color:#6e6a60;font-size:14px;line-height:1.5;">Warm regards,<br><strong style="color:#14100c;">The JMBTickets Team</strong></p>`;
 
-  const innerHtml = `${headingHtml}${greetingHtml}${paragraphs}${ctaHtml}${signoffHtml}`;
+  const innerHtml = `${imageHtml}${headingHtml}${greetingHtml}${paragraphs}${ctaHtml}${signoffHtml}`;
   const htmlBody = wrapInLegacyEmailShell(innerHtml, "JMBTickets", appUrl);
 
   return {
@@ -487,13 +576,22 @@ export async function dispatchAdminBroadcast(params: {
   customEmails?: string;
   content: BroadcastContentInput;
 }) {
+  const publicImageUrl = await resolvePublicBroadcastImageUrl(
+    params.content.imageUrl,
+    params.actorUserId
+  );
+  const resolvedContent: BroadcastContentInput = {
+    ...params.content,
+    imageUrl: publicImageUrl,
+  };
+
   if (params.mode === "TEST") {
     const targetEmail = normalizeEmail(params.testEmail || params.actorEmail);
     if (!targetEmail) {
       throw new BadRequestError("Please enter a valid test email address.");
     }
 
-    const built = buildBroadcastEmailContent(params.content, "Admin Preview");
+    const built = buildBroadcastEmailContent(resolvedContent, "Admin Preview");
     await emailService.sendEmail({
       to: targetEmail,
       subject: `[TEST] ${built.subject}`,
@@ -532,7 +630,7 @@ export async function dispatchAdminBroadcast(params: {
     const results = await Promise.allSettled(
       batch.map(async (recipient) => {
         const built = buildBroadcastEmailContent(
-          params.content,
+          resolvedContent,
           recipient.name
         );
         await emailService.sendEmail({

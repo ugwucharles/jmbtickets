@@ -2087,8 +2087,8 @@ export default function QRScannerPage() {
                         <span className="text-positive font-bold mt-0.5">✓</span>
                         <span>
                           <strong>Fixed transparent pricing</strong> —{" "}
-                          {formattedRepPrice} per representative, paid securely
-                          online.
+                          {formattedRepPrice} per representative, requested
+                          directly on WhatsApp.
                         </span>
                       </li>
                       <li className="flex items-start gap-2">

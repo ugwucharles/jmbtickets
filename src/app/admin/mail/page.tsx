@@ -87,9 +87,64 @@ export default function AdminMailBroadcastPage() {
   const [subject, setSubject] = useState("");
   const [heading, setHeading] = useState("");
   const [body, setBody] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [imageProcessing, setImageProcessing] = useState(false);
   const [includeGreeting, setIncludeGreeting] = useState(true);
   const [ctaLabel, setCtaLabel] = useState("");
   const [ctaUrl, setCtaUrl] = useState("");
+
+  const handleImageFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (!/^image\/(png|jpeg|jpg|webp)$/i.test(file.type)) {
+      setError("Please select a PNG, JPG, or WebP image.");
+      return;
+    }
+
+    setImageProcessing(true);
+    setError(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new window.Image();
+          img.onload = () => {
+            const maxWidth = 1080;
+            const scale = Math.min(1, maxWidth / Math.max(1, img.width));
+            const targetW = Math.max(1, Math.round(img.width * scale));
+            const targetH = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              reject(new Error("Could not process image."));
+              return;
+            }
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, targetW, targetH);
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+            resolve(canvas.toDataURL("image/jpeg", 0.84));
+          };
+          img.onerror = () => reject(new Error("Invalid image file."));
+          img.src = String(reader.result || "");
+        };
+        reader.onerror = () => reject(new Error("Failed to read image file."));
+        reader.readAsDataURL(file);
+      });
+      setImageUrl(dataUrl);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not process selected image."
+      );
+    } finally {
+      setImageProcessing(false);
+    }
+  };
 
   const [testEmail, setTestEmail] = useState("");
   const [sendingTest, setSendingTest] = useState(false);
@@ -229,6 +284,7 @@ export default function AdminMailBroadcastPage() {
           subject: subject.trim(),
           heading: heading.trim() || undefined,
           body: body.trim(),
+          imageUrl: imageUrl.trim() || undefined,
           ctaLabel: ctaLabel.trim() || undefined,
           ctaUrl: ctaUrl.trim() || undefined,
           includeGreeting,
@@ -278,6 +334,7 @@ export default function AdminMailBroadcastPage() {
           subject: subject.trim(),
           heading: heading.trim() || undefined,
           body: body.trim(),
+          imageUrl: imageUrl.trim() || undefined,
           ctaLabel: ctaLabel.trim() || undefined,
           ctaUrl: ctaUrl.trim() || undefined,
           includeGreeting,
@@ -550,6 +607,55 @@ export default function AdminMailBroadcastPage() {
                 />
               </div>
 
+              {/* Optional Email Image / Flyer */}
+              <div>
+                <label className="block text-xs font-semibold text-ink mb-1">
+                  Email Image / Event Flyer (Optional)
+                </label>
+                <div className="rounded-xl border border-line bg-paper-alt p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="btn-v2 btn-v2--outline btn-v2--sm cursor-pointer">
+                      <span>
+                        {imageProcessing
+                          ? "Processing Image..."
+                          : imageUrl
+                          ? "Change Image"
+                          : "Upload Image / Flyer"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => void handleImageFileChange(e)}
+                        disabled={imageProcessing}
+                        className="hidden"
+                      />
+                    </label>
+                    {imageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setImageUrl("")}
+                        className="btn-v2 btn-v2--outline btn-v2--sm text-critical border-critical/40"
+                      >
+                        Remove Image
+                      </button>
+                    )}
+                    <span className="text-[11px] text-ink-muted">
+                      PNG, JPG, or WebP — shown at the top of the email
+                    </span>
+                  </div>
+
+                  {!imageUrl.startsWith("data:") && (
+                    <input
+                      type="url"
+                      value={imageUrl}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                      placeholder="Or paste an https:// image link..."
+                      className="input-v2 w-full bg-paper text-xs"
+                    />
+                  )}
+                </div>
+              </div>
+
               {/* Greeting Toggle */}
               <label className="inline-flex items-center gap-2 text-xs text-ink cursor-pointer select-none">
                 <input
@@ -748,6 +854,16 @@ export default function AdminMailBroadcastPage() {
                   </span>
                 </div>
                 <div className="px-6 py-4 space-y-3 text-sm leading-relaxed">
+                  {imageUrl.trim() && (
+                    <div className="rounded-lg overflow-hidden border border-[#e4dfd2]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={imageUrl.trim()}
+                        alt="Email banner preview"
+                        className="w-full h-auto block"
+                      />
+                    </div>
+                  )}
                   {heading.trim() && (
                     <h3 className="text-lg font-bold text-[#14100c] leading-snug">
                       {heading.trim().replace(/\{\{\s*name\s*\}\}/gi, "Chidi")}
