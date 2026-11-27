@@ -1,0 +1,603 @@
+import crypto from "crypto";
+import { BookingStatus, UserRole } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { getTrustedAppBaseUrl } from "@/lib/auth/csrf";
+import { BadRequestError } from "@/lib/api/api-error";
+import {
+  emailService,
+  wrapInLegacyEmailShell,
+} from "@/lib/email/email-service";
+
+export const BROADCAST_HISTORY_SETTING_KEY = "admin_email_broadcast_history";
+const MAX_HISTORY_ITEMS = 50;
+const DISPATCH_BATCH_SIZE = 8;
+
+export type BroadcastAudienceType =
+  | "ALL"
+  | "ORGANIZERS"
+  | "CUSTOMERS"
+  | "EVENT"
+  | "CUSTOM";
+
+export interface BroadcastRecipient {
+  email: string;
+  name: string;
+  source: "organizer" | "customer" | "buyer" | "custom";
+}
+
+export interface BroadcastHistoryItem {
+  id: string;
+  subject: string;
+  audienceType: BroadcastAudienceType;
+  audienceLabel: string;
+  totalRecipients: number;
+  sentCount: number;
+  failedCount: number;
+  failedSample: string[];
+  sentByEmail: string;
+  createdAt: string;
+}
+
+export interface BroadcastContentInput {
+  subject: string;
+  heading?: string;
+  body: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  includeGreeting?: boolean;
+}
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function normalizeEmail(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned || cleaned.length > 254 || !EMAIL_REGEX.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function personalizeText(template: string, recipientName: string): string {
+  const safeName = recipientName.trim() || "there";
+  return template.replace(/\{\{\s*name\s*\}\}/gi, safeName);
+}
+
+export function buildBroadcastEmailContent(
+  input: BroadcastContentInput,
+  recipientName: string = ""
+): {
+  subject: string;
+  textBody: string;
+  htmlBody: string;
+} {
+  const appUrl = getTrustedAppBaseUrl().replace(/\/+$/, "");
+  const cleanName = recipientName.trim();
+  const personalizedSubject = personalizeText(input.subject.trim(), cleanName);
+  const personalizedBody = personalizeText(input.body.trim(), cleanName);
+  const personalizedHeading = input.heading?.trim()
+    ? personalizeText(input.heading.trim(), cleanName)
+    : "";
+
+  const includeGreeting = input.includeGreeting !== false;
+  const greetingLine = includeGreeting
+    ? cleanName
+      ? `Hello ${cleanName},`
+      : "Hello,"
+    : "";
+
+  const ctaLabel = input.ctaLabel?.trim() || "";
+  const ctaUrl = input.ctaUrl?.trim() || "";
+  const hasValidCta =
+    Boolean(ctaLabel && ctaUrl) && /^https?:\/\//i.test(ctaUrl);
+
+  // Plain text version
+  const textParts: string[] = [];
+  if (personalizedHeading) {
+    textParts.push(personalizedHeading, "");
+  }
+  if (greetingLine) {
+    textParts.push(greetingLine, "");
+  }
+  textParts.push(personalizedBody);
+  if (hasValidCta) {
+    textParts.push("", `${ctaLabel}: ${ctaUrl}`);
+  }
+  textParts.push("", "— The JMBTickets Team", appUrl);
+  const textBody = textParts.join("\n");
+
+  // Branded HTML version
+  const paragraphs = personalizedBody
+    .split(/\r?\n\s*\r?\n/)
+    .map((para) => para.trim())
+    .filter(Boolean)
+    .map(
+      (para) =>
+        `<p style="margin:0 0 16px 0;color:#3c3930;font-size:15px;line-height:1.65;">${escapeHtml(
+          para
+        ).replace(/\r?\n/g, "<br>")}</p>`
+    )
+    .join("");
+
+  const headingHtml = personalizedHeading
+    ? `<h1 style="margin:0 0 16px 0;font-size:22px;line-height:1.3;color:#14100c;font-weight:700;">${escapeHtml(
+        personalizedHeading
+      )}</h1>`
+    : "";
+
+  const greetingHtml = greetingLine
+    ? `<p style="margin:0 0 16px 0;color:#14100c;font-size:15px;font-weight:600;">${escapeHtml(
+        greetingLine
+      )}</p>`
+    : "";
+
+  const ctaHtml = hasValidCta
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 20px 0;">
+        <tr>
+          <td align="center" bgcolor="#f5b93c" style="border-radius:8px;">
+            <a href="${escapeHtml(ctaUrl)}" target="_blank" rel="noopener noreferrer"
+               style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:700;color:#14100c;text-decoration:none;border-radius:8px;background:#f5b93c;">
+              ${escapeHtml(ctaLabel)}
+            </a>
+          </td>
+        </tr>
+      </table>`
+    : "";
+
+  const signoffHtml = `<p style="margin:24px 0 0 0;color:#6e6a60;font-size:14px;line-height:1.5;">Warm regards,<br><strong style="color:#14100c;">The JMBTickets Team</strong></p>`;
+
+  const innerHtml = `${headingHtml}${greetingHtml}${paragraphs}${ctaHtml}${signoffHtml}`;
+  const htmlBody = wrapInLegacyEmailShell(innerHtml, "JMBTickets", appUrl);
+
+  return {
+    subject: personalizedSubject,
+    textBody,
+    htmlBody,
+  };
+}
+
+interface CollectedAudiences {
+  organizers: Map<string, BroadcastRecipient>;
+  customers: Map<string, BroadcastRecipient>;
+  all: Map<string, BroadcastRecipient>;
+}
+
+async function collectPlatformAudiences(): Promise<CollectedAudiences> {
+  const [users, organizerProfiles, bookings, wristbandOrders] =
+    await Promise.all([
+      prisma.user.findMany({
+        where: { isActive: true },
+        select: {
+          email: true,
+          firstName: true,
+          lastName: true,
+          role: true,
+          organizerProfile: {
+            select: {
+              organizationName: true,
+              contactEmail: true,
+            },
+          },
+        },
+      }),
+      prisma.organizerProfile.findMany({
+        where: { isSuspended: false },
+        select: {
+          organizationName: true,
+          contactEmail: true,
+          user: {
+            select: {
+              firstName: true,
+              lastName: true,
+              email: true,
+            },
+          },
+        },
+      }),
+      prisma.booking.findMany({
+        select: {
+          customerEmail: true,
+          customerName: true,
+        },
+        distinct: ["customerEmail"],
+      }),
+      prisma.wristbandOrder.findMany({
+        select: {
+          customerEmail: true,
+          customerName: true,
+        },
+        distinct: ["customerEmail"],
+      }),
+    ]);
+
+  const organizers = new Map<string, BroadcastRecipient>();
+  const customers = new Map<string, BroadcastRecipient>();
+  const all = new Map<string, BroadcastRecipient>();
+
+  const upsertRecipient = (
+    map: Map<string, BroadcastRecipient>,
+    rawEmail: string | null | undefined,
+    rawName: string | null | undefined,
+    source: BroadcastRecipient["source"]
+  ) => {
+    const email = normalizeEmail(rawEmail);
+    if (!email) return;
+    const cleanName = (rawName || "").trim();
+    const existing = map.get(email);
+    if (!existing || (!existing.name && cleanName)) {
+      map.set(email, {
+        email,
+        name: cleanName || existing?.name || "",
+        source: existing?.source || source,
+      });
+    }
+  };
+
+  // 1. Organizers from User (role=ORGANIZER) and OrganizerProfile
+  for (const u of users) {
+    const fullName =
+      u.organizerProfile?.organizationName ||
+      `${u.firstName || ""} ${u.lastName || ""}`.trim();
+    if (u.role === UserRole.ORGANIZER) {
+      upsertRecipient(organizers, u.email, fullName, "organizer");
+      upsertRecipient(all, u.email, fullName, "organizer");
+    } else if (u.role === UserRole.CUSTOMER) {
+      upsertRecipient(customers, u.email, fullName, "customer");
+      upsertRecipient(all, u.email, fullName, "customer");
+    }
+  }
+
+  for (const org of organizerProfiles) {
+    const orgDisplay =
+      org.organizationName ||
+      `${org.user?.firstName || ""} ${org.user?.lastName || ""}`.trim();
+    upsertRecipient(organizers, org.contactEmail, orgDisplay, "organizer");
+    upsertRecipient(all, org.contactEmail, orgDisplay, "organizer");
+    if (org.user?.email) {
+      upsertRecipient(organizers, org.user.email, orgDisplay, "organizer");
+      upsertRecipient(all, org.user.email, orgDisplay, "organizer");
+    }
+  }
+
+  // 2. Customers & Guest Ticket Buyers from Bookings
+  for (const b of bookings) {
+    upsertRecipient(customers, b.customerEmail, b.customerName, "buyer");
+    upsertRecipient(all, b.customerEmail, b.customerName, "buyer");
+  }
+
+  // 3. Wristband / Tag Buyers
+  for (const w of wristbandOrders) {
+    upsertRecipient(customers, w.customerEmail, w.customerName, "buyer");
+    upsertRecipient(all, w.customerEmail, w.customerName, "buyer");
+  }
+
+  return { organizers, customers, all };
+}
+
+export function parseCustomEmailList(raw: string): BroadcastRecipient[] {
+  const map = new Map<string, BroadcastRecipient>();
+  const tokens = raw
+    .split(/[\r\n,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const token of tokens) {
+    // Support either "email@domain.com" or "Name <email@domain.com>"
+    const angleMatch = token.match(/^([^<]+)<([^>]+)>$/);
+    const rawName = angleMatch ? angleMatch[1].trim() : "";
+    const rawEmail = angleMatch ? angleMatch[2].trim() : token;
+    const email = normalizeEmail(rawEmail);
+    if (email && !map.has(email)) {
+      map.set(email, {
+        email,
+        name: rawName,
+        source: "custom",
+      });
+    }
+  }
+
+  return Array.from(map.values());
+}
+
+export async function resolveBroadcastRecipients(options: {
+  audienceType: BroadcastAudienceType;
+  eventId?: string;
+  customEmails?: string;
+}): Promise<{
+  recipients: BroadcastRecipient[];
+  audienceLabel: string;
+}> {
+  if (options.audienceType === "CUSTOM") {
+    const recipients = parseCustomEmailList(options.customEmails || "");
+    return {
+      recipients,
+      audienceLabel: `Custom List (${recipients.length})`,
+    };
+  }
+
+  if (options.audienceType === "EVENT") {
+    if (!options.eventId) {
+      throw new BadRequestError("Please select an event for Event Attendees.");
+    }
+    const [event, bookings] = await Promise.all([
+      prisma.event.findUnique({
+        where: { id: options.eventId },
+        select: { id: true, title: true },
+      }),
+      prisma.booking.findMany({
+        where: {
+          eventId: options.eventId,
+          status: { in: [BookingStatus.CONFIRMED, BookingStatus.PENDING] },
+        },
+        select: {
+          customerEmail: true,
+          customerName: true,
+        },
+      }),
+    ]);
+
+    if (!event) {
+      throw new BadRequestError("Selected event was not found.");
+    }
+
+    const map = new Map<string, BroadcastRecipient>();
+    for (const b of bookings) {
+      const email = normalizeEmail(b.customerEmail);
+      if (!email) continue;
+      if (!map.has(email)) {
+        map.set(email, {
+          email,
+          name: (b.customerName || "").trim(),
+          source: "buyer",
+        });
+      }
+    }
+
+    return {
+      recipients: Array.from(map.values()),
+      audienceLabel: `Event: ${event.title}`,
+    };
+  }
+
+  const collected = await collectPlatformAudiences();
+
+  if (options.audienceType === "ORGANIZERS") {
+    return {
+      recipients: Array.from(collected.organizers.values()),
+      audienceLabel: "All Organizers",
+    };
+  }
+
+  if (options.audienceType === "CUSTOMERS") {
+    return {
+      recipients: Array.from(collected.customers.values()),
+      audienceLabel: "All Customers & Ticket Buyers",
+    };
+  }
+
+  return {
+    recipients: Array.from(collected.all.values()),
+    audienceLabel: "All Emails (Organizers + Customers)",
+  };
+}
+
+export async function getBroadcastHistory(): Promise<BroadcastHistoryItem[]> {
+  try {
+    const setting = await prisma.platformSetting.findUnique({
+      where: { key: BROADCAST_HISTORY_SETTING_KEY },
+      select: { value: true },
+    });
+    if (Array.isArray(setting?.value)) {
+      return setting.value as unknown as BroadcastHistoryItem[];
+    }
+  } catch {
+    // Non-fatal
+  }
+  return [];
+}
+
+async function appendBroadcastHistory(
+  item: BroadcastHistoryItem,
+  updatedById?: string
+): Promise<void> {
+  try {
+    const existing = await getBroadcastHistory();
+    const updated = [item, ...existing].slice(0, MAX_HISTORY_ITEMS);
+    await prisma.platformSetting.upsert({
+      where: { key: BROADCAST_HISTORY_SETTING_KEY },
+      create: {
+        key: BROADCAST_HISTORY_SETTING_KEY,
+        value: updated as unknown as object,
+        description: "Recent admin bulk email broadcast history.",
+        updatedById: updatedById ?? null,
+      },
+      update: {
+        value: updated as unknown as object,
+        updatedById: updatedById ?? null,
+      },
+    });
+  } catch (err) {
+    console.warn("[BroadcastService] Failed to persist broadcast history:", err);
+  }
+}
+
+export async function getBroadcastAudienceOverview() {
+  const [collected, events, history] = await Promise.all([
+    collectPlatformAudiences(),
+    prisma.event.findMany({
+      orderBy: { startsAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        title: true,
+        startsAt: true,
+        status: true,
+        _count: {
+          select: { bookings: true },
+        },
+      },
+    }),
+    getBroadcastHistory(),
+  ]);
+
+  return {
+    counts: {
+      all: collected.all.size,
+      organizers: collected.organizers.size,
+      customers: collected.customers.size,
+    },
+    sampleRecipients: {
+      all: Array.from(collected.all.values())
+        .slice(0, 6)
+        .map((r) => r.email),
+      organizers: Array.from(collected.organizers.values())
+        .slice(0, 6)
+        .map((r) => r.email),
+      customers: Array.from(collected.customers.values())
+        .slice(0, 6)
+        .map((r) => r.email),
+    },
+    events: events.map((e) => ({
+      id: e.id,
+      title: e.title,
+      startsAt: e.startsAt.toISOString(),
+      status: e.status,
+      bookingCount: e._count.bookings,
+    })),
+    history,
+  };
+}
+
+export async function dispatchAdminBroadcast(params: {
+  actorUserId: string;
+  actorEmail: string;
+  mode: "TEST" | "SEND";
+  testEmail?: string;
+  audienceType: BroadcastAudienceType;
+  eventId?: string;
+  customEmails?: string;
+  content: BroadcastContentInput;
+}) {
+  if (params.mode === "TEST") {
+    const targetEmail = normalizeEmail(params.testEmail || params.actorEmail);
+    if (!targetEmail) {
+      throw new BadRequestError("Please enter a valid test email address.");
+    }
+
+    const built = buildBroadcastEmailContent(params.content, "Admin Preview");
+    await emailService.sendEmail({
+      to: targetEmail,
+      subject: `[TEST] ${built.subject}`,
+      body: built.textBody,
+      htmlBody: built.htmlBody,
+    });
+
+    return {
+      mode: "TEST" as const,
+      totalRecipients: 1,
+      sentCount: 1,
+      failedCount: 0,
+      failedSample: [] as string[],
+      testEmail: targetEmail,
+    };
+  }
+
+  const { recipients, audienceLabel } = await resolveBroadcastRecipients({
+    audienceType: params.audienceType,
+    eventId: params.eventId,
+    customEmails: params.customEmails,
+  });
+
+  if (recipients.length === 0) {
+    throw new BadRequestError(
+      "No valid email recipients were found for the selected audience."
+    );
+  }
+
+  let sentCount = 0;
+  let failedCount = 0;
+  const failedSample: string[] = [];
+
+  for (let i = 0; i < recipients.length; i += DISPATCH_BATCH_SIZE) {
+    const batch = recipients.slice(i, i + DISPATCH_BATCH_SIZE);
+    const results = await Promise.allSettled(
+      batch.map(async (recipient) => {
+        const built = buildBroadcastEmailContent(
+          params.content,
+          recipient.name
+        );
+        await emailService.sendEmail({
+          to: recipient.email,
+          subject: built.subject,
+          body: built.textBody,
+          htmlBody: built.htmlBody,
+        });
+      })
+    );
+
+    results.forEach((res, idx) => {
+      if (res.status === "fulfilled") {
+        sentCount += 1;
+      } else {
+        failedCount += 1;
+        const failedEmail = batch[idx]?.email;
+        if (failedEmail && failedSample.length < 10) {
+          failedSample.push(failedEmail);
+        }
+      }
+    });
+  }
+
+  const historyItem: BroadcastHistoryItem = {
+    id: `bc_${crypto.randomBytes(6).toString("hex")}`,
+    subject: params.content.subject.trim(),
+    audienceType: params.audienceType,
+    audienceLabel,
+    totalRecipients: recipients.length,
+    sentCount,
+    failedCount,
+    failedSample,
+    sentByEmail: params.actorEmail,
+    createdAt: new Date().toISOString(),
+  };
+
+  await Promise.all([
+    appendBroadcastHistory(historyItem, params.actorUserId),
+    prisma.auditLog
+      .create({
+        data: {
+          userId: params.actorUserId,
+          action: "ADMIN_EMAIL_BROADCAST",
+          entityType: "EmailBroadcast",
+          entityId: historyItem.id,
+          metadata: {
+            subject: historyItem.subject,
+            audienceType: historyItem.audienceType,
+            audienceLabel: historyItem.audienceLabel,
+            totalRecipients: historyItem.totalRecipients,
+            sentCount: historyItem.sentCount,
+            failedCount: historyItem.failedCount,
+          },
+        },
+      })
+      .catch(() => {}),
+  ]);
+
+  return {
+    mode: "SEND" as const,
+    broadcast: historyItem,
+    totalRecipients: recipients.length,
+    sentCount,
+    failedCount,
+    failedSample,
+  };
+}

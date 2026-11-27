@@ -78,7 +78,7 @@ function escapeHtml(value: string): string {
 /**
  * Legacy `emailShell()` wrapper matching `app/Http/Helpers/Helper.php:784-848`.
  */
-function wrapInLegacyEmailShell(
+export function wrapInLegacyEmailShell(
   innerHtml: string,
   websiteTitle: string,
   appUrl: string
