@@ -638,13 +638,12 @@ export default async function HomePage() {
                 images: (() => {
                   const imgs = getLagosIslandImages();
                   const coverIdx = imgs.indexOf(LAGOS_ISLAND_FALLBACK_COVER);
+                  const ordered = [...imgs];
                   if (coverIdx > 0) {
-                    const reordered = [...imgs];
-                    const [cover] = reordered.splice(coverIdx, 1);
-                    reordered.unshift(cover);
-                    return reordered;
+                    const [cover] = ordered.splice(coverIdx, 1);
+                    ordered.unshift(cover);
                   }
-                  return imgs;
+                  return ordered.slice(3);
                 })(),
               }}
             />
