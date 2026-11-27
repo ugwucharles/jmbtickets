@@ -201,8 +201,8 @@ export function BannerUploadField({
   };
 
   return (
-    <div className="space-y-3">
-      <label className="label-v2">Event Banner Image (File Upload Only)</label>
+    <div id="flyer" className="space-y-3">
+      <label className="label-v2">Event Flyer / Banner Image (File Upload Only)</label>
 
       <input
         ref={inputRef}
@@ -238,9 +238,9 @@ export function BannerUploadField({
                 type="button"
                 disabled={disabled || uploading}
                 onClick={() => inputRef.current?.click()}
-                className="btn-v2 btn-v2--secondary btn-v2--sm"
+                className="btn-v2 btn-v2--primary btn-v2--sm"
               >
-                {uploading ? "Uploading..." : "Replace Image"}
+                {uploading ? "Uploading..." : "Replace Flyer"}
               </button>
               <button
                 type="button"

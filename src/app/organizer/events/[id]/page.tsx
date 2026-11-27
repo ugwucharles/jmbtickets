@@ -377,6 +377,12 @@ export default function OrganizerEventDetailPage({
                 alt={event.title}
                 className="w-full h-full object-cover"
               />
+              <Link
+                href={`/organizer/events/${event.id}/edit#flyer`}
+                className="btn-v2 btn-v2--primary btn-v2--sm absolute bottom-3 right-3 shadow-md"
+              >
+                Replace Flyer
+              </Link>
             </div>
           )}
 
