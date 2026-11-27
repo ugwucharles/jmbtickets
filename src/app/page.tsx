@@ -1,5 +1,3 @@
-import fs from "fs";
-import path from "path";
 import Link from "next/link";
 import Image from "next/image";
 import { Navbar } from "@/components/navigation/navbar";
@@ -22,18 +20,13 @@ const LAGOS_ISLAND_FALLBACK_COVER = encodeURI(
   "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.27 PM (3).jpeg"
 );
 
-function getLagosIslandImages(): string[] {
-  try {
-    const dir = path.join(process.cwd(), "public", "lagos island pictures");
-    const files = fs
-      .readdirSync(dir)
-      .filter((name) => /\.(jpe?g|png|webp|avif)$/i.test(name))
-      .sort((a, b) => a.localeCompare(b));
-    return files.map((name) => encodeURI(`/lagos island pictures/${name}`));
-  } catch {
-    return [];
-  }
-}
+const LAGOS_ISLAND_POPUP_IMAGES = [
+  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.28 PM (2).jpeg",
+  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.28 PM.jpeg",
+  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.27 PM.jpeg",
+  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.27 PM (4).jpeg",
+  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.28 PM (1).jpeg",
+].map((p) => encodeURI(p));
 
 const RECENT_CONCLUDED_EVENTS = [
   {
@@ -635,16 +628,7 @@ export default async function HomePage() {
                 title: "Lagos Island Block Party Highlights",
                 venue: "Lagos Island, Lagos",
                 coverImage: LAGOS_ISLAND_FALLBACK_COVER,
-                images: (() => {
-                  const imgs = getLagosIslandImages();
-                  const coverIdx = imgs.indexOf(LAGOS_ISLAND_FALLBACK_COVER);
-                  const ordered = [...imgs];
-                  if (coverIdx > 0) {
-                    const [cover] = ordered.splice(coverIdx, 1);
-                    ordered.unshift(cover);
-                  }
-                  return ordered.slice(3);
-                })(),
+                images: LAGOS_ISLAND_POPUP_IMAGES,
               }}
             />
           </div>
