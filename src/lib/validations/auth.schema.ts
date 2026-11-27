@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { UserRole } from "@prisma/client";
+import { isValidOptionalOrganizerAvatar } from "@/lib/media/avatar-image";
 
 const SPAM_OR_HTML_PATTERN =
   /[<>]|https?:\/\/|www\.|href\s*=|javascript:|hs=[a-f0-9]{16,}/i;
@@ -44,6 +45,16 @@ export const registerSchema = z
       .max(100)
       .refine((v) => !v || isCleanDisplayName(v), cleanNameError)
       .optional(),
+    logoUrl: z
+      .string()
+      .trim()
+      .max(750_000, "Avatar image is too large.")
+      .optional()
+      .nullable()
+      .refine(
+        isValidOptionalOrganizerAvatar,
+        "Avatar must be a valid PNG, JPEG, or WebP image (512 KB max)."
+      ),
     // Client-supplied role is never trusted; accepted only to safely ignore legacy/tampered payloads
     role: z.nativeEnum(UserRole).optional(),
   })

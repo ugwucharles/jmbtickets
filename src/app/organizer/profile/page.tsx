@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
 import { ResendVerificationButton } from "@/components/account/resend-verification-button";
+import { AvatarUploadField } from "@/components/ui/avatar-upload-field";
 import {
   canUserManageEvents,
   notifyAuthChanged,
@@ -193,6 +194,14 @@ export default function OrganizerEditProfilePage() {
           )}
 
           <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+            <AvatarUploadField
+              value={logoUrl}
+              onChange={setLogoUrl}
+              fallbackLabel={organizationName || "O"}
+              label="Organizer Avatar / Brand Logo"
+              disabled={saving}
+            />
+
             <div>
               <label
                 htmlFor="org-name"
@@ -248,40 +257,21 @@ export default function OrganizerEditProfilePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label
-                  htmlFor="org-website"
-                  className="block text-xs font-semibold text-ink mb-1.5"
-                >
-                  Website URL (optional)
-                </label>
-                <input
-                  id="org-website"
-                  type="url"
-                  value={website}
-                  onChange={(e) => setWebsite(e.target.value)}
-                  placeholder="https://yourbrand.com"
-                  className="input-v2 w-full"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="org-logo"
-                  className="block text-xs font-semibold text-ink mb-1.5"
-                >
-                  Logo URL (optional)
-                </label>
-                <input
-                  id="org-logo"
-                  type="url"
-                  value={logoUrl}
-                  onChange={(e) => setLogoUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="input-v2 w-full"
-                />
-              </div>
+            <div>
+              <label
+                htmlFor="org-website"
+                className="block text-xs font-semibold text-ink mb-1.5"
+              >
+                Website URL (optional)
+              </label>
+              <input
+                id="org-website"
+                type="url"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="https://yourbrand.com"
+                className="input-v2 w-full"
+              />
             </div>
 
             <div>

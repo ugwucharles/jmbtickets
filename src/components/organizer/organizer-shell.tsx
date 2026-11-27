@@ -306,6 +306,7 @@ export function OrganizerShell({
         roleLabel: "Organizer",
         email: user.email,
         initial,
+        avatarUrl: user.organizerProfile?.logoUrl ?? null,
       }}
       sections={sections}
       topbarAction={{

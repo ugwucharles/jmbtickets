@@ -5,9 +5,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { notifyAuthChanged } from "@/lib/auth/use-auth-session";
 import { ResendVerificationButton } from "@/components/account/resend-verification-button";
+import { AvatarUploadField } from "@/components/ui/avatar-upload-field";
 
 export default function RegisterPage() {
   const [organizationName, setOrganizationName] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -42,6 +44,7 @@ export default function RegisterPage() {
         body: JSON.stringify({
           accountType: "ORGANIZER",
           organizationName: organizationName.trim(),
+          logoUrl: logoUrl || undefined,
           firstName,
           lastName,
           email,
@@ -165,6 +168,14 @@ export default function RegisterPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <AvatarUploadField
+            value={logoUrl}
+            onChange={setLogoUrl}
+            fallbackLabel={organizationName || firstName || "O"}
+            label="Brand Avatar / Profile Photo (Optional)"
+            disabled={loading}
+          />
+
           <div>
             <label htmlFor="organizationName" className="label-v2">
               Organization / Brand Name *

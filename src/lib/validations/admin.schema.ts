@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PaymentProvider } from "@prisma/client";
 import { isCleanDisplayName } from "@/lib/validations/auth.schema";
+import { isValidOptionalOrganizerAvatar } from "@/lib/media/avatar-image";
 
 export const adminOrganizerListQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
@@ -104,6 +105,16 @@ export const adminCreateOrganizerSchema = z
       .regex(/[A-Z]/, "Password must contain at least one uppercase letter.")
       .regex(/[a-z]/, "Password must contain at least one lowercase letter.")
       .regex(/[0-9]/, "Password must contain at least one number."),
+    logoUrl: z
+      .string()
+      .trim()
+      .max(750_000, "Avatar image is too large.")
+      .optional()
+      .nullable()
+      .refine(
+        isValidOptionalOrganizerAvatar,
+        "Avatar must be a valid PNG, JPEG, or WebP image (512 KB max)."
+      ),
     isVerified: z.boolean().default(true),
     grantQrAccess: z.boolean().default(false),
   })

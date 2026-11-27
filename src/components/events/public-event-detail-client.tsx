@@ -335,8 +335,17 @@ export function PublicEventDetailClient({
             {/* Host & Share Section */}
             <div className="pt-4 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-paper-deep border border-line-strong flex items-center justify-center font-bold text-xs text-ink uppercase">
-                  {event.organizer.organizationName.charAt(0)}
+                <div className="w-10 h-10 rounded-full overflow-hidden bg-paper-deep border border-line-strong flex items-center justify-center font-bold text-xs text-ink uppercase shrink-0">
+                  {event.organizer.logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={event.organizer.logoUrl}
+                      alt={event.organizer.organizationName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{event.organizer.organizationName.charAt(0)}</span>
+                  )}
                 </div>
                 <div>
                   <span className="text-xs text-ink-muted block">

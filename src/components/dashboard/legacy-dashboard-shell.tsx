@@ -74,6 +74,7 @@ export interface LegacyDashboardShellProps {
     roleLabel: string;
     email: string;
     initial: string;
+    avatarUrl?: string | null;
     collapsibleLinks?: ProfileDropdownLink[];
     defaultExpanded?: boolean;
   };
@@ -443,8 +444,17 @@ export function LegacyDashboardShell({
           </div>
         ) : (
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-paper-deep border border-line text-ink font-bold flex items-center justify-center text-sm uppercase shrink-0">
-              {identity.initial}
+            <div className="w-10 h-10 rounded-full overflow-hidden bg-paper-deep border border-line text-ink font-bold flex items-center justify-center text-sm uppercase shrink-0">
+              {identity.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={identity.avatarUrl}
+                  alt={identity.displayName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                identity.initial
+              )}
             </div>
             <div className="min-w-0 flex-1">
               <div className="font-semibold text-[15px] text-ink truncate leading-snug">
@@ -758,8 +768,17 @@ export function LegacyDashboardShell({
                 aria-label="Account menu"
                 className="inline-flex items-center gap-2.5 p-1 pr-2 rounded-sm border border-transparent hover:border-line hover:bg-paper-deep transition-colors"
               >
-                <span className="w-8 h-8 rounded-full bg-ink text-paper font-bold text-xs uppercase grid place-items-center shrink-0">
-                  {identity.initial}
+                <span className="w-8 h-8 rounded-full overflow-hidden bg-ink text-paper font-bold text-xs uppercase grid place-items-center shrink-0 border border-line">
+                  {identity.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={identity.avatarUrl}
+                      alt={identity.displayName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    identity.initial
+                  )}
                 </span>
                 <span className="hidden lg:inline text-sm font-semibold text-ink max-w-[140px] truncate">
                   {identity.displayName}
@@ -772,8 +791,17 @@ export function LegacyDashboardShell({
                   className="absolute right-0 top-[calc(100%+0.5rem)] min-w-[240px] bg-paper border border-line rounded-md shadow-xl p-1.5 z-40"
                 >
                   <div className="flex items-center gap-3 px-2.5 py-2 border-b border-line mb-1">
-                    <span className="w-9 h-9 rounded-full bg-ink text-paper font-bold text-xs uppercase grid place-items-center shrink-0">
-                      {identity.initial}
+                    <span className="w-9 h-9 rounded-full overflow-hidden bg-ink text-paper font-bold text-xs uppercase grid place-items-center shrink-0 border border-line">
+                      {identity.avatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={identity.avatarUrl}
+                          alt={identity.displayName}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        identity.initial
+                      )}
                     </span>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-ink truncate">

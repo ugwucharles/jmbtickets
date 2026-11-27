@@ -6,6 +6,10 @@ import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { prisma } from "@/lib/prisma";
 import { isCleanDisplayName } from "@/lib/validations/auth.schema";
+import {
+  isValidOptionalOrganizerAvatar,
+  normalizeOptionalOrganizerAvatar,
+} from "@/lib/media/avatar-image";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +29,17 @@ const organizerProfileSchema = z
     contactEmail: z.string().trim().email(),
     contactPhone: z.string().trim().optional().nullable(),
     website: z.string().trim().url().optional().nullable().or(z.literal("")),
-    logoUrl: z.string().trim().url().optional().nullable().or(z.literal("")),
+    logoUrl: z
+      .string()
+      .trim()
+      .max(750_000, "Avatar image is too large.")
+      .optional()
+      .nullable()
+      .or(z.literal(""))
+      .refine(
+        isValidOptionalOrganizerAvatar,
+        "Avatar must be a valid PNG, JPEG, or WebP image (512 KB max) or HTTPS URL."
+      ),
   })
   .strict();
 
@@ -63,7 +77,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       contactEmail: validated.contactEmail,
       contactPhone: validated.contactPhone || null,
       website: validated.website || null,
-      logoUrl: validated.logoUrl || null,
+      logoUrl: normalizeOptionalOrganizerAvatar(validated.logoUrl),
     },
   });
 

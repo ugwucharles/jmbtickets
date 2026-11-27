@@ -8,12 +8,14 @@ import {
   DEFAULT_TABLE_PAGE_SIZE,
   TablePagination,
 } from "@/components/ui/table-pagination";
+import { AvatarUploadField } from "@/components/ui/avatar-upload-field";
 import { formatCount } from "@/lib/format";
 
 interface OrganizerItem {
   id: string;
   organizationName: string;
   slug: string;
+  logoUrl?: string | null;
   contactEmail: string;
   contactPhone: string | null;
   isVerified: boolean;
@@ -136,6 +138,7 @@ function AdminOrganizersPageContent() {
   const [copiedCreds, setCopiedCreds] = useState(false);
   const [form, setForm] = useState({
     organizationName: "",
+    logoUrl: "",
     firstName: "",
     lastName: "",
     email: "",
@@ -189,6 +192,7 @@ function AdminOrganizersPageContent() {
   const resetCreateForm = () => {
     setForm({
       organizationName: "",
+      logoUrl: "",
       firstName: "",
       lastName: "",
       email: "",
@@ -214,6 +218,7 @@ function AdminOrganizersPageContent() {
         credentials: "include",
         body: JSON.stringify({
           organizationName: form.organizationName.trim(),
+          logoUrl: form.logoUrl || undefined,
           firstName: form.firstName.trim(),
           lastName: form.lastName.trim(),
           email: form.email.trim(),
@@ -499,6 +504,16 @@ function AdminOrganizersPageContent() {
             )}
 
             <form onSubmit={(e) => void handleCreateOrganizer(e)} className="space-y-4">
+              <AvatarUploadField
+                value={form.logoUrl}
+                onChange={(nextLogo) =>
+                  setForm((prev) => ({ ...prev, logoUrl: nextLogo }))
+                }
+                fallbackLabel={form.organizationName || form.firstName || "O"}
+                label="Organizer Avatar / Brand Logo (Optional)"
+                disabled={creating}
+              />
+
               <div>
                 <label className="block text-xs font-semibold text-ink mb-1">
                   Organization / Brand Name *
@@ -775,34 +790,50 @@ function AdminOrganizersPageContent() {
               >
                 {/* Top Header: Organization Name, Status & Actions */}
                 <div className="px-5 py-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <Link
-                        href={`/admin/organizers/${org.id}`}
-                        className="font-display text-base sm:text-lg font-bold text-ink hover:text-accent hover:underline truncate"
-                      >
-                        {org.organizationName}
-                      </Link>
-                      {org.isVerified ? (
-                        <span className="badge-v2 badge-v2--positive">
-                          Verified
-                        </span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-full overflow-hidden border border-line-strong bg-paper-deep text-ink font-display font-bold text-sm uppercase flex items-center justify-center shrink-0">
+                      {org.logoUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={org.logoUrl}
+                          alt={org.organizationName}
+                          className="w-full h-full object-cover"
+                        />
                       ) : (
-                        <span className="badge-v2 badge-v2--neutral">
-                          Unverified
-                        </span>
-                      )}
-                      {org.isSuspended && (
-                        <span className="badge-v2 badge-v2--critical">
-                          Suspended
+                        <span>
+                          {(org.organizationName || "O").charAt(0).toUpperCase()}
                         </span>
                       )}
                     </div>
-                    {org.user.username && (
-                      <p className="text-xs text-ink-muted font-mono">
-                        @{org.user.username}
-                      </p>
-                    )}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <Link
+                          href={`/admin/organizers/${org.id}`}
+                          className="font-display text-base sm:text-lg font-bold text-ink hover:text-accent hover:underline truncate"
+                        >
+                          {org.organizationName}
+                        </Link>
+                        {org.isVerified ? (
+                          <span className="badge-v2 badge-v2--positive">
+                            Verified
+                          </span>
+                        ) : (
+                          <span className="badge-v2 badge-v2--neutral">
+                            Unverified
+                          </span>
+                        )}
+                        {org.isSuspended && (
+                          <span className="badge-v2 badge-v2--critical">
+                            Suspended
+                          </span>
+                        )}
+                      </div>
+                      {org.user.username && (
+                        <p className="text-xs text-ink-muted font-mono">
+                          @{org.user.username}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">

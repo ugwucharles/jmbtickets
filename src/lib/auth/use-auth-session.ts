@@ -15,6 +15,7 @@ export interface AuthSessionUser {
     id: string;
     organizationName: string;
     slug: string;
+    logoUrl?: string | null;
     isVerified: boolean;
     isSuspended?: boolean;
   } | null;

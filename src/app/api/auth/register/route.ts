@@ -13,6 +13,7 @@ import { requireValidOrigin } from "@/lib/auth/csrf";
 import { getClientIp } from "@/lib/auth/client-ip";
 import { rateLimitAuth } from "@/lib/auth/rate-limiter";
 import { slugify } from "@/lib/events/event-service";
+import { normalizeOptionalOrganizerAvatar } from "@/lib/media/avatar-image";
 
 export const POST = withErrorHandler(async (req: NextRequest) => {
   // Enforce CSRF Origin validation
@@ -93,17 +94,23 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         slug = `${slug}-${Date.now().toString(36)}`;
       }
 
+      const normalizedLogoUrl = normalizeOptionalOrganizerAvatar(
+        validated.logoUrl
+      );
+
       const organizerProfile = await tx.organizerProfile.create({
         data: {
           userId: createdUser.id,
           organizationName: orgName,
           slug,
           contactEmail: createdUser.email,
+          ...(normalizedLogoUrl ? { logoUrl: normalizedLogoUrl } : {}),
         },
         select: {
           id: true,
           organizationName: true,
           slug: true,
+          logoUrl: true,
           isVerified: true,
         },
       });

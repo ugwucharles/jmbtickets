@@ -16,6 +16,7 @@ import {
 import { hashPassword } from "@/lib/auth/password";
 import { slugify } from "@/lib/events/event-service";
 import { getAllEventCategories } from "@/lib/events/event-categories";
+import { normalizeOptionalOrganizerAvatar } from "@/lib/media/avatar-image";
 import type { AdminCreateOrganizerInput } from "@/lib/validations/admin.schema";
 import { DEFAULT_CURRENCY } from "@/constants";
 import { WRISTBAND_PRODUCTS } from "@/config/wristbands";
@@ -365,6 +366,7 @@ export class AdminService {
           userId: true,
           organizationName: true,
           slug: true,
+          logoUrl: true,
           contactEmail: true,
           contactPhone: true,
           isVerified: true,
@@ -468,6 +470,7 @@ export class AdminService {
           userId: o.userId,
           organizationName: o.organizationName,
           slug: o.slug,
+          logoUrl: o.logoUrl,
           contactEmail: o.contactEmail,
           contactPhone: o.contactPhone,
           isVerified: o.isVerified,
@@ -522,6 +525,7 @@ export class AdminService {
         userId: true,
         organizationName: true,
         slug: true,
+        logoUrl: true,
         description: true,
         contactEmail: true,
         contactPhone: true,
@@ -797,11 +801,14 @@ export class AdminService {
         },
       });
 
+      const normalizedLogoUrl = normalizeOptionalOrganizerAvatar(input.logoUrl);
+
       const profile = await tx.organizerProfile.create({
         data: {
           userId: user.id,
           organizationName: input.organizationName.trim(),
           slug,
+          logoUrl: normalizedLogoUrl,
           contactEmail: input.contactEmail || normalizedEmail,
           contactPhone: input.contactPhone || input.phone || null,
           isVerified: input.isVerified,
@@ -814,6 +821,7 @@ export class AdminService {
           userId: true,
           organizationName: true,
           slug: true,
+          logoUrl: true,
           contactEmail: true,
           contactPhone: true,
           isVerified: true,
