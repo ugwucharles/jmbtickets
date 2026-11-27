@@ -4,6 +4,7 @@ import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AddressAutocomplete } from "@/components/events/address-autocomplete";
+import { BannerUploadField } from "@/components/events/banner-upload-field";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
   paginateRows,
@@ -112,6 +113,8 @@ export default function AdminEventManagePage({
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
   const [countdownEnabled, setCountdownEnabled] = useState(true);
+  const [bannerUrl, setBannerUrl] = useState("");
+  const [bannerUploading, setBannerUploading] = useState(false);
   const [savingEvent, setSavingEvent] = useState(false);
 
   // Ticket modal state
@@ -155,6 +158,7 @@ export default function AdminEventManagePage({
     setStartsAt(toLagosDatetimeLocal(ev.startsAt));
     setEndsAt(toLagosDatetimeLocal(ev.endsAt));
     setCountdownEnabled(ev.countdownEnabled !== false);
+    setBannerUrl(ev.bannerUrl || "");
   }, []);
 
   const fetchEvent = useCallback(async () => {
@@ -232,6 +236,7 @@ export default function AdminEventManagePage({
         country: isOnline ? null : country.trim() || null,
         onlineStreamUrl: isOnline ? onlineStreamUrl.trim() || null : null,
         countdownEnabled,
+        bannerUrl: bannerUrl.trim() || null,
       };
       if (startsAt) payload.startsAt = fromLagosDatetimeLocal(startsAt);
       if (endsAt) payload.endsAt = fromLagosDatetimeLocal(endsAt);
@@ -699,6 +704,15 @@ export default function AdminEventManagePage({
                   />
                 </div>
 
+                <div className="sm:col-span-2">
+                  <BannerUploadField
+                    value={bannerUrl}
+                    onChange={setBannerUrl}
+                    onUploadingChange={setBannerUploading}
+                    disabled={savingEvent}
+                  />
+                </div>
+
                 <div className="sm:col-span-2 pt-2 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <span className="label-v2 text-xs mb-0.5">
@@ -748,10 +762,14 @@ export default function AdminEventManagePage({
                 </button>
                 <button
                   type="submit"
-                  disabled={savingEvent}
+                  disabled={savingEvent || bannerUploading}
                   className="btn-v2 btn-v2--primary btn-v2--sm"
                 >
-                  {savingEvent ? "Saving..." : "Save Event Details"}
+                  {bannerUploading
+                    ? "Uploading Flyer..."
+                    : savingEvent
+                    ? "Saving..."
+                    : "Save Event Details"}
                 </button>
               </div>
             </form>
