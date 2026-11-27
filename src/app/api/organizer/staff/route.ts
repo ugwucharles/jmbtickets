@@ -55,30 +55,27 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
 
 /**
  * POST /api/organizer/staff
- * Assigns a STAFF_SCANNER account to the authenticated organizer's organization or one of their own events.
- * Strictly prevents cross-organizer assignments.
+ * Organizers cannot self-provision free scanner staff accounts — scanner staff are assigned
+ * by JMB Admin when an organizer hires JMB Gate Representatives (₦30,000 / rep).
  */
 export const POST = withErrorHandler(async (req: NextRequest) => {
   requireValidOrigin(req);
   const user = await requireOrganizerRole(extractBearerToken(req));
-  const profile = await getOrCreateOrganizerProfile(user.id, user);
   const isAdmin =
     user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+
+  if (!isAdmin) {
+    throw new ForbiddenError(
+      "Scanner staff accounts are provided only when you hire JMB Gate Representatives. Use 'Scan by Myself' to scan with your organizer account, or hire representatives from the Scanner / Gate Staff page.",
+      "GATE_STAFF_HIRE_REQUIRED"
+    );
+  }
+
+  const profile = await getOrCreateOrganizerProfile(user.id, user);
   await EventService.assertOrganizerVerifiedAndNotSuspended(profile.id, isAdmin);
 
   const body = await req.json();
   const input = staffAssignmentCreateSchema.parse(body);
-
-  if (
-    user.role === UserRole.ORGANIZER &&
-    input.organizerId &&
-    input.organizerId !== profile.id
-  ) {
-    throw new ForbiddenError(
-      "You cannot assign staff to another organizer's organization.",
-      "CROSS_ORGANIZER_FORBIDDEN"
-    );
-  }
 
   const assignment = await StaffManagementService.assignStaff({
     actorUserId: user.id,

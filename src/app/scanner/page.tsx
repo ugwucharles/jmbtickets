@@ -12,6 +12,10 @@ import {
   warmScanAudio,
 } from "@/components/scanner/scan-feedback-animation";
 import {
+  HireGateRepEventOption,
+  HireGateRepsModal,
+} from "@/components/scanner/hire-gate-reps-modal";
+import {
   DEFAULT_TABLE_PAGE_SIZE,
   paginateRows,
   TablePagination,
@@ -279,6 +283,148 @@ export default function QRScannerPage() {
   const [recentScans, setRecentScans] = useState<RecentScanItem[]>([]);
   const [recentScansPage, setRecentScansPage] = useState(1);
   const [showRecentActivity, setShowRecentActivity] = useState(false);
+
+  // Organizer QR choice mode: "choose" (Hire Representative vs Scan by Myself) or "self" (active scanner)
+  const [organizerScanMode, setOrganizerScanMode] = useState<"choose" | "self">(
+    "choose"
+  );
+  const [hireModalOpen, setHireModalOpen] = useState(false);
+  const [repUnitPriceNgn, setRepUnitPriceNgn] = useState(30_000);
+  const [repEvents, setRepEvents] = useState<HireGateRepEventOption[]>([]);
+  const [defaultRepPhone, setDefaultRepPhone] = useState("");
+  const [repOrders, setRepOrders] = useState<
+    Array<{
+      id: string;
+      orderReference: string;
+      repCount: number;
+      totalAmountNgn: number;
+      status: string;
+      event?: { id: string; title: string };
+    }>
+  >([]);
+  const [repVerifyBanner, setRepVerifyBanner] = useState<{
+    tone: "info" | "success" | "warning" | "error";
+    title: string;
+    message: string;
+  } | null>(null);
+
+  const loadOrganizerGateReps = useCallback(async () => {
+    try {
+      const res = await fetch("/api/organizer/gate-reps", {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        if (typeof json.data.unitPriceNgn === "number") {
+          setRepUnitPriceNgn(json.data.unitPriceNgn);
+        }
+        setRepEvents(json.data.events || []);
+        setRepOrders(json.data.orders || []);
+        setDefaultRepPhone(json.data.defaultContactPhone || "");
+      }
+    } catch {
+      // Non-fatal; default ₦30,000 pricing remains active
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.role !== "ORGANIZER") return;
+    void loadOrganizerGateReps();
+  }, [user?.role, loadOrganizerGateReps]);
+
+  useEffect(() => {
+    if (user?.role !== "ORGANIZER" || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const repRef = params.get("rep_ref");
+    const shouldVerify = params.get("verify_rep") === "1";
+    if (!repRef || !shouldVerify) return;
+
+    let cancelled = false;
+    setRepVerifyBanner({
+      tone: "info",
+      title: "Verifying your payment...",
+      message: "Confirming your JMB Gate Representative booking with Paystack.",
+    });
+
+    fetch("/api/organizer/gate-reps/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ reference: repRef }),
+    })
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled) return;
+        if (json.success && json.data?.outcome === "PAID") {
+          const ord = json.data.order;
+          const repWord = ord?.repCount === 1 ? "representative" : "representatives";
+          setRepVerifyBanner({
+            tone: "success",
+            title: `Booking Confirmed (${ord?.orderReference || repRef})`,
+            message: `Payment of ₦${Math.round(
+              ord?.totalAmountNgn || 0
+            ).toLocaleString("en-NG")} received for ${ord?.repCount || 1} JMB gate ${repWord}${
+              ord?.event?.title ? ` for "${ord.event.title}"` : ""
+            }. JMB Admin has been notified and will assign your scanning staff.`,
+          });
+          void loadOrganizerGateReps();
+        } else if (json.success && json.data?.outcome === "PENDING") {
+          setRepVerifyBanner({
+            tone: "warning",
+            title: "Payment Pending",
+            message:
+              "Your Paystack payment is still being confirmed. Refresh in a moment or check Team & Gate Staff.",
+          });
+        } else {
+          setRepVerifyBanner({
+            tone: "error",
+            title: "Payment Not Completed",
+            message:
+              json.data?.failureReason ||
+              json.error?.message ||
+              "We could not confirm your Paystack payment.",
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRepVerifyBanner({
+            tone: "error",
+            title: "Verification Error",
+            message:
+              "Unable to verify payment right now. Check Team & Gate Staff shortly.",
+          });
+        }
+      })
+      .finally(() => {
+        if (typeof window !== "undefined") {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete("rep_ref");
+          cleanUrl.searchParams.delete("verify_rep");
+          cleanUrl.searchParams.delete("trxref");
+          cleanUrl.searchParams.delete("reference");
+          window.history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.role, loadOrganizerGateReps]);
+
+  // Ensure live camera stream attaches cleanly if <video> mounts right after mode switch
+  useEffect(() => {
+    if (
+      cameraStatus === "active" &&
+      streamRef.current &&
+      videoRef.current &&
+      videoRef.current.srcObject !== streamRef.current
+    ) {
+      videoRef.current.srcObject = streamRef.current;
+      void videoRef.current.play().catch(() => {});
+    }
+  }, [cameraStatus, organizerScanMode]);
 
   const dashboardHref = useMemo(() => {
     if (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN") {
@@ -1833,12 +1979,258 @@ export default function QRScannerPage() {
   }
 
   if (useOrganizerShell) {
+    const isOrganizerRole = user?.role === "ORGANIZER";
+    const formattedRepPrice = `₦${Math.round(repUnitPriceNgn).toLocaleString(
+      "en-NG"
+    )}`;
+    const activePaidOrders = repOrders.filter((o) =>
+      ["PAID", "ASSIGNED", "COMPLETED"].includes(o.status)
+    );
+    const totalPaidReps = activePaidOrders.reduce(
+      (sum, o) => sum + o.repCount,
+      0
+    );
+    const modalEvents: HireGateRepEventOption[] =
+      repEvents.length > 0
+        ? repEvents
+        : events.map((ev) => ({
+            id: ev.id,
+            title: ev.title,
+            startsAt: ev.startsAt,
+            venue: ev.venue,
+            city: ev.city,
+            status: ev.status,
+          }));
+
+    const handleChooseSelfScan = () => {
+      setOrganizerScanMode("self");
+      if (events.length > 0 && cameraStatus !== "active") {
+        void startCamera();
+      }
+    };
+
     return (
       <OrganizerShell
-        title="Verify your bookings"
-        description="Point the camera at a ticket QR code to check the booking in."
+        title={
+          isOrganizerRole && organizerScanMode === "choose"
+            ? "QR Ticket Check-In"
+            : "Verify your bookings"
+        }
+        description={
+          isOrganizerRole && organizerScanMode === "choose"
+            ? "Choose whether to hire JMB gate representatives or scan tickets yourself."
+            : "Point the camera at a ticket QR code to check the booking in."
+        }
       >
-        <div className="pt-2 pb-8">{scannerBody}</div>
+        <div className="pt-2 pb-8 space-y-5">
+          {repVerifyBanner && (
+            <div
+              className={`mx-auto max-w-3xl rounded-xl border px-4 py-3.5 text-sm flex items-start justify-between gap-3 ${
+                repVerifyBanner.tone === "success"
+                  ? "bg-positive-soft border-positive/35 text-positive"
+                  : repVerifyBanner.tone === "warning"
+                  ? "bg-amber-tint border-amber/40 text-accent"
+                  : repVerifyBanner.tone === "error"
+                  ? "bg-critical-soft border-critical/35 text-critical"
+                  : "bg-paper-alt border-line text-ink"
+              }`}
+            >
+              <div className="space-y-0.5">
+                <p className="font-bold">{repVerifyBanner.title}</p>
+                <p className="text-xs opacity-90">{repVerifyBanner.message}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRepVerifyBanner(null)}
+                aria-label="Dismiss payment notice"
+                className="font-bold opacity-70 hover:opacity-100 px-1 cursor-pointer shrink-0"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {isOrganizerRole && organizerScanMode === "choose" ? (
+            <div className="mx-auto max-w-3xl space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {/* Option 1: Hire JMB Representatives */}
+                <div className="rounded-2xl border-2 border-[#f5b93c]/70 bg-paper p-6 shadow-[0_10px_40px_rgba(0,0,0,0.06)] flex flex-col justify-between gap-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[#f5b93c]/20 text-accent">
+                        Multiple Scan Staff
+                      </span>
+                      <span className="font-display text-sm font-bold text-ink">
+                        {formattedRepPrice} / rep
+                      </span>
+                    </div>
+
+                    <div>
+                      <h2 className="font-display text-xl font-bold text-ink">
+                        Hire Representative
+                      </h2>
+                      <p className="mt-1.5 text-sm text-ink-muted leading-relaxed">
+                        Hire trained JMB gate representatives to scan tickets
+                        across multiple devices at your event entrance.
+                      </p>
+                    </div>
+
+                    <ul className="space-y-2 text-xs text-ink-soft">
+                      <li className="flex items-start gap-2">
+                        <span className="text-positive font-bold mt-0.5">✓</span>
+                        <span>
+                          <strong>Multiple scanner staff</strong> — book 1, 2,
+                          3, or more reps for faster entry lanes.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="text-positive font-bold mt-0.5">✓</span>
+                        <span>
+                          <strong>Fixed transparent pricing</strong> —{" "}
+                          {formattedRepPrice} per representative, paid securely
+                          online.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="text-positive font-bold mt-0.5">✓</span>
+                        <span>
+                          <strong>Assigned by JMB Admin</strong> — dedicated
+                          scanner accounts provisioned for your event.
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setHireModalOpen(true)}
+                    className="w-full rounded-[12px] bg-[#f5b93c] hover:bg-[#e2a51f] active:scale-[0.99] text-[#14100c] font-bold text-sm px-5 py-3.5 transition-all cursor-pointer shadow-xs"
+                  >
+                    Hire Representative ({formattedRepPrice} / rep)
+                  </button>
+                </div>
+
+                {/* Option 2: Scan by Myself */}
+                <div className="rounded-2xl border border-line bg-paper p-6 shadow-[0_10px_40px_rgba(0,0,0,0.06)] flex flex-col justify-between gap-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-paper-alt text-ink-muted border border-line">
+                        Organizer Account Only
+                      </span>
+                      <span className="font-display text-sm font-bold text-positive">
+                        Free
+                      </span>
+                    </div>
+
+                    <div>
+                      <h2 className="font-display text-xl font-bold text-ink">
+                        Scan by Myself
+                      </h2>
+                      <p className="mt-1.5 text-sm text-ink-muted leading-relaxed">
+                        Open the QR ticket scanner immediately and verify
+                        tickets yourself using your organizer account.
+                      </p>
+                    </div>
+
+                    <ul className="space-y-2 text-xs text-ink-soft">
+                      <li className="flex items-start gap-2">
+                        <span className="text-positive font-bold mt-0.5">✓</span>
+                        <span>
+                          <strong>Opens QR scanner right away</strong> on this
+                          device at no cost.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="text-ink-muted font-bold mt-0.5">•</span>
+                        <span>
+                          <strong>Single organizer login only</strong> — scan
+                          only with your own organizer account.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <span className="text-critical font-bold mt-0.5">✕</span>
+                        <span>
+                          <strong>No scanner staff accounts</strong> — extra
+                          gate staff require hiring representatives.
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleChooseSelfScan}
+                    className="w-full rounded-[12px] border-2 border-ink bg-ink hover:opacity-90 active:scale-[0.99] text-paper font-bold text-sm px-5 py-3.5 transition-all cursor-pointer"
+                  >
+                    Scan by Myself
+                  </button>
+                </div>
+              </div>
+
+              {activePaidOrders.length > 0 && (
+                <div className="rounded-xl border border-line bg-paper px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-ink-soft">
+                    You have{" "}
+                    <strong className="text-ink">
+                      {activePaidOrders.length} paid{" "}
+                      {activePaidOrders.length === 1 ? "booking" : "bookings"} (
+                      {totalPaidReps} {totalPaidReps === 1 ? "rep" : "reps"})
+                    </strong>{" "}
+                    for JMB gate representatives.
+                  </span>
+                  <Link
+                    href="/organizer/staff"
+                    className="font-semibold text-accent hover:underline"
+                  >
+                    View Bookings & Assigned Staff →
+                  </Link>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {isOrganizerRole && (
+                <div className="mx-auto max-w-[500px] rounded-xl border border-line bg-paper px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopCamera();
+                        setOrganizerScanMode("choose");
+                      }}
+                      className="font-semibold text-ink-soft hover:text-ink underline underline-offset-2 cursor-pointer shrink-0"
+                    >
+                      ← Back
+                    </button>
+                    <span className="text-ink-muted truncate">
+                      Self-scan (organizer account only)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHireModalOpen(true)}
+                    className="font-bold text-accent hover:underline cursor-pointer shrink-0"
+                  >
+                    Hire Staff ({formattedRepPrice}/rep)
+                  </button>
+                </div>
+              )}
+              {scannerBody}
+            </>
+          )}
+        </div>
+
+        {isOrganizerRole && (
+          <HireGateRepsModal
+            open={hireModalOpen}
+            onClose={() => setHireModalOpen(false)}
+            events={modalEvents}
+            unitPriceNgn={repUnitPriceNgn}
+            defaultEventId={lockedEventId}
+            defaultContactPhone={defaultRepPhone}
+            returnPath="/scanner"
+          />
+        )}
       </OrganizerShell>
     );
   }

@@ -33,6 +33,7 @@ import {
 import { toMinorUnits } from "@/lib/utils";
 import { InitializePaymentInput } from "@/lib/validations/payment.schema";
 import { assertTicketSalesOpen } from "@/config/sales-pause";
+import { verifyGateRepOrderPayment } from "@/lib/staff/gate-rep-service";
 import {
   LedgerService,
   SYSTEM_LEDGER_ACCOUNTS,
@@ -1259,6 +1260,26 @@ export class PaymentService {
     }
 
     try {
+      // Gate Representative Hire orders (prefix JMB-REP-) are verified via GateRepOrder flow
+      if (parsed.reference.startsWith("JMB-REP-")) {
+        const repResult = await verifyGateRepOrderPayment(parsed.reference);
+        await prisma.webhookEvent.update({
+          where: { id: webhookRecord.id },
+          data: {
+            status: "PROCESSED",
+            errorMessage: null,
+            processedAt: new Date(),
+          },
+        });
+        return {
+          accepted: true,
+          duplicate: false,
+          webhookEventId: webhookRecord.id,
+          eventType: parsed.eventType,
+          result: repResult,
+        };
+      }
+
       // Always verify authoritatively with the gateway (never blindly trust webhook amount)
       const result = await this.verifyAndProcessPayment(parsed.reference, {
         ...options,

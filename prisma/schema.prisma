@@ -168,6 +168,7 @@ model OrganizerProfile {
   payouts             Payout[]
   paymentAccounts     PaymentAccount[]
   staffAssignments    StaffAssignment[]
+  gateRepOrders       GateRepOrder[]
   ledgerAccounts      LedgerAccount[]
   journalTransactions JournalTransaction[]
   refunds             Refund[]
@@ -244,6 +245,7 @@ model Event {
   tickets          IndividualTicket[]
   scans            TicketScan[]
   staffAssignments StaffAssignment[]
+  gateRepOrders    GateRepOrder[]
 
   @@index([organizerId])
   @@index([status, startsAt])
@@ -806,5 +808,42 @@ model WristbandOrder {
 
   @@index([status])
   @@index([customerEmail])
+  @@index([createdAt])
+}
+
+enum GateRepOrderStatus {
+  PENDING
+  PAID
+  ASSIGNED
+  COMPLETED
+  FAILED
+}
+
+model GateRepOrder {
+  id                String             @id @default(cuid())
+  orderReference    String             @unique
+  paystackReference String             @unique
+  organizerId       String
+  eventId           String
+  repCount          Int
+  unitPriceKobo     BigInt
+  totalAmountKobo   BigInt
+  currency          String             @default("NGN")
+  contactName       String
+  contactEmail      String
+  contactPhone      String
+  notes             String?            @db.Text
+  status            GateRepOrderStatus @default(PENDING)
+  paidAt            DateTime?
+  assignedAt        DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  organizer         OrganizerProfile   @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  event             Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([organizerId])
+  @@index([eventId])
+  @@index([status])
   @@index([createdAt])
 }
