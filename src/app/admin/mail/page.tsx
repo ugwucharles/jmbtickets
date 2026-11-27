@@ -344,17 +344,14 @@ export default function AdminMailBroadcastPage() {
                 : "hover:border-ink-muted"
             }`}
           >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                All Platform Emails
-              </span>
-              <span className="badge-v2 badge-v2--amber">Deduplicated</span>
-            </div>
+            <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
+              All Emails
+            </span>
             <p className="mt-2 font-display text-2xl font-bold text-ink">
               {loading ? "—" : formatCount(overview?.counts.all ?? 0)}
             </p>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Organizers + registered customers + guest ticket & tag buyers
+              Send to all organizers and customers
             </p>
           </button>
 
@@ -367,17 +364,14 @@ export default function AdminMailBroadcastPage() {
                 : "hover:border-ink-muted"
             }`}
           >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                Organizers Only
-              </span>
-              <span className="badge-v2 badge-v2--neutral">Hosts</span>
-            </div>
+            <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
+              Organizers
+            </span>
             <p className="mt-2 font-display text-2xl font-bold text-ink">
               {loading ? "—" : formatCount(overview?.counts.organizers ?? 0)}
             </p>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Active event organizers and organization contact emails
+              Send to all registered event organizers
             </p>
           </button>
 
@@ -390,17 +384,14 @@ export default function AdminMailBroadcastPage() {
                 : "hover:border-ink-muted"
             }`}
           >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                Customers & Buyers
-              </span>
-              <span className="badge-v2 badge-v2--positive">Attendees</span>
-            </div>
+            <span className="text-xs font-bold uppercase tracking-wider text-ink-muted block">
+              Customers
+            </span>
             <p className="mt-2 font-display text-2xl font-bold text-ink">
               {loading ? "—" : formatCount(overview?.counts.customers ?? 0)}
             </p>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Registered customers, ticket buyers, and wristband customers
+              Send to all ticket and tag buyers
             </p>
           </button>
         </div>
