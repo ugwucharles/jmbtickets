@@ -4,9 +4,25 @@ import { prisma } from "@/lib/prisma";
 import { getTrustedAppBaseUrl } from "@/lib/auth/csrf";
 import { BadRequestError } from "@/lib/api/api-error";
 import {
+  EmailAttachment,
+  EmailProvider,
   emailService,
   wrapInLegacyEmailShell,
+  ZeptoMailEmailProvider,
 } from "@/lib/email/email-service";
+
+function getBroadcastEmailProvider(): EmailProvider {
+  const zeptoKey = process.env.ZEPTO_MAIL_API_KEY?.trim();
+  const zeptoFrom =
+    process.env.ZEPTO_MAIL_FROM_EMAIL?.trim() || "tickets@jmbticket.com";
+  const zeptoHost =
+    process.env.ZEPTO_MAIL_API_HOST?.trim() || "https://cpaas.zoho.com";
+
+  if (zeptoKey) {
+    return new ZeptoMailEmailProvider(zeptoKey, zeptoFrom, zeptoHost);
+  }
+  return emailService;
+}
 
 export const BROADCAST_HISTORY_SETTING_KEY = "admin_email_broadcast_history";
 const MAX_HISTORY_ITEMS = 50;
@@ -59,12 +75,15 @@ const MAX_BROADCAST_IMAGE_BYTES = 1_800_000;
 export async function resolvePublicBroadcastImageUrl(
   rawImageUrl: string | undefined,
   actorUserId?: string
-): Promise<string | undefined> {
+): Promise<{
+  publicUrl?: string;
+  attachment?: EmailAttachment;
+}> {
   const trimmed = rawImageUrl?.trim();
-  if (!trimmed) return undefined;
+  if (!trimmed) return {};
 
   if (/^https?:\/\//i.test(trimmed)) {
-    return trimmed;
+    return { publicUrl: trimmed };
   }
 
   const match = trimmed.match(DATA_IMAGE_REGEX);
@@ -123,7 +142,14 @@ export async function resolvePublicBroadcastImageUrl(
       ? "webp"
       : "jpg";
   const appUrl = getTrustedAppBaseUrl().replace(/\/+$/, "");
-  return `${appUrl}/api/media/broadcast/${hash}.${ext}`;
+  return {
+    publicUrl: `${appUrl}/api/media/broadcast/${hash}.${ext}`,
+    attachment: {
+      name: `event-flyer.${ext}`,
+      mimeType,
+      contentBase64: base64,
+    },
+  };
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -576,14 +602,17 @@ export async function dispatchAdminBroadcast(params: {
   customEmails?: string;
   content: BroadcastContentInput;
 }) {
-  const publicImageUrl = await resolvePublicBroadcastImageUrl(
-    params.content.imageUrl,
-    params.actorUserId
-  );
+  const provider = getBroadcastEmailProvider();
+  const { publicUrl: publicImageUrl, attachment: imageAttachment } =
+    await resolvePublicBroadcastImageUrl(
+      params.content.imageUrl,
+      params.actorUserId
+    );
   const resolvedContent: BroadcastContentInput = {
     ...params.content,
     imageUrl: publicImageUrl,
   };
+  const attachments = imageAttachment ? [imageAttachment] : undefined;
 
   if (params.mode === "TEST") {
     const targetEmail = normalizeEmail(params.testEmail || params.actorEmail);
@@ -592,11 +621,12 @@ export async function dispatchAdminBroadcast(params: {
     }
 
     const built = buildBroadcastEmailContent(resolvedContent, "Admin Preview");
-    await emailService.sendEmail({
+    await provider.sendEmail({
       to: targetEmail,
       subject: `[TEST] ${built.subject}`,
       body: built.textBody,
       htmlBody: built.htmlBody,
+      attachments,
     });
 
     return {
@@ -633,11 +663,12 @@ export async function dispatchAdminBroadcast(params: {
           resolvedContent,
           recipient.name
         );
-        await emailService.sendEmail({
+        await provider.sendEmail({
           to: recipient.email,
           subject: built.subject,
           body: built.textBody,
           htmlBody: built.htmlBody,
+          attachments,
         });
       })
     );
