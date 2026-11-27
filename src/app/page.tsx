@@ -17,7 +17,7 @@ import { formatEventDate, formatEventTime } from "@/lib/format";
 export const revalidate = 60;
 
 const LAGOS_ISLAND_FALLBACK_COVER = encodeURI(
-  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.27 PM (3).jpeg"
+  "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.28 PM (2).jpeg"
 );
 
 const LAGOS_ISLAND_POPUP_IMAGES = [

@@ -107,7 +107,7 @@ export function VisualPortfolioGallery({ album }: VisualPortfolioGalleryProps) {
           <img
             src={album.coverImage}
             alt={album.title}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
+            className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-700 ease-out"
           />
 
           {/* Photo count badge */}
