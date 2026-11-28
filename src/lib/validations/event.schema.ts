@@ -115,6 +115,31 @@ export const bannerImageUploadSchema = z
     return verified.normalizedDataUrl;
   });
 
+export const eventDateSlotSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64).optional(),
+    startsAt: z
+      .string()
+      .datetime("Each schedule row must have a valid start date and time"),
+    endsAt: z
+      .string()
+      .datetime("Each schedule row must have a valid end date and time"),
+  })
+  .refine((slot) => new Date(slot.endsAt) > new Date(slot.startsAt), {
+    message: "Each schedule row's end time must be after its start time",
+    path: ["endsAt"],
+  });
+
+export const earlyBirdDiscountInputSchema = z
+  .object({
+    enabled: z.boolean(),
+    discountType: z.enum(["fixed", "percentage"]).default("fixed"),
+    amount: z.number().min(0).max(99999999.99).default(0),
+    endsAt: z.string().optional().nullable().default(""),
+  })
+  .optional()
+  .nullable();
+
 export const eventBaseSchema = z.object({
   title: z.string().trim().min(3, "Title must be at least 3 characters").max(200),
   slug: slugFieldSchema.optional(),
@@ -133,6 +158,9 @@ export const eventBaseSchema = z.object({
   currency: supportedCurrencySchema.default(DEFAULT_CURRENCY),
   status: z.nativeEnum(EventStatus).default(EventStatus.DRAFT),
   countdownEnabled: z.boolean().optional(),
+  dateType: z.enum(["single", "multiple"]).optional(),
+  eventDates: z.array(eventDateSlotSchema).max(60).optional(),
+  earlyBirdDiscount: earlyBirdDiscountInputSchema,
   ticketTypes: z.array(ticketTypeInputSchema).optional(),
 }).strict();
 
@@ -201,6 +229,9 @@ export const updateEventSchema = z
     currency: supportedCurrencySchema.optional(),
     status: z.nativeEnum(EventStatus).optional(),
     countdownEnabled: z.boolean().optional(),
+    dateType: z.enum(["single", "multiple"]).optional(),
+    eventDates: z.array(eventDateSlotSchema).max(60).optional(),
+    earlyBirdDiscount: earlyBirdDiscountInputSchema,
     ticketTypes: z.array(ticketTypeInputSchema).optional(),
   })
   .strict()

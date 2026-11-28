@@ -5,6 +5,10 @@ import {
   isEventCountdownEnabled,
   setEventCountdownEnabled,
 } from "@/lib/events/event-countdown-settings";
+import {
+  getEventScheduleAndDiscount,
+  setEventScheduleAndDiscount,
+} from "@/lib/events/event-schedule-and-discount";
 import { updateEventSchema } from "@/lib/validations/event.schema";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { apiSuccess } from "@/lib/api/api-response";
@@ -44,9 +48,16 @@ export const GET = withErrorHandler(
       eventId,
       canManageAny
     );
-    const countdownEnabled = await isEventCountdownEnabled(event.id);
+    const [countdownEnabled, scheduleAndDiscount] = await Promise.all([
+      isEventCountdownEnabled(event.id),
+      getEventScheduleAndDiscount(event.id, event.slug, event.title),
+    ]);
 
-    const res = apiSuccess({ ...event, countdownEnabled });
+    const res = apiSuccess({
+      ...event,
+      countdownEnabled,
+      ...scheduleAndDiscount,
+    });
     res.headers.set("Cache-Control", "no-store, max-age=0");
     return res;
   }
@@ -80,7 +91,13 @@ export const PATCH = withErrorHandler(
 
     const body = await req.json();
     const validated = updateEventSchema.parse(body);
-    const { countdownEnabled, ...updatePayload } = validated;
+    const {
+      countdownEnabled,
+      dateType,
+      eventDates,
+      earlyBirdDiscount,
+      ...updatePayload
+    } = validated;
 
     const updated = await EventService.updateEvent(
       organizerProfile.id,
@@ -95,11 +112,42 @@ export const PATCH = withErrorHandler(
         ? await setEventCountdownEnabled(updated.id, countdownEnabled, user.id)
         : await isEventCountdownEnabled(updated.id);
 
+    const scheduleAndDiscount =
+      dateType !== undefined ||
+      eventDates !== undefined ||
+      earlyBirdDiscount !== undefined
+        ? await setEventScheduleAndDiscount(
+            updated.id,
+            {
+              ...(dateType !== undefined ? { dateType } : {}),
+              ...(eventDates !== undefined ? { eventDates } : {}),
+              ...(earlyBirdDiscount !== undefined
+                ? {
+                    earlyBirdDiscount: earlyBirdDiscount
+                      ? {
+                          enabled: earlyBirdDiscount.enabled,
+                          discountType: earlyBirdDiscount.discountType,
+                          amount: earlyBirdDiscount.amount,
+                          endsAt: earlyBirdDiscount.endsAt || "",
+                        }
+                      : null,
+                  }
+                : {}),
+            },
+            user.id
+          )
+        : await getEventScheduleAndDiscount(
+            updated.id,
+            updated.slug,
+            updated.title
+          );
+
     revalidateStorefrontPaths(updated.slug);
 
     return apiSuccess({
       ...updated,
       countdownEnabled: effectiveCountdownEnabled,
+      ...scheduleAndDiscount,
     });
   }
 );

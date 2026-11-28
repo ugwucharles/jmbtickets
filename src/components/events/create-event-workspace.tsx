@@ -188,7 +188,41 @@ export function CreateEventWorkspace({
 
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
+  const [dateType, setDateType] = useState<"single" | "multiple">("single");
+  const [multipleDates, setMultipleDates] = useState<
+    Array<{ startsAt: string; endsAt: string }>
+  >([
+    { startsAt: "", endsAt: "" },
+    { startsAt: "", endsAt: "" },
+  ]);
   const [countdownEnabled, setCountdownEnabled] = useState(true);
+
+  const [earlyBirdEnabled, setEarlyBirdEnabled] = useState(false);
+  const [earlyBirdDiscountType, setEarlyBirdDiscountType] = useState<
+    "fixed" | "percentage"
+  >("fixed");
+  const [earlyBirdAmount, setEarlyBirdAmount] = useState<number>(2000);
+  const [earlyBirdEndsAt, setEarlyBirdEndsAt] = useState("");
+
+  const addDateSlotRow = () => {
+    setMultipleDates((prev) => [...prev, { startsAt: "", endsAt: "" }]);
+  };
+
+  const removeDateSlotRow = (idx: number) => {
+    setMultipleDates((prev) =>
+      prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)
+    );
+  };
+
+  const updateDateSlotRow = (
+    idx: number,
+    field: "startsAt" | "endsAt",
+    value: string
+  ) => {
+    setMultipleDates((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
+    );
+  };
 
   const [isOnline, setIsOnline] = useState(false);
   const [venue, setVenue] = useState("");
@@ -301,8 +335,74 @@ export function CreateEventWorkspace({
         );
       }
 
-      if (new Date(endsAt) <= new Date(startsAt)) {
-        throw new Error("Event end time must be after the start time.");
+      let effectiveStartsAtIso = "";
+      let effectiveEndsAtIso = "";
+      let normalizedEventDates: Array<{
+        id: string;
+        startsAt: string;
+        endsAt: string;
+      }> = [];
+
+      if (dateType === "multiple") {
+        const filled = multipleDates.filter(
+          (row) => row.startsAt.trim() && row.endsAt.trim()
+        );
+        if (filled.length === 0) {
+          throw new Error(
+            "Please add at least one valid start and end date row for a Multiple Days event."
+          );
+        }
+        normalizedEventDates = filled.map((row, idx) => {
+          const s = new Date(row.startsAt);
+          const eDate = new Date(row.endsAt);
+          if (isNaN(s.getTime()) || isNaN(eDate.getTime())) {
+            throw new Error(`Date row #${idx + 1} has an invalid date or time.`);
+          }
+          if (eDate <= s) {
+            throw new Error(
+              `Date row #${idx + 1}: End time must be after start time.`
+            );
+          }
+          return {
+            id: `slot-${idx + 1}`,
+            startsAt: s.toISOString(),
+            endsAt: eDate.toISOString(),
+          };
+        });
+        normalizedEventDates.sort(
+          (a, b) =>
+            new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime()
+        );
+        effectiveStartsAtIso = normalizedEventDates[0].startsAt;
+        const latestEndMs = Math.max(
+          ...normalizedEventDates.map((d) => new Date(d.endsAt).getTime())
+        );
+        effectiveEndsAtIso = new Date(latestEndMs).toISOString();
+      } else {
+        if (!startsAt || !endsAt) {
+          throw new Error("Please select the event start and end date & time.");
+        }
+        if (new Date(endsAt) <= new Date(startsAt)) {
+          throw new Error("Event end time must be after the start time.");
+        }
+        effectiveStartsAtIso = new Date(startsAt).toISOString();
+        effectiveEndsAtIso = new Date(endsAt).toISOString();
+      }
+
+      if (pricingMode !== "free" && earlyBirdEnabled) {
+        if (!earlyBirdAmount || earlyBirdAmount <= 0) {
+          throw new Error(
+            "Please enter a valid Early Bird discount amount greater than 0."
+          );
+        }
+        if (earlyBirdDiscountType === "percentage" && earlyBirdAmount >= 100) {
+          throw new Error("Early Bird percentage discount must be less than 100%.");
+        }
+        if (!earlyBirdEndsAt) {
+          throw new Error(
+            "Please select the Early Bird discount end date and time."
+          );
+        }
       }
 
       if (!isOnline && !venue.trim()) {
@@ -323,9 +423,25 @@ export function CreateEventWorkspace({
         feePayer,
         currency,
         status,
-        startsAt: new Date(startsAt).toISOString(),
-        endsAt: new Date(endsAt).toISOString(),
-        countdownEnabled,
+        startsAt: effectiveStartsAtIso,
+        endsAt: effectiveEndsAtIso,
+        countdownEnabled: dateType === "single" ? countdownEnabled : false,
+        dateType,
+        eventDates: dateType === "multiple" ? normalizedEventDates : [],
+        earlyBirdDiscount:
+          pricingMode !== "free" && earlyBirdEnabled
+            ? {
+                enabled: true,
+                discountType: earlyBirdDiscountType,
+                amount: Number(earlyBirdAmount),
+                endsAt: new Date(earlyBirdEndsAt).toISOString(),
+              }
+            : {
+                enabled: false,
+                discountType: earlyBirdDiscountType,
+                amount: 0,
+                endsAt: "",
+              },
         isOnline,
         venue: isOnline ? undefined : venue.trim() || undefined,
         address: isOnline ? undefined : address.trim() || undefined,
@@ -644,64 +760,167 @@ export function CreateEventWorkspace({
             Date &amp; Schedule
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="label-v2">Starts At *</label>
-              <input
-                type="datetime-local"
-                required
-                value={startsAt}
-                onChange={(e) => setStartsAt(e.target.value)}
-                className="field-v2 bg-paper"
-              />
-            </div>
-
-            <div>
-              <label className="label-v2">Ends At *</label>
-              <input
-                type="datetime-local"
-                required
-                value={endsAt}
-                onChange={(e) => setEndsAt(e.target.value)}
-                className="field-v2 bg-paper"
-              />
-            </div>
-
-            <div className="sm:col-span-2 pt-2 border-t border-line">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <label className="label-v2 mb-0.5">Countdown Status</label>
-                  <p className="text-xs text-ink-muted">
-                    Show a live event countdown timer and &ldquo;Add to Calendar&rdquo; option on the event page.
-                  </p>
-                </div>
-                <div className="inline-flex rounded-sm border border-line bg-paper-alt p-0.5 shrink-0">
+          {/* Date Type Toggle (Single vs Multiple) */}
+          <div>
+            <label className="label-v2">Date Type *</label>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { key: "single", label: "Single" },
+                  { key: "multiple", label: "Multiple" },
+                ] as const
+              ).map((opt) => {
+                const active = dateType === opt.key;
+                return (
                   <button
+                    key={opt.key}
                     type="button"
-                    onClick={() => setCountdownEnabled(true)}
-                    className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
-                      countdownEnabled
-                        ? "bg-ink text-paper"
-                        : "text-ink-muted hover:text-ink"
+                    onClick={() => setDateType(opt.key)}
+                    className={`px-4 py-2.5 rounded-sm border text-xs font-bold transition-colors cursor-pointer ${
+                      active
+                        ? "bg-ink text-paper border-ink"
+                        : "bg-paper-alt text-ink-soft border-line hover:text-ink hover:border-ink/40"
                     }`}
                   >
-                    Active
+                    {opt.label}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setCountdownEnabled(false)}
-                    className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
-                      !countdownEnabled
-                        ? "bg-ink text-paper"
-                        : "text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    Disabled
-                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {dateType === "single" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="label-v2">Starts At *</label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={startsAt}
+                  onChange={(e) => setStartsAt(e.target.value)}
+                  className="field-v2 bg-paper"
+                />
+              </div>
+
+              <div>
+                <label className="label-v2">Ends At *</label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={endsAt}
+                  onChange={(e) => setEndsAt(e.target.value)}
+                  className="field-v2 bg-paper"
+                />
+              </div>
+
+              <div className="sm:col-span-2 pt-2 border-t border-line">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <label className="label-v2 mb-0.5">Countdown Status</label>
+                    <p className="text-xs text-ink-muted">
+                      Show a live event countdown timer and &ldquo;Add to
+                      Calendar&rdquo; option on the event page.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-sm border border-line bg-paper-alt p-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setCountdownEnabled(true)}
+                      className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                        countdownEnabled
+                          ? "bg-ink text-paper"
+                          : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      Active
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCountdownEnabled(false)}
+                      className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                        !countdownEnabled
+                          ? "bg-ink text-paper"
+                          : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      Disabled
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink-soft">
+                  Add each day / session for this multi-day event. Buyers will
+                  see a &ldquo;Select Date&rdquo; dropdown on the event page.
+                </span>
+                <button
+                  type="button"
+                  onClick={addDateSlotRow}
+                  className="btn-v2 btn-v2--outline btn-v2--sm shrink-0"
+                >
+                  + Add Date Row
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {multipleDates.map((row, idx) => (
+                  <div
+                    key={idx}
+                    className="p-4 rounded-sm bg-paper-alt border border-line space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-ink uppercase tracking-wider">
+                        Day / Session #{idx + 1}
+                      </span>
+                      {multipleDates.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeDateSlotRow(idx)}
+                          className="text-xs text-critical hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="label-v2 text-xs">
+                          Start Date &amp; Time *
+                        </label>
+                        <input
+                          type="datetime-local"
+                          required
+                          value={row.startsAt}
+                          onChange={(e) =>
+                            updateDateSlotRow(idx, "startsAt", e.target.value)
+                          }
+                          className="field-v2 bg-paper text-xs py-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="label-v2 text-xs">
+                          End Date &amp; Time *
+                        </label>
+                        <input
+                          type="datetime-local"
+                          required
+                          value={row.endsAt}
+                          onChange={(e) =>
+                            updateDateSlotRow(idx, "endsAt", e.target.value)
+                          }
+                          className="field-v2 bg-paper text-xs py-2"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Section 3: Location / Stream */}
@@ -1074,6 +1293,109 @@ export function CreateEventWorkspace({
                   />
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* Early Bird Discount (Legacy Disable / Enable + Fixed / Percentage + Amount + Cutoff) */}
+          {pricingMode !== "free" && (
+            <div className="pt-4 border-t border-line space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <label className="label-v2 mb-0.5">
+                    Early Bird Discount *
+                  </label>
+                  <p className="text-xs text-ink-muted">
+                    Automatically discount paid ticket prices until the cutoff
+                    date &amp; time, with the original price crossed out on the
+                    event page.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-sm border border-line bg-paper-alt p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setEarlyBirdEnabled(false)}
+                    className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                      !earlyBirdEnabled
+                        ? "bg-ink text-paper"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    Disable
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEarlyBirdEnabled(true)}
+                    className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
+                      earlyBirdEnabled
+                        ? "bg-ink text-paper"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    Enable
+                  </button>
+                </div>
+              </div>
+
+              {earlyBirdEnabled && (
+                <div className="p-4 rounded-sm bg-paper-alt border border-line grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="label-v2 text-xs">Discount Type *</label>
+                    <select
+                      value={earlyBirdDiscountType}
+                      onChange={(e) =>
+                        setEarlyBirdDiscountType(
+                          e.target.value as "fixed" | "percentage"
+                        )
+                      }
+                      className="field-v2 bg-paper text-xs py-2"
+                    >
+                      <option value="fixed">Fixed ({currency} off)</option>
+                      <option value="percentage">Percentage (% off)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="label-v2 text-xs">
+                      Discount Amount (
+                      {earlyBirdDiscountType === "fixed" ? currency : "%"}) *
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max={
+                        earlyBirdDiscountType === "percentage"
+                          ? "99"
+                          : "99999999"
+                      }
+                      step="0.01"
+                      required
+                      value={earlyBirdAmount}
+                      onChange={(e) =>
+                        setEarlyBirdAmount(parseFloat(e.target.value) || 0)
+                      }
+                      placeholder={
+                        earlyBirdDiscountType === "fixed"
+                          ? "e.g. 5000"
+                          : "e.g. 15"
+                      }
+                      className="field-v2 bg-paper text-xs py-2"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label-v2 text-xs">
+                      Discount End Date &amp; Time *
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={earlyBirdEndsAt}
+                      onChange={(e) => setEarlyBirdEndsAt(e.target.value)}
+                      className="field-v2 bg-paper text-xs py-2"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

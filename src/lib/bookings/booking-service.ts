@@ -36,6 +36,10 @@ import {
 } from "@/lib/finance/fee-calculator";
 import { PlatformSettingsService } from "@/lib/finance/platform-settings-service";
 import { getActiveEmailProvider } from "@/lib/email/email-service";
+import {
+  computeTicketEarlyBirdPricing,
+  getEventScheduleAndDiscount,
+} from "@/lib/events/event-schedule-and-discount";
 
 export class BookingService {
   /**
@@ -121,6 +125,12 @@ export class BookingService {
         "EVENT_ENDED"
       );
     }
+
+    const scheduleAndDiscount = await getEventScheduleAndDiscount(
+      event.id,
+      event.slug,
+      event.title
+    );
 
     const tierMap = new Map(event.ticketTypes.map((t) => [t.id, t]));
     const reservationItems: InventoryReservationItem[] = [];
@@ -208,7 +218,12 @@ export class BookingService {
         );
       }
 
-      const unitMinor = toMinorUnits(tier.price.toString());
+      const ebPricing = computeTicketEarlyBirdPricing(
+        Number(tier.price),
+        scheduleAndDiscount.earlyBirdDiscount,
+        now
+      );
+      const unitMinor = toMinorUnits(ebPricing.effectivePriceNgn.toString());
       const subtotalMinor = unitMinor * reqItem.quantity;
 
       totalMinorUnits += subtotalMinor;

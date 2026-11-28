@@ -15,6 +15,9 @@ export interface PublicTicketType {
   name: string;
   description?: string | null;
   price: string;
+  originalPrice?: string | null;
+  hasEarlyBirdDiscount?: boolean;
+  earlyBirdEndsAt?: string | null;
   currency: string;
   availableCapacity: number;
   totalCapacity: number;
@@ -22,6 +25,12 @@ export interface PublicTicketType {
   maxPerBooking: number;
   salesStartAt?: string | null;
   salesEndAt?: string | null;
+}
+
+export interface PublicEventDateSlot {
+  id: string;
+  startsAt: string;
+  endsAt: string;
 }
 
 export interface PublicEventDetail {
@@ -39,6 +48,14 @@ export interface PublicEventDetail {
   startsAt: string;
   endsAt: string;
   countdownEnabled?: boolean;
+  dateType?: "single" | "multiple";
+  eventDates?: PublicEventDateSlot[];
+  earlyBirdDiscount?: {
+    enabled: boolean;
+    discountType: "fixed" | "percentage";
+    amount: number;
+    endsAt: string;
+  } | null;
   bannerUrl?: string | null;
   currency: string;
   feePayer?: "CUSTOMER_PAYS" | "ORGANIZER_PAYS";
@@ -56,6 +73,18 @@ export interface PublicEventDetail {
   };
 }
 
+function formatSlotOptionLabel(slot: PublicEventDateSlot): string {
+  const datePart = formatEventDate(slot.startsAt, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const startPart = formatEventTime(slot.startsAt);
+  const endPart = formatEventTime(slot.endsAt);
+  return `${datePart} · ${startPart} – ${endPart} (GMT+1)`;
+}
+
 export function PublicEventDetailClient({
   initialEvent,
 }: {
@@ -68,6 +97,20 @@ export function PublicEventDetailClient({
 
   // Booking selection state
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [selectedEventDateId, setSelectedEventDateId] = useState<string>(() => {
+    if (
+      initialEvent?.dateType === "multiple" &&
+      initialEvent.eventDates &&
+      initialEvent.eventDates.length > 0
+    ) {
+      const nowMs = Date.now();
+      const firstUpcoming = initialEvent.eventDates.find(
+        (d) => new Date(d.endsAt).getTime() > nowMs
+      );
+      return firstUpcoming?.id || initialEvent.eventDates[0].id;
+    }
+    return "";
+  });
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -186,6 +229,14 @@ export function PublicEventDetailClient({
 
     setSubmitting(true);
     try {
+      const chosenDateSlot =
+        event.dateType === "multiple" && event.eventDates
+          ? event.eventDates.find((d) => d.id === selectedEventDateId)
+          : null;
+      const dateNote = chosenDateSlot
+        ? `Selected Event Date: ${formatSlotOptionLabel(chosenDateSlot)}`
+        : undefined;
+
       const res = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -194,6 +245,7 @@ export function PublicEventDetailClient({
           customerName: customerName.trim(),
           customerEmail: customerEmail.trim(),
           customerPhone: customerPhone.trim(),
+          ...(dateNote ? { notes: dateNote } : {}),
           items: selectedItems.map((item) => ({
             ticketTypeId: item.tier.id,
             quantity: item.quantity,
@@ -299,6 +351,13 @@ export function PublicEventDetailClient({
                     🌐 Virtual Broadcast
                   </span>
                 )}
+                {event.dateType === "multiple" &&
+                  event.eventDates &&
+                  event.eventDates.length > 0 && (
+                    <span className="badge-v2 badge-v2--neutral">
+                      Multi-Day Event ({event.eventDates.length} Dates)
+                    </span>
+                  )}
                 {event.organizer.isVerified && (
                   <span className="badge-v2 badge-v2--neutral">
                     ✓ Verified Organizer
@@ -310,26 +369,45 @@ export function PublicEventDetailClient({
                 {event.title}
               </h1>
 
-              <div className="text-sm text-ink-soft pt-2 space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <span>📅</span>
-                  <span className="font-bold text-ink">
-                    {formatEventDate(event.startsAt, {
-                      weekday: "long",
-                      month: "long",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span>🕒</span>
-                  <span>
-                    {formatEventTime(event.startsAt)}
-                    {event.endsAt ? ` – ${formatEventTime(event.endsAt)}` : ""}
-                  </span>
-                </div>
-              </div>
+              {(() => {
+                const isMulti =
+                  event.dateType === "multiple" &&
+                  event.eventDates &&
+                  event.eventDates.length > 0;
+                const nowMs = Date.now();
+                const displaySlot = isMulti
+                  ? event.eventDates!.find(
+                      (d) => new Date(d.endsAt).getTime() > nowMs
+                    ) || event.eventDates![0]
+                  : null;
+                const headStart = displaySlot
+                  ? displaySlot.startsAt
+                  : event.startsAt;
+                const headEnd = displaySlot ? displaySlot.endsAt : event.endsAt;
+
+                return (
+                  <div className="text-sm text-ink-soft pt-2 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <span>📅</span>
+                      <span className="font-bold text-ink">
+                        {formatEventDate(headStart, {
+                          weekday: "long",
+                          month: "long",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span>🕒</span>
+                      <span>
+                        {formatEventTime(headStart)}
+                        {headEnd ? ` – ${formatEventTime(headEnd)}` : ""}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Host & Share Section */}
@@ -444,10 +522,61 @@ export function PublicEventDetailClient({
 
               {!reviewMode ? (
                 <>
+                  {/* Legacy Multi-Day "Select Date" Dropdown */}
+                  {event.dateType === "multiple" &&
+                    event.eventDates &&
+                    event.eventDates.length > 0 &&
+                    (() => {
+                      const nowMs = Date.now();
+                      const upcomingSlots = event.eventDates.filter(
+                        (d) => new Date(d.endsAt).getTime() > nowMs
+                      );
+                      const expiredSlots = event.eventDates.filter(
+                        (d) => new Date(d.endsAt).getTime() <= nowMs
+                      );
+                      return (
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="event-date-select"
+                            className="label-v2 text-xs"
+                          >
+                            Select Date
+                          </label>
+                          <select
+                            id="event-date-select"
+                            value={selectedEventDateId}
+                            onChange={(e) =>
+                              setSelectedEventDateId(e.target.value)
+                            }
+                            className="field-v2 bg-paper text-xs"
+                          >
+                            {upcomingSlots.map((slot) => (
+                              <option key={slot.id} value={slot.id}>
+                                {formatSlotOptionLabel(slot)}
+                              </option>
+                            ))}
+                            {expiredSlots.map((slot) => (
+                              <option key={slot.id} value={slot.id} disabled>
+                                {formatSlotOptionLabel(slot)} (Ended)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })()}
+
                   {event.ticketTypes.length > 0 ? (
                     <div className="space-y-3">
                       {event.ticketTypes.map((tier) => {
                         const priceNum = parseFloat(tier.price);
+                        const origPriceNum = tier.originalPrice
+                          ? parseFloat(tier.originalPrice)
+                          : null;
+                        const hasEarlyBird = Boolean(
+                          tier.hasEarlyBirdDiscount &&
+                            origPriceNum &&
+                            origPriceNum > priceNum
+                        );
                         const statusInfo = getTierAvailabilityStatus(tier);
                         const qty = quantities[tier.id] || 0;
 
@@ -479,8 +608,27 @@ export function PublicEventDetailClient({
                                     ? "Free"
                                     : formatMoney(priceNum, tier.currency)}
                                 </span>
+                                {hasEarlyBird && origPriceNum !== null && (
+                                  <del className="ml-1.5 text-xs font-normal text-ink-muted">
+                                    {formatMoney(origPriceNum, tier.currency)}
+                                  </del>
+                                )}
                               </div>
                             </div>
+
+                            {hasEarlyBird && tier.earlyBirdEndsAt && (
+                              <p className="mt-1.5 text-[11.5px] font-semibold text-accent">
+                                Discount available till{" "}
+                                <span>
+                                  {formatEventDate(tier.earlyBirdEndsAt, {
+                                    day: "numeric",
+                                    month: "short",
+                                    year: "numeric",
+                                  })}
+                                  , {formatEventTime(tier.earlyBirdEndsAt)}
+                                </span>
+                              </p>
+                            )}
 
                             <div className="mt-3 pt-2.5 border-t border-line flex items-center justify-between gap-2 text-xs">
                               <div>

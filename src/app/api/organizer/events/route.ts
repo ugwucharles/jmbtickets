@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { requireOrganizerRole } from "@/lib/auth/authorization";
 import { getOrCreateOrganizerProfile, EventService } from "@/lib/events/event-service";
 import { setEventCountdownEnabled } from "@/lib/events/event-countdown-settings";
+import { setEventScheduleAndDiscount } from "@/lib/events/event-schedule-and-discount";
 import { FinancialReportingService } from "@/lib/finance/financial-reporting-service";
 import { createEventSchema } from "@/lib/validations/event.schema";
 import { requireValidOrigin } from "@/lib/auth/csrf";
@@ -113,7 +114,13 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
 
   const body = await req.json();
   const validated = createEventSchema.parse(body);
-  const { countdownEnabled, ...eventPayload } = validated;
+  const {
+    countdownEnabled,
+    dateType,
+    eventDates,
+    earlyBirdDiscount,
+    ...eventPayload
+  } = validated;
 
   const isAdmin =
     user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN;
@@ -128,10 +135,31 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       ? await setEventCountdownEnabled(created.id, countdownEnabled, user.id)
       : true;
 
+  const scheduleAndDiscount = await setEventScheduleAndDiscount(
+    created.id,
+    {
+      dateType: dateType ?? "single",
+      eventDates: eventDates ?? [],
+      earlyBirdDiscount: earlyBirdDiscount
+        ? {
+            enabled: earlyBirdDiscount.enabled,
+            discountType: earlyBirdDiscount.discountType,
+            amount: earlyBirdDiscount.amount,
+            endsAt: earlyBirdDiscount.endsAt || "",
+          }
+        : null,
+    },
+    user.id
+  );
+
   revalidateStorefrontPaths(created.slug);
 
   return apiSuccess(
-    { ...created, countdownEnabled: effectiveCountdownEnabled },
+    {
+      ...created,
+      countdownEnabled: effectiveCountdownEnabled,
+      ...scheduleAndDiscount,
+    },
     undefined,
     201
   );
