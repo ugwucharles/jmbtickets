@@ -4,6 +4,7 @@ import "./globals.css";
 import { Footer } from "@/components/navigation/footer";
 import { ZoomLock } from "@/components/ui/zoom-lock";
 import { ThemeProvider } from "@/components/theme/theme-provider";
+import { ToastProvider } from "@/components/ui/toast-provider";
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("jmbticket_theme")||localStorage.getItem("jmbticket_admin_theme")||localStorage.getItem("jmbticket_organizer_theme");if(t==="dark"){document.documentElement.setAttribute("data-theme","dark");document.documentElement.classList.add("dark");}else{document.documentElement.setAttribute("data-theme","light");}}catch(e){}})();`;
 
@@ -91,6 +92,7 @@ export default function RootLayout({
       <body className="antialiased bg-paper text-ink-soft font-sans min-h-screen flex flex-col selection:bg-amber selection:text-ink">
         <ThemeProvider>
           <ZoomLock />
+          <ToastProvider />
           <div className="flex-1 flex flex-col">{children}</div>
           <Footer />
         </ThemeProvider>
