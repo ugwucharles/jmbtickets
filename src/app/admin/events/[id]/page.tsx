@@ -259,7 +259,11 @@ export default function AdminEventManagePage({
         message: "Event details saved successfully.",
       });
       if (typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+          });
+        });
       }
     } catch (err) {
       setFeedback({
