@@ -258,6 +258,9 @@ export default function AdminEventManagePage({
         type: "success",
         message: "Event details saved successfully.",
       });
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     } catch (err) {
       setFeedback({
         type: "error",

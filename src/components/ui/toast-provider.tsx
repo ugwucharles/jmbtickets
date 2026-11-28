@@ -35,24 +35,35 @@ function extractAlertMessage(el: HTMLElement): string {
 }
 
 function detectToneFromElement(el: HTMLElement): ToastTone | null {
+  if (
+    el.tagName === "BUTTON" ||
+    el.tagName === "A" ||
+    el.tagName === "INPUT" ||
+    el.tagName === "SELECT" ||
+    el.tagName === "TEXTAREA" ||
+    el.tagName === "LABEL"
+  ) {
+    return null;
+  }
+
   if (el.closest("[data-toast-root='true']") || el.closest("[data-no-toast='true']")) {
     return null;
   }
 
   const cls = typeof el.className === "string" ? el.className : "";
-  if (!cls) {
-    if (el.getAttribute("role") === "alert") return "error";
-    return null;
-  }
+  const tokens = cls ? cls.split(/\s+/) : [];
 
   // Skip large static summary cards or table/list rows
-  if (cls.includes("card-v2") || cls.includes("border-t")) {
+  if (tokens.includes("card-v2") || tokens.includes("border-t")) {
     return null;
   }
 
-  const isSuccess = cls.includes("bg-positive/10") && cls.includes("border-positive");
+  const isSuccess =
+    tokens.includes("bg-positive/10") &&
+    tokens.some((t) => t.startsWith("border-positive"));
   const isError =
-    (cls.includes("bg-critical/10") && cls.includes("border-critical")) ||
+    (tokens.includes("bg-critical/10") &&
+      tokens.some((t) => t.startsWith("border-critical"))) ||
     el.getAttribute("role") === "alert";
 
   if (!isSuccess && !isError) return null;
