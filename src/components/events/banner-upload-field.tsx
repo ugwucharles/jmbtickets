@@ -33,14 +33,43 @@ function resolveNormalizedMime(file: File): "image/png" | "image/jpeg" | "image/
   return null;
 }
 
+function sanitizeSafeUploadFileName(
+  rawName: string,
+  mime: "image/png" | "image/jpeg" | "image/webp"
+): string {
+  const ext =
+    mime === "image/webp" ? ".webp" : mime === "image/png" ? ".png" : ".jpg";
+  const base = (rawName || "banner")
+    .replace(/\.[^.]+$/, "")
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return `${base || "banner"}${ext}`;
+}
+
+function fileToDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Could not read image file."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.readAsDataURL(file);
+  });
+}
+
 async function prepareBannerFile(
   file: File,
   detectedMime: "image/png" | "image/jpeg" | "image/webp"
 ): Promise<File> {
   if (file.size <= CLIENT_OPTIMIZE_THRESHOLD && ACCEPTED_MIME_TYPES.has(detectedMime)) {
-    return file.type === detectedMime
-      ? file
-      : new File([file], file.name, { type: detectedMime });
+    return new File([file], sanitizeSafeUploadFileName(file.name, detectedMime), {
+      type: detectedMime,
+    });
   }
 
   const objectUrl = URL.createObjectURL(file);
@@ -75,16 +104,16 @@ async function prepareBannerFile(
           canvas.toBlob(resolve, preferredOutputMime, quality)
         );
         if (blob && blob.size <= TARGET_UPLOAD_BYTES) {
-          const actualMime = blob.type || preferredOutputMime;
-          const ext =
-            actualMime === "image/webp"
-              ? ".webp"
-              : actualMime === "image/png"
-              ? ".png"
-              : ".jpg";
+          const actualMime = (
+            blob.type === "image/webp" ||
+            blob.type === "image/png" ||
+            blob.type === "image/jpeg"
+              ? blob.type
+              : preferredOutputMime
+          ) as "image/png" | "image/jpeg" | "image/webp";
           return new File(
             [blob],
-            (file.name.replace(/\.[^.]+$/, "") || "banner") + ext,
+            sanitizeSafeUploadFileName(file.name, actualMime),
             { type: actualMime }
           );
         }
@@ -92,7 +121,9 @@ async function prepareBannerFile(
     }
 
     if (file.size <= MAX_UPLOAD_BYTES) {
-      return file;
+      return new File([file], sanitizeSafeUploadFileName(file.name, detectedMime), {
+        type: detectedMime,
+      });
     }
 
     throw new Error(
@@ -143,14 +174,14 @@ export function BannerUploadField({
     setUploadBusy(true);
     try {
       const prepared = await prepareBannerFile(file, detectedMime);
-      const formData = new FormData();
-      formData.append("file", prepared);
+      const dataUrl = await fileToDataUrl(prepared);
 
       const res = await fetch("/api/organizer/events/banner", {
         method: "POST",
         credentials: "include",
         cache: "no-store",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dataUrl }),
       });
 
       const rawText = await res.text();

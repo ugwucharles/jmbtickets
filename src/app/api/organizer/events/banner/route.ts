@@ -11,14 +11,18 @@ import { BadRequestError } from "@/lib/api/api-error";
 import {
   encodeValidatedBannerBuffer,
   MAX_BANNER_FILE_BYTES,
+  validateUploadedBannerDataUrl,
 } from "@/lib/events/banner-image";
 
 export const dynamic = "force-dynamic";
 
 /**
  * POST /api/organizer/events/banner
- * Accepts a manually uploaded PNG, JPEG, or WebP banner file via multipart/form-data,
- * validates magic bytes and file size, and returns a normalized data URI for the event.
+ * Accepts a manually uploaded PNG, JPEG, or WebP banner file via:
+ *   1. JSON `{ dataUrl: "data:image/...;base64,..." }`
+ *   2. Raw binary body (`image/png`, `image/jpeg`, `image/webp`, `application/octet-stream`)
+ *   3. `multipart/form-data` (`file` field)
+ * Validates magic bytes and file size, and returns a normalized data URI for the event.
  */
 export const POST = withErrorHandler(async (req: NextRequest) => {
   requireValidOrigin(req);
@@ -61,6 +65,69 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     return res;
   }
 
+  const contentType = (req.headers.get("content-type") || "").toLowerCase();
+
+  // Mode 1: JSON { dataUrl } payload (immune to multipart boundary/filename bugs)
+  if (contentType.includes("application/json")) {
+    let body: { dataUrl?: unknown; fileDataUrl?: unknown } | null = null;
+    try {
+      body = (await req.json()) as { dataUrl?: unknown; fileDataUrl?: unknown };
+    } catch {
+      throw new BadRequestError(
+        "Invalid JSON payload for banner image upload.",
+        "INVALID_BANNER_JSON"
+      );
+    }
+
+    const rawDataUrl =
+      typeof body?.dataUrl === "string"
+        ? body.dataUrl
+        : typeof body?.fileDataUrl === "string"
+        ? body.fileDataUrl
+        : "";
+
+    if (!rawDataUrl.trim()) {
+      throw new BadRequestError(
+        "Please select an image file to upload as the event banner.",
+        "BANNER_FILE_REQUIRED"
+      );
+    }
+
+    const validated = validateUploadedBannerDataUrl(rawDataUrl);
+    if (!validated.valid) {
+      throw new BadRequestError(validated.message, "INVALID_BANNER_FORMAT");
+    }
+
+    return apiSuccess(
+      {
+        bannerUrl: validated.normalizedDataUrl,
+        mimeType: validated.mimeType,
+        sizeBytes: validated.sizeBytes,
+      },
+      undefined,
+      201
+    );
+  }
+
+  // Mode 2: Raw binary image body (image/png, image/jpeg, image/webp, application/octet-stream)
+  if (
+    contentType.startsWith("image/") ||
+    contentType.includes("application/octet-stream")
+  ) {
+    const rawBytes = new Uint8Array(await req.arrayBuffer());
+    const encoded = encodeValidatedBannerBuffer(rawBytes);
+    return apiSuccess(
+      {
+        bannerUrl: encoded.dataUrl,
+        mimeType: encoded.mimeType,
+        sizeBytes: encoded.sizeBytes,
+      },
+      undefined,
+      201
+    );
+  }
+
+  // Mode 3: Standard multipart/form-data upload
   let formData: FormData;
   try {
     formData = await req.formData();

@@ -95,12 +95,20 @@ export default function AdminTagsPage() {
     setUploadingImage(true);
     setAddError(null);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          typeof reader.result === "string"
+            ? resolve(reader.result)
+            : reject(new Error("Could not read image file."));
+        reader.onerror = () => reject(new Error("Could not read image file."));
+        reader.readAsDataURL(file);
+      });
       const res = await fetch("/api/organizer/events/banner", {
         method: "POST",
         credentials: "include",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dataUrl }),
       });
       const json = await res.json();
       if (!res.ok || !json.success || !json.data?.bannerUrl) {
