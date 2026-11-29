@@ -592,8 +592,18 @@ export class BookingService {
       throw new NotFoundError("Booking not found.");
     }
 
+    const scheduleAndDiscount = await getEventScheduleAndDiscount(
+      booking.event.id,
+      booking.event.slug,
+      booking.event.title
+    );
+
     return {
       ...booking,
+      event: {
+        ...booking.event,
+        ticketInstructions: scheduleAndDiscount.ticketInstructions,
+      },
       tickets: booking.tickets.map((t) => ({
         ...t,
         qrPayload:
@@ -688,8 +698,18 @@ export class BookingService {
       throw new NotFoundError("Booking not found.");
     }
 
+    const scheduleAndDiscount = await getEventScheduleAndDiscount(
+      booking.event.id,
+      booking.event.slug,
+      booking.event.title
+    );
+
     return {
       ...booking,
+      event: {
+        ...booking.event,
+        ticketInstructions: scheduleAndDiscount.ticketInstructions,
+      },
       tickets: booking.tickets.map((t) => ({
         ...t,
         qrPayload:
@@ -1128,8 +1148,18 @@ export class BookingService {
       return ticketIdList.length === 0 || ticketIdList.includes(ticket.id);
     });
 
+    const scheduleAndDiscount = await getEventScheduleAndDiscount(
+      ticket.event.id,
+      ticket.event.slug,
+      ticket.event.title
+    );
+
     return {
       ...ticket,
+      event: {
+        ...ticket.event,
+        ticketInstructions: scheduleAndDiscount.ticketInstructions,
+      },
       activeRefundStatus: activeRefund ? activeRefund.status : null,
       qrPayload:
         ticket.booking.status === BookingStatus.CONFIRMED &&

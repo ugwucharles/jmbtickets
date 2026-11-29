@@ -46,6 +46,7 @@ interface GuestBookingDetail {
     city?: string | null;
     country?: string | null;
     isOnline: boolean;
+    ticketInstructions?: string | null;
   };
   items: Array<{
     id: string;
@@ -489,13 +490,40 @@ function GuestBookingContent() {
                       />
                     </div>
                   )}
+
+                  {ticket.status === "VALID" && (
+                    <div className="pt-3 border-t border-line flex justify-end">
+                      <a
+                        href={`/api/tickets/${encodeURIComponent(ticket.id)}/pdf?token=${encodeURIComponent(token)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-v2 btn-v2--primary btn-v2--sm py-1.5 px-3 text-xs"
+                      >
+                        Download E-Ticket PDF
+                      </a>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
 
-            <p className="text-xs text-ink-muted text-center pt-2">
-              Please present the QR code above at the event entrance. All ticket sales are final and non-refundable.
-            </p>
+            <div className="card-v2 bg-paper-warm p-5 space-y-2 border border-line">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">
+                Important Information — Event Ticket Instructions
+              </p>
+              <ul className="list-disc pl-5 space-y-1 text-xs text-ink-soft">
+                {(
+                  booking.event.ticketInstructions?.trim() ||
+                  "Present your ticket (digital or printed) at the entrance.\nEach ticket is valid for one entry only, unless otherwise stated.\nEnsure your QR code or Ticket ID is visible and undamaged.\nArrive 30–60 minutes before the event starts.\nTickets are non-transferable and non-refundable, except where permitted by the organiser."
+                )
+                  .split(/\r?\n/)
+                  .map((line) => line.replace(/^[•*\-\s]+/, "").trim())
+                  .filter(Boolean)
+                  .map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+              </ul>
+            </div>
           </div>
         )}
       </main>

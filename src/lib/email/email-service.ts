@@ -47,6 +47,8 @@ export interface TicketConfirmationEmailPayload {
   eventEndsAt?: string | null;
   eventVenue: string;
   eventBannerUrl?: string | null;
+  organizerLogoUrl?: string | null;
+  ticketInstructions?: string | null;
   meetingUrl?: string | null;
   websiteTitle?: string | null;
   totalAmount: string;
@@ -239,6 +241,8 @@ export async function generateTicketPdfAttachments(
         eventEndsAt: payload.eventEndsAt,
         eventVenue: payload.eventVenue,
         eventBannerUrl: payload.eventBannerUrl,
+        organizerLogoUrl: payload.organizerLogoUrl,
+        ticketInstructions: payload.ticketInstructions,
         currency: payload.currency,
         totalAmount: payload.totalAmount,
         serviceFee: payload.serviceFee,

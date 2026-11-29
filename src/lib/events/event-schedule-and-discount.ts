@@ -16,10 +16,21 @@ export interface EarlyBirdDiscountConfig {
   endsAt: string;
 }
 
+export const DEFAULT_TICKET_INSTRUCTIONS = [
+  "Present your ticket (digital or printed) at the entrance.",
+  "Each ticket is valid for one entry only, unless otherwise stated.",
+  "Ensure your QR code or Ticket ID is visible and undamaged.",
+  "Arrive 30-60 minutes before the event starts.",
+  "Tickets are non-transferable and non-refundable, except where permitted by the organiser.",
+  "Invalid, duplicated, or altered tickets will not be accepted.",
+  "Keep your ticket confirmation email for reference.",
+].join("\n");
+
 export interface EventScheduleAndDiscount {
   dateType: "single" | "multiple";
   eventDates: EventDateSlot[];
   earlyBirdDiscount: EarlyBirdDiscountConfig | null;
+  ticketInstructions: string | null;
 }
 
 type StoredScheduleDiscountMap = Record<string, EventScheduleAndDiscount>;
@@ -130,10 +141,16 @@ function normalizeStoredEntry(raw: unknown): EventScheduleAndDiscount | null {
     }
   }
 
+  const ticketInstructions =
+    typeof rec.ticketInstructions === "string" && rec.ticketInstructions.trim()
+      ? rec.ticketInstructions.trim().slice(0, 2500)
+      : null;
+
   return {
     dateType: dateType === "multiple" && eventDates.length > 0 ? "multiple" : "single",
     eventDates,
     earlyBirdDiscount,
+    ticketInstructions,
   };
 }
 
@@ -175,6 +192,7 @@ export async function getEventScheduleAndDiscount(
       dateType: "single",
       eventDates: [],
       earlyBirdDiscount: legacyDefault,
+      ticketInstructions: null,
     };
   }
 
@@ -189,6 +207,7 @@ export async function getEventScheduleAndDiscount(
     dateType: stored.dateType,
     eventDates: stored.eventDates,
     earlyBirdDiscount: resolvedEarlyBird,
+    ticketInstructions: stored.ticketInstructions,
   };
 }
 
@@ -198,6 +217,7 @@ export async function setEventScheduleAndDiscount(
     dateType?: "single" | "multiple";
     eventDates?: Array<{ id?: string; startsAt: string; endsAt: string }>;
     earlyBirdDiscount?: EarlyBirdDiscountConfig | null;
+    ticketInstructions?: string | null;
   },
   actorUserId?: string
 ): Promise<EventScheduleAndDiscount> {
@@ -206,6 +226,7 @@ export async function setEventScheduleAndDiscount(
     dateType: "single" as const,
     eventDates: [],
     earlyBirdDiscount: null,
+    ticketInstructions: null,
   };
 
   const nextRaw = {
@@ -215,12 +236,17 @@ export async function setEventScheduleAndDiscount(
       input.earlyBirdDiscount !== undefined
         ? input.earlyBirdDiscount
         : current.earlyBirdDiscount,
+    ticketInstructions:
+      input.ticketInstructions !== undefined
+        ? input.ticketInstructions
+        : current.ticketInstructions,
   };
 
   const normalized = normalizeStoredEntry(nextRaw) ?? {
     dateType: "single" as const,
     eventDates: [],
     earlyBirdDiscount: null,
+    ticketInstructions: null,
   };
 
   all[eventId] = normalized;

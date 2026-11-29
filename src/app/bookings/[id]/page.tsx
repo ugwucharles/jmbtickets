@@ -55,6 +55,7 @@ interface BookingDetail {
     city?: string | null;
     country?: string | null;
     isOnline: boolean;
+    ticketInstructions?: string | null;
   };
   items: Array<{
     id: string;
@@ -765,19 +766,50 @@ function BookingDetailContent({ bookingId }: { bookingId: string }) {
                       </div>
                     )}
 
-                    <div className="pt-3 border-t border-line flex items-center justify-between text-xs">
-                      <div className="text-ink-muted truncate max-w-[60%]">
+                    <div className="pt-3 border-t border-line flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="text-ink-muted truncate max-w-[45%]">
                         {ticket.attendeeName || booking.customerName || "Attendee"}
                       </div>
-                      <Link
-                        href={`/tickets/${ticket.id}`}
-                        className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-3 text-xs"
-                      >
-                        Open Pass →
-                      </Link>
+                      <div className="flex items-center gap-2">
+                        {ticket.status === "VALID" && (
+                          <a
+                            href={`/api/tickets/${encodeURIComponent(ticket.id)}/pdf`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-v2 btn-v2--primary btn-v2--sm py-1 px-3 text-xs"
+                          >
+                            Download PDF
+                          </a>
+                        )}
+                        <Link
+                          href={`/tickets/${ticket.id}`}
+                          className="btn-v2 btn-v2--outline btn-v2--sm py-1 px-3 text-xs"
+                        >
+                          Open Pass →
+                        </Link>
+                      </div>
                     </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Important Information / Event Ticket Instructions */}
+              <div className="card-v2 bg-paper-warm p-5 space-y-2 border border-line">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-ink-muted">
+                  Important Information — Event Ticket Instructions
+                </p>
+                <ul className="list-disc pl-5 space-y-1 text-xs text-ink-soft">
+                  {(
+                    booking.event.ticketInstructions?.trim() ||
+                    "Present your ticket (digital or printed) at the entrance.\nEach ticket is valid for one entry only, unless otherwise stated.\nEnsure your QR code or Ticket ID is visible and undamaged.\nArrive 30–60 minutes before the event starts.\nTickets are non-transferable and non-refundable, except where permitted by the organiser."
+                  )
+                    .split(/\r?\n/)
+                    .map((line) => line.replace(/^[•*\-\s]+/, "").trim())
+                    .filter(Boolean)
+                    .map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                </ul>
               </div>
             </div>
           )}

@@ -212,6 +212,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     dateType,
     eventDates,
     earlyBirdDiscount,
+    ticketInstructions,
     ...eventPayload
   } = eventInput;
 
@@ -239,6 +240,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
             endsAt: earlyBirdDiscount.endsAt || "",
           }
         : null,
+      ticketInstructions: ticketInstructions ?? null,
     },
     admin.id
   );

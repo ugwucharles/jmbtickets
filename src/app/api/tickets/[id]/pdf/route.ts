@@ -11,6 +11,7 @@ import {
 } from "@/lib/api/api-error";
 import { buildTicketQrPayload } from "@/lib/tickets/ticket-issuance-service";
 import { generateLegacyTicketPdf } from "@/lib/tickets/ticket-pdf-generator";
+import { getEventScheduleAndDiscount } from "@/lib/events/event-schedule-and-discount";
 import { fromMinorUnits } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -47,6 +48,7 @@ export const GET = withErrorHandler(
           select: {
             id: true,
             title: true,
+            slug: true,
             startsAt: true,
             endsAt: true,
             venue: true,
@@ -57,6 +59,11 @@ export const GET = withErrorHandler(
             bannerUrl: true,
             organizerId: true,
             feePayer: true,
+            organizer: {
+              select: {
+                logoUrl: true,
+              },
+            },
           },
         },
         booking: {
@@ -140,6 +147,11 @@ export const GET = withErrorHandler(
       : 0;
     const latestPayment = ticket.booking.payments[0];
     const isFree = totalMinor === 0;
+    const scheduleAndDiscount = await getEventScheduleAndDiscount(
+      ticket.event.id,
+      ticket.event.slug,
+      ticket.event.title
+    );
 
     const pdf = await generateLegacyTicketPdf({
       websiteTitle: "JMBTickets",
@@ -153,6 +165,8 @@ export const GET = withErrorHandler(
       eventEndsAt: ticket.event.endsAt.toISOString(),
       eventVenue: venueDisplay,
       eventBannerUrl: ticket.event.bannerUrl,
+      organizerLogoUrl: ticket.event.organizer?.logoUrl || null,
+      ticketInstructions: scheduleAndDiscount.ticketInstructions,
       currency: ticket.booking.currency,
       totalAmount: fromMinorUnits(totalMinor),
       serviceFee: serviceFeeMinor > 0 ? fromMinorUnits(serviceFeeMinor) : null,

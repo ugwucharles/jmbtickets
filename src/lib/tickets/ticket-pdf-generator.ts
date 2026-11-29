@@ -29,6 +29,8 @@ export interface LegacyTicketPdfInput {
   eventEndsAt?: string | null;
   eventVenue: string;
   eventBannerUrl?: string | null;
+  organizerLogoUrl?: string | null;
+  ticketInstructions?: string | null;
   currency: string;
   totalAmount: string;
   serviceFee?: string | null;
@@ -248,13 +250,34 @@ export async function generateLegacyTicketPdf(
   });
   const qrImage = await pdfDoc.embedPng(qrPngBuffer);
 
-  // Embed optional event artwork (flyer)
+  // Embed optional event artwork (flyer) and optional organizer logo
   const artworkImage = await loadArtworkImage(pdfDoc, input.eventBannerUrl);
+  const logoImage = await loadArtworkImage(pdfDoc, input.organizerLogoUrl);
 
   const cardLeft = MARGIN_X;
   const cardWidth = PAGE_WIDTH - MARGIN_X * 2; // 543.28 pt
   const cardRight = cardLeft + cardWidth;
-  const cardTop = PAGE_HEIGHT - MARGIN_TOP;
+  let cardTop = PAGE_HEIGHT - MARGIN_TOP;
+
+  // ── 0. Optional Top Organizer Logo (Legacy `$event->ticket_logo`) ──────
+  if (logoImage) {
+    const logoDims = logoImage.size();
+    const maxLogoH = 42;
+    const maxLogoW = 140;
+    const logoScale = Math.min(
+      maxLogoW / logoDims.width,
+      maxLogoH / logoDims.height
+    );
+    const drawLogoW = logoDims.width * logoScale;
+    const drawLogoH = logoDims.height * logoScale;
+    page.drawImage(logoImage, {
+      x: cardLeft + (cardWidth - drawLogoW) / 2,
+      y: cardTop - drawLogoH,
+      width: drawLogoW,
+      height: drawLogoH,
+    });
+    cardTop -= drawLogoH + 10;
+  }
 
   const leftColWidth = Math.round(cardWidth * 0.4); // ~217 pt
   const rightColWidth = cardWidth - leftColWidth; // ~326 pt
@@ -774,13 +797,115 @@ export async function generateLegacyTicketPdf(
     borderWidth: 1,
   });
 
+  // ── 6. Bottom `.notes` Important Information Box (Legacy `$instructions`) ─
+  const rawInstructions =
+    input.ticketInstructions && input.ticketInstructions.trim()
+      ? input.ticketInstructions.trim()
+      : [
+          "Present your ticket (digital or printed) at the entrance.",
+          "Each ticket is valid for one entry only, unless otherwise stated.",
+          "Ensure your QR code or Ticket ID is visible and undamaged.",
+          "Arrive 30-60 minutes before the event starts.",
+          "Tickets are non-transferable and non-refundable, except where permitted by the organiser.",
+          "Invalid, duplicated, or altered tickets will not be accepted.",
+          "Keep your ticket confirmation email for reference.",
+        ].join("\n");
+
+  const bulletItems = rawInstructions
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[•*\-\s]+/, "").trim())
+    .filter(Boolean);
+
+  const notesInnerW = cardWidth - pad * 2;
+  const noteFontSize = bulletItems.length > 7 ? 7.5 : 8.2;
+  const noteLineH = noteFontSize + 3.5;
+
+  const wrappedBullets: string[][] = bulletItems.map((item) =>
+    wrapText(`- ${item}`, fontRegular, noteFontSize, notesInnerW - 8)
+  );
+  const disclaimerText =
+    "Important Information: JMBTickets is the official ticketing platform and is not the event organiser. For event-related enquiries, please contact the event organiser. For ticketing support, email support@jmbticket.com";
+  const disclaimerLines = wrapText(
+    disclaimerText,
+    fontRegular,
+    7.5,
+    notesInnerW
+  );
+
+  const totalBulletLines = wrappedBullets.reduce(
+    (sum, lines) => sum + lines.length,
+    0
+  );
+  const notesBoxHeight =
+    10 +
+    12 + // IMPORTANT INFORMATION eyebrow
+    13 + // Event Ticket Instructions subtitle
+    totalBulletLines * noteLineH +
+    6 +
+    disclaimerLines.length * 10.5 +
+    10;
+
+  const notesTop = cardBottom - 10;
+  const notesBottom = Math.max(30, notesTop - notesBoxHeight);
+
+  if (notesTop - notesBottom >= 45) {
+    page.drawRectangle({
+      x: cardLeft,
+      y: notesBottom,
+      width: cardWidth,
+      height: notesTop - notesBottom,
+      color: COLOR_PAPER_ALT,
+      borderColor: COLOR_LINE,
+      borderWidth: 1,
+    });
+
+    let nY = notesTop - 13;
+    drawEyebrow("IMPORTANT INFORMATION", cardLeft + pad, nY);
+    nY -= 13;
+    page.drawText("Event Ticket Instructions", {
+      x: cardLeft + pad,
+      y: nY,
+      size: 8.5,
+      font: fontBold,
+      color: COLOR_INK_SOFT,
+    });
+    nY -= 12;
+
+    for (const bulletLines of wrappedBullets) {
+      for (const bLine of bulletLines) {
+        if (nY < notesBottom + 24) break;
+        page.drawText(bLine, {
+          x: cardLeft + pad + 6,
+          y: nY,
+          size: noteFontSize,
+          font: fontRegular,
+          color: COLOR_INK_SOFT,
+        });
+        nY -= noteLineH;
+      }
+    }
+
+    nY -= 3;
+    for (const dLine of disclaimerLines) {
+      if (nY < notesBottom + 6) break;
+      page.drawText(dLine, {
+        x: cardLeft + pad,
+        y: nY,
+        size: 7.5,
+        font: fontRegular,
+        color: COLOR_INK_SOFT,
+      });
+      nY -= 10.5;
+    }
+  }
+
   // Footer note (subtle)
-  const footerText = `${websiteTitle}  |  Booking #${toWinAnsi(input.bookingReference)}`;
-  const footerW = fontRegular.widthOfTextAtSize(footerText, 8);
+  const footerText = `This ticket is valid for one entry. Present the QR code at the door.   |   ${websiteTitle} #${toWinAnsi(input.bookingReference)}`;
+  const footerW = fontRegular.widthOfTextAtSize(footerText, 7.5);
   page.drawText(footerText, {
     x: cardLeft + (cardWidth - footerW) / 2,
-    y: Math.max(18, cardBottom - 20),
-    size: 8,
+    y: Math.max(12, notesBottom - 13),
+    size: 7.5,
     font: fontRegular,
     color: COLOR_INK_SOFT,
   });

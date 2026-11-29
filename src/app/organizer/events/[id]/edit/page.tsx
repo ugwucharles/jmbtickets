@@ -73,6 +73,7 @@ export default function EditEventPage({
   const [earlyBirdType, setEarlyBirdType] = useState<"fixed" | "percentage">("fixed");
   const [earlyBirdAmount, setEarlyBirdAmount] = useState("5000");
   const [earlyBirdEndsAt, setEarlyBirdEndsAt] = useState("");
+  const [ticketInstructions, setTicketInstructions] = useState("");
 
   // Location
   const [isOnline, setIsOnline] = useState(false);
@@ -143,6 +144,7 @@ export default function EditEventPage({
               );
             }
           }
+          setTicketInstructions(ev.ticketInstructions || "");
           setCountdownEnabled(ev.countdownEnabled !== false);
 
           setIsOnline(ev.isOnline || false);
@@ -259,6 +261,7 @@ export default function EditEventPage({
         dateType,
         eventDates: dateType === "multiple" ? normalizedMultiDates : [],
         earlyBirdDiscount: earlyBirdPayload,
+        ticketInstructions: ticketInstructions.trim() || null,
         countdownEnabled: dateType === "multiple" ? false : countdownEnabled,
         isOnline,
         venue: isOnline ? undefined : venue.trim() || undefined,
@@ -709,6 +712,23 @@ export default function EditEventPage({
                 </div>
               </div>
             )}
+
+            <div className="pt-4 border-t border-line space-y-2">
+              <label className="label-v2 text-xs">
+                Ticket Instructions / Gate Rules (Printed on E-Ticket PDF)
+              </label>
+              <p className="text-xs text-ink-muted">
+                Custom entry instructions, dress code, or gate rules printed inside the{" "}
+                <strong className="text-ink">Important Information</strong> box on every customer&apos;s E-Ticket PDF (leave blank to use default instructions).
+              </p>
+              <textarea
+                rows={4}
+                value={ticketInstructions}
+                onChange={(e) => setTicketInstructions(e.target.value)}
+                placeholder={`• Present your ticket (digital or printed) at the entrance.\n• Arrive 30–60 minutes before the event starts.\n• Dress code / special gate instructions...`}
+                className="field-v2 bg-paper text-xs"
+              />
+            </div>
           </div>
 
           {/* Section 3: Location / Stream */}

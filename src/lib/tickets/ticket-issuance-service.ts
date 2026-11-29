@@ -16,6 +16,7 @@ import {
   enqueueAndDispatchTicketEmail,
   EmailProvider,
 } from "@/lib/email/email-service";
+import { getEventScheduleAndDiscount } from "@/lib/events/event-schedule-and-discount";
 
 export function buildTicketQrPayload(ticket: {
   ticketNumber: string;
@@ -98,6 +99,11 @@ export class TicketIssuanceService {
                 onlineStreamUrl: true,
                 bannerUrl: true,
                 feePayer: true,
+                organizer: {
+                  select: {
+                    logoUrl: true,
+                  },
+                },
               },
             },
             payments: {
@@ -347,6 +353,11 @@ export class TicketIssuanceService {
           : 0;
         const latestPayment = issuedResult.booking.payments?.[0];
         const isFree = totalMinor === 0;
+        const scheduleAndDiscount = await getEventScheduleAndDiscount(
+          issuedResult.booking.event.id,
+          issuedResult.booking.event.slug,
+          issuedResult.booking.event.title
+        );
 
         emailDispatchResult = await enqueueAndDispatchTicketEmail(
           {
@@ -364,6 +375,9 @@ export class TicketIssuanceService {
             eventEndsAt: issuedResult.booking.event.endsAt.toISOString(),
             eventVenue: venueDisplay,
             eventBannerUrl: issuedResult.booking.event.bannerUrl,
+            organizerLogoUrl:
+              issuedResult.booking.event.organizer?.logoUrl || null,
+            ticketInstructions: scheduleAndDiscount.ticketInstructions,
             meetingUrl: issuedResult.booking.event.isOnline
               ? issuedResult.booking.event.onlineStreamUrl?.trim() || null
               : null,

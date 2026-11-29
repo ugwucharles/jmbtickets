@@ -96,6 +96,7 @@ export const PATCH = withErrorHandler(
       dateType,
       eventDates,
       earlyBirdDiscount,
+      ticketInstructions,
       ...updatePayload
     } = validated;
 
@@ -115,7 +116,8 @@ export const PATCH = withErrorHandler(
     const scheduleAndDiscount =
       dateType !== undefined ||
       eventDates !== undefined ||
-      earlyBirdDiscount !== undefined
+      earlyBirdDiscount !== undefined ||
+      ticketInstructions !== undefined
         ? await setEventScheduleAndDiscount(
             updated.id,
             {
@@ -132,6 +134,9 @@ export const PATCH = withErrorHandler(
                         }
                       : null,
                   }
+                : {}),
+              ...(ticketInstructions !== undefined
+                ? { ticketInstructions }
                 : {}),
             },
             user.id

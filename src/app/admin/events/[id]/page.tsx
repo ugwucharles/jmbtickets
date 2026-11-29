@@ -56,6 +56,7 @@ interface AdminEventDetail {
     amount: number;
     endsAt: string;
   } | null;
+  ticketInstructions?: string | null;
   countdownEnabled?: boolean;
   bannerUrl?: string | null;
   currency: string;
@@ -128,6 +129,7 @@ export default function AdminEventManagePage({
   const [earlyBirdType, setEarlyBirdType] = useState<"fixed" | "percentage">("fixed");
   const [earlyBirdAmount, setEarlyBirdAmount] = useState("5000");
   const [earlyBirdEndsAt, setEarlyBirdEndsAt] = useState("");
+  const [ticketInstructions, setTicketInstructions] = useState("");
   const [countdownEnabled, setCountdownEnabled] = useState(true);
   const [bannerUrl, setBannerUrl] = useState("");
   const [bannerUploading, setBannerUploading] = useState(false);
@@ -203,6 +205,7 @@ export default function AdminEventManagePage({
     } else {
       setEarlyBirdEnabled(false);
     }
+    setTicketInstructions(ev.ticketInstructions || "");
     setCountdownEnabled(ev.countdownEnabled !== false);
     setBannerUrl(ev.bannerUrl || "");
   }, []);
@@ -328,6 +331,7 @@ export default function AdminEventManagePage({
             ? fromLagosDatetimeLocal(earlyBirdEndsAt)
             : resolvedStartsAtIso || event.startsAt,
         },
+        ticketInstructions: ticketInstructions.trim() || null,
         countdownEnabled: dateType === "multiple" ? false : countdownEnabled,
         bannerUrl: bannerUrl.trim() || null,
       };
@@ -1002,6 +1006,22 @@ export default function AdminEventManagePage({
                     onChange={(e) => setDescription(e.target.value)}
                     className="field-v2 bg-paper text-sm"
                   />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="label-v2 text-xs">
+                    Ticket Instructions / Gate Rules (Printed on E-Ticket PDF)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={ticketInstructions}
+                    onChange={(e) => setTicketInstructions(e.target.value)}
+                    placeholder={`• Present your ticket (digital or printed) at the entrance.\n• Arrive 30–60 minutes before the event starts.\n• Dress code / special gate instructions...`}
+                    className="field-v2 bg-paper text-xs"
+                  />
+                  <p className="text-[11px] text-ink-muted mt-1">
+                    Printed inside the &ldquo;Important Information&rdquo; box at the bottom of every customer&apos;s E-Ticket PDF (leave blank for default instructions).
+                  </p>
                 </div>
 
                 <div className="sm:col-span-2">

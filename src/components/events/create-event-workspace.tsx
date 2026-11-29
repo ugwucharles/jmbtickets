@@ -203,6 +203,7 @@ export function CreateEventWorkspace({
   >("fixed");
   const [earlyBirdAmount, setEarlyBirdAmount] = useState<number>(2000);
   const [earlyBirdEndsAt, setEarlyBirdEndsAt] = useState("");
+  const [ticketInstructions, setTicketInstructions] = useState("");
 
   const addDateSlotRow = () => {
     setMultipleDates((prev) => [...prev, { startsAt: "", endsAt: "" }]);
@@ -442,6 +443,7 @@ export function CreateEventWorkspace({
                 amount: 0,
                 endsAt: "",
               },
+        ticketInstructions: ticketInstructions.trim() || null,
         isOnline,
         venue: isOnline ? undefined : venue.trim() || undefined,
         address: isOnline ? undefined : address.trim() || undefined,
@@ -1398,6 +1400,24 @@ export function CreateEventWorkspace({
               )}
             </div>
           )}
+
+          {/* Ticket Instructions / Gate Rules (Printed on E-Ticket PDF & Confirmation) */}
+          <div className="pt-4 border-t border-line space-y-2">
+            <label className="label-v2 mb-0.5">
+              Ticket Instructions / Gate Rules (Optional — Printed on E-Ticket PDF)
+            </label>
+            <p className="text-xs text-ink-muted">
+              Add custom entry instructions, dress code, arrival time, or gate rules. These are printed in the{" "}
+              <strong className="text-ink">Important Information</strong> box at the bottom of every customer&apos;s E-Ticket PDF (leave blank to use the standard JMBTickets entry instructions).
+            </p>
+            <textarea
+              rows={4}
+              value={ticketInstructions}
+              onChange={(e) => setTicketInstructions(e.target.value)}
+              placeholder={`• Present your ticket (digital or printed) at the entrance.\n• Arrive 30–60 minutes before the event starts.\n• Dress code / special gate instructions...`}
+              className="field-v2 bg-paper text-xs"
+            />
+          </div>
         </div>
 
         {/* Action Bar */}

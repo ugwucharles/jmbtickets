@@ -40,6 +40,7 @@ interface TicketPass {
     city?: string | null;
     country?: string | null;
     isOnline: boolean;
+    ticketInstructions?: string | null;
   };
 }
 
@@ -228,6 +229,37 @@ export default function IndividualTicketPassPage({
                 <span className="text-ink-muted">Signing Key ID</span>
                 <span className="font-mono text-ink-muted">{ticket.keyId}</span>
               </div>
+            </div>
+
+            {ticket.status === "VALID" && (
+              <div className="pt-3 border-t border-line flex justify-center">
+                <a
+                  href={`/api/tickets/${encodeURIComponent(ticket.id)}/pdf`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-v2 btn-v2--primary btn-v2--sm w-full justify-center"
+                >
+                  Download Printable E-Ticket PDF
+                </a>
+              </div>
+            )}
+
+            <div className="p-3.5 rounded-sm bg-paper-warm border border-line text-left space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-ink-muted">
+                Important Information
+              </p>
+              <ul className="list-disc pl-4 space-y-1 text-[11px] text-ink-soft">
+                {(
+                  ticket.event.ticketInstructions?.trim() ||
+                  "Present your ticket (digital or printed) at the entrance.\nEach ticket is valid for one entry only, unless otherwise stated.\nEnsure your QR code or Ticket ID is visible and undamaged.\nArrive 30–60 minutes before the event starts."
+                )
+                  .split(/\r?\n/)
+                  .map((line) => line.replace(/^[•*\-\s]+/, "").trim())
+                  .filter(Boolean)
+                  .map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+              </ul>
             </div>
           </div>
         </div>

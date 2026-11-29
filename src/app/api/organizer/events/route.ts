@@ -119,6 +119,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     dateType,
     eventDates,
     earlyBirdDiscount,
+    ticketInstructions,
     ...eventPayload
   } = validated;
 
@@ -148,6 +149,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
             endsAt: earlyBirdDiscount.endsAt || "",
           }
         : null,
+      ticketInstructions: ticketInstructions ?? null,
     },
     user.id
   );

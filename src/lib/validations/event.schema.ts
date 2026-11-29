@@ -161,6 +161,7 @@ export const eventBaseSchema = z.object({
   dateType: z.enum(["single", "multiple"]).optional(),
   eventDates: z.array(eventDateSlotSchema).max(60).optional(),
   earlyBirdDiscount: earlyBirdDiscountInputSchema,
+  ticketInstructions: z.string().trim().max(2500).optional().nullable(),
   ticketTypes: z.array(ticketTypeInputSchema).optional(),
 }).strict();
 
@@ -232,6 +233,7 @@ export const updateEventSchema = z
     dateType: z.enum(["single", "multiple"]).optional(),
     eventDates: z.array(eventDateSlotSchema).max(60).optional(),
     earlyBirdDiscount: earlyBirdDiscountInputSchema,
+    ticketInstructions: z.string().trim().max(2500).optional().nullable(),
     ticketTypes: z.array(ticketTypeInputSchema).optional(),
   })
   .strict()
