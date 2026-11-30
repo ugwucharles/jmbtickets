@@ -327,7 +327,7 @@ export function PublicEventDetailClient({
         {/* Hero Card */}
         <div className="card-v2 overflow-hidden bg-paper shadow-sm">
           {event.bannerUrl && (
-            <div className="h-64 sm:h-96 w-full bg-paper-deep relative overflow-hidden border-b border-line">
+            <div className="w-full bg-paper-warm p-3 sm:p-5 border-b border-line flex justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 key={event.bannerUrl}
@@ -335,7 +335,7 @@ export function PublicEventDetailClient({
                 alt={event.title}
                 fetchPriority="high"
                 decoding="async"
-                className="w-full h-full object-cover"
+                className="w-full max-w-3xl h-auto max-h-[82vh] object-contain rounded-sm"
               />
             </div>
           )}
