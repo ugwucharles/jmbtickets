@@ -253,7 +253,7 @@ export default function EditEventPage({
         category,
         description: description.trim() || undefined,
         bannerUrl: bannerUrl.trim() ? bannerUrl.trim() : null,
-        ...(initialStatus === "DRAFT" ? { feePayer } : {}),
+        feePayer,
         currency,
         status,
         startsAt: resolvedStartsAtIso,
@@ -418,8 +418,7 @@ export default function EditEventPage({
                       e.target.value as "CUSTOMER_PAYS" | "ORGANIZER_PAYS"
                     )
                   }
-                  disabled={initialStatus !== "DRAFT"}
-                  className="field-v2 bg-paper disabled:opacity-60"
+                  className="field-v2 bg-paper"
                 >
                   <option value="CUSTOMER_PAYS">
                     Customer Pays Fee (Ticket Price + 5% + ₦100 per paid ticket)
@@ -428,11 +427,9 @@ export default function EditEventPage({
                     Organizer Pays Fee (5% + ₦100 deducted from organizer proceeds)
                   </option>
                 </select>
-                {initialStatus !== "DRAFT" && (
-                  <p className="text-[11px] text-ink-muted mt-1">
-                    Fee-payer selection is locked after an event is published.
-                  </p>
-                )}
+                <p className="text-[11px] text-ink-muted mt-1">
+                  Changes apply immediately to all new ticket bookings.
+                </p>
               </div>
 
               <div className="sm:col-span-2">

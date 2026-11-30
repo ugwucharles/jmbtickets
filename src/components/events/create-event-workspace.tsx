@@ -738,7 +738,7 @@ export function CreateEventWorkspace({
                 </button>
               </div>
               <p className="text-[11px] text-ink-muted mt-1.5">
-                Locked once published. Paid tickets must be at least ₦200 (free tickets attract ₦0 commission).
+                Can be changed anytime in Edit Event. Paid tickets must be at least ₦200 (free tickets attract ₦0 commission).
               </p>
             </div>
 

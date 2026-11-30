@@ -112,6 +112,9 @@ export default function AdminEventManagePage({
   const [showEventEditor, setShowEventEditor] = useState(false);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("General");
+  const [feePayer, setFeePayer] = useState<"CUSTOMER_PAYS" | "ORGANIZER_PAYS">(
+    "CUSTOMER_PAYS"
+  );
   const [description, setDescription] = useState("");
   const [venue, setVenue] = useState("");
   const [address, setAddress] = useState("");
@@ -166,6 +169,7 @@ export default function AdminEventManagePage({
   const populateEventForm = useCallback((ev: AdminEventDetail) => {
     setTitle(ev.title);
     setCategory(ev.category || "General");
+    setFeePayer(ev.feePayer || "CUSTOMER_PAYS");
     setDescription(htmlToPlainText(ev.description));
     setVenue(ev.venue || "");
     setAddress(ev.address || "");
@@ -314,6 +318,7 @@ export default function AdminEventManagePage({
       const payload: Record<string, unknown> = {
         title: title.trim(),
         category,
+        feePayer,
         description: description.trim() || null,
         isOnline,
         venue: isOnline ? null : venue.trim() || null,
@@ -710,7 +715,29 @@ export default function AdminEventManagePage({
                   </select>
                 </div>
 
-                <div className="flex items-end pb-2">
+                <div>
+                  <label className="label-v2 text-xs">
+                    Platform Commission Fee Payer
+                  </label>
+                  <select
+                    value={feePayer}
+                    onChange={(e) =>
+                      setFeePayer(
+                        e.target.value as "CUSTOMER_PAYS" | "ORGANIZER_PAYS"
+                      )
+                    }
+                    className="field-v2 bg-paper text-sm"
+                  >
+                    <option value="CUSTOMER_PAYS">
+                      Customer Pays Fee (Ticket Price + 5% + ₦100)
+                    </option>
+                    <option value="ORGANIZER_PAYS">
+                      Organizer Pays Fee (5% + ₦100 deducted from proceeds)
+                    </option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2 flex items-center pb-1">
                   <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
                     <input
                       type="checkbox"

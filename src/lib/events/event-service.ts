@@ -756,17 +756,6 @@ export class EventService {
     await this.assertOrganizerVerifiedAndNotSuspended(existing.organizerId, isSuperAdmin);
     this.assertEventNotAdminSuspended(existing.status, isSuperAdmin, input.status);
 
-    if (
-      input.feePayer !== undefined &&
-      input.feePayer !== existing.feePayer &&
-      existing.status !== EventStatus.DRAFT
-    ) {
-      throw new ConflictError(
-        "Fee-payer selection is locked once an event has been published.",
-        "FEE_PAYER_LOCKED"
-      );
-    }
-
     const effectiveFeePayer = input.feePayer ?? existing.feePayer;
 
     const effectiveStartsAt = input.startsAt
