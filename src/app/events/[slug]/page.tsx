@@ -1,4 +1,5 @@
 import { EventStatus } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import { loadPublicOrCompletedEvent } from "@/lib/events/public-event-loader";
 import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import { isEventCountdownEnabled } from "@/lib/events/event-countdown-settings";
@@ -16,6 +17,24 @@ import {
 } from "@/components/events/public-event-detail-client";
 
 export const revalidate = 30;
+export const dynamicParams = true;
+
+export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
+  try {
+    const events = await prisma.event.findMany({
+      where: {
+        status: EventStatus.PUBLISHED,
+        endsAt: { gte: new Date() },
+      },
+      orderBy: { startsAt: "asc" },
+      take: 30,
+      select: { slug: true },
+    });
+    return events.map((e) => ({ slug: e.slug }));
+  } catch {
+    return [];
+  }
+}
 
 export default async function PublicEventDetailPage({
   params,
