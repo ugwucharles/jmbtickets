@@ -8,7 +8,7 @@ import {
   type PublicEventCardItem,
 } from "@/components/events/public-events-catalog";
 
-export const revalidate = 30;
+export const revalidate = 60;
 
 export default async function PublicEventsPage() {
   let initialEvents: PublicEventCardItem[] = [];

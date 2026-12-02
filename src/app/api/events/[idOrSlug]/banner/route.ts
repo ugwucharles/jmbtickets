@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { EventStatus } from "@prisma/client";
+import { EventStatus, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,6 +10,8 @@ export const dynamic = "force-dynamic";
  * GET /api/events/[idOrSlug]/banner
  * Serves an event's stored base64 flyer image as binary image bytes with
  * aggressive Edge CDN & browser caching (keyed by `?v=<updatedAt>`).
+ * Publicly serves PUBLISHED/COMPLETED events; also allows authenticated
+ * admins or the event's owning organizer to load DRAFT/SUSPENDED banners.
  */
 export async function GET(
   req: NextRequest,
@@ -23,15 +26,37 @@ export async function GET(
 
   const event = await prisma.event.findFirst({
     where: {
-      status: { in: [EventStatus.PUBLISHED, EventStatus.COMPLETED] },
       OR: [{ slug: identifier }, { id: identifier }],
     },
     select: {
+      status: true,
+      organizerId: true,
       bannerUrl: true,
     },
   });
 
-  const rawBanner = event?.bannerUrl?.trim();
+  if (!event) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
+
+  const isPublic =
+    event.status === EventStatus.PUBLISHED ||
+    event.status === EventStatus.COMPLETED;
+
+  if (!isPublic) {
+    const user = await getCurrentUser();
+    const canViewDraft =
+      user &&
+      (user.role === UserRole.SUPER_ADMIN ||
+        user.role === UserRole.ADMIN ||
+        (user.organizerProfile &&
+          user.organizerProfile.id === event.organizerId));
+    if (!canViewDraft) {
+      return new NextResponse("Not Found", { status: 404 });
+    }
+  }
+
+  const rawBanner = event.bannerUrl?.trim();
   if (!rawBanner) {
     return new NextResponse("Not Found", { status: 404 });
   }
@@ -54,7 +79,9 @@ export async function GET(
         "Content-Type": mime,
         "Content-Length": String(buf.byteLength),
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": hasVersion
+        "Cache-Control": !isPublic
+          ? "private, no-store, max-age=0"
+          : hasVersion
           ? "public, max-age=31536000, s-maxage=31536000, immutable"
           : "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400",
       },

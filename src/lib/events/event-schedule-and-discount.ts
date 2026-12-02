@@ -154,13 +154,28 @@ function normalizeStoredEntry(raw: unknown): EventScheduleAndDiscount | null {
   };
 }
 
-async function loadAllStoredScheduleDiscounts(): Promise<StoredScheduleDiscountMap> {
+const SCHEDULE_CACHE_TTL_MS = 30_000;
+let cachedScheduleMap: StoredScheduleDiscountMap | null = null;
+let cachedScheduleAt = 0;
+
+async function loadAllStoredScheduleDiscounts(
+  bypassCache = false
+): Promise<StoredScheduleDiscountMap> {
+  if (
+    !bypassCache &&
+    cachedScheduleMap &&
+    Date.now() - cachedScheduleAt < SCHEDULE_CACHE_TTL_MS
+  ) {
+    return cachedScheduleMap;
+  }
   try {
     const setting = await prisma.platformSetting.findUnique({
       where: { key: EVENT_SCHEDULE_DISCOUNT_SETTING_KEY },
       select: { value: true },
     });
     if (!setting?.value || typeof setting.value !== "object" || Array.isArray(setting.value)) {
+      cachedScheduleMap = {};
+      cachedScheduleAt = Date.now();
       return {};
     }
     const map: StoredScheduleDiscountMap = {};
@@ -172,6 +187,8 @@ async function loadAllStoredScheduleDiscounts(): Promise<StoredScheduleDiscountM
         map[eventId] = normalized;
       }
     }
+    cachedScheduleMap = map;
+    cachedScheduleAt = Date.now();
     return map;
   } catch {
     return {};
@@ -221,7 +238,7 @@ export async function setEventScheduleAndDiscount(
   },
   actorUserId?: string
 ): Promise<EventScheduleAndDiscount> {
-  const all = await loadAllStoredScheduleDiscounts();
+  const all = { ...(await loadAllStoredScheduleDiscounts(true)) };
   const current = all[eventId] ?? {
     dateType: "single" as const,
     eventDates: [],
@@ -265,6 +282,9 @@ export async function setEventScheduleAndDiscount(
       updatedById: actorUserId || null,
     },
   });
+
+  cachedScheduleMap = all;
+  cachedScheduleAt = Date.now();
 
   return normalized;
 }

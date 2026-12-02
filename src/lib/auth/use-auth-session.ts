@@ -22,7 +22,7 @@ export interface AuthSessionUser {
 }
 
 const AUTH_CHANGED_EVENT = "jmbticket:auth-changed";
-const SESSION_CACHE_TTL_MS = 30_000;
+const SESSION_CACHE_TTL_MS = 120_000;
 
 interface SessionSnapshot {
   user: AuthSessionUser | null;

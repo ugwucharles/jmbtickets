@@ -1,25 +1,10 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { loadPublicOrCompletedEvent } from "@/lib/events/public-event-loader";
 import { formatEventDate, formatEventTime } from "@/lib/format";
 
 const DEFAULT_SITE_URL = "https://www.jmbticket.com";
 
-async function resolvePublicSiteUrl(): Promise<string> {
-  try {
-    const h = await headers();
-    const host = (h.get("x-forwarded-host") || h.get("host") || "").trim();
-    if (
-      host &&
-      !host.startsWith("localhost") &&
-      !host.startsWith("127.0.0.1") &&
-      !host.endsWith(".vercel.app")
-    ) {
-      return `https://${host}`;
-    }
-  } catch {
-    // ignore outside request scope
-  }
+function resolvePublicSiteUrl(): string {
   const envUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
   if (envUrl && !envUrl.includes(".vercel.app") && !envUrl.includes("localhost")) {
     return envUrl;
@@ -61,7 +46,7 @@ export async function generateMetadata({
       };
     }
 
-    const siteUrl = await resolvePublicSiteUrl();
+    const siteUrl = resolvePublicSiteUrl();
     const eventUrl = `${siteUrl}/events/${encodeURIComponent(event.slug)}`;
     const version = event.updatedAt.getTime();
     const ogImageUrl = `${siteUrl}/api/events/${encodeURIComponent(

@@ -21,6 +21,8 @@ import {
 import { DEFAULT_CURRENCY, SUPPORTED_CURRENCIES } from "@/constants";
 import { normalizePriceDecimalString } from "@/lib/utils";
 import { validateUploadedBannerDataUrl } from "@/lib/events/banner-image";
+import { fetchBannerUrlHints } from "@/lib/events/banner-hint-query";
+import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import {
   calculateSingleTicketBreakdown,
   majorToKoboBigInt,
@@ -148,13 +150,30 @@ export class EventService {
         : {}),
     };
 
-    const [events, total] = await Promise.all([
+    const [rawEvents, total] = await Promise.all([
       prisma.event.findMany({
         where,
         skip,
         take: pageSize,
         orderBy: { startsAt: "asc" },
-        include: {
+        select: {
+          id: true,
+          organizerId: true,
+          title: true,
+          slug: true,
+          category: true,
+          venue: true,
+          address: true,
+          city: true,
+          country: true,
+          isOnline: true,
+          startsAt: true,
+          endsAt: true,
+          status: true,
+          feePayer: true,
+          currency: true,
+          createdAt: true,
+          updatedAt: true,
           organizer: {
             select: {
               id: true,
@@ -180,6 +199,18 @@ export class EventService {
       prisma.event.count({ where }),
     ]);
 
+    const bannerHints = await fetchBannerUrlHints(rawEvents.map((e) => e.id));
+    const events = rawEvents.map((ev) => {
+      const existingBanner = (ev as { bannerUrl?: string | null }).bannerUrl;
+      const hint = bannerHints.has(ev.id)
+        ? bannerHints.get(ev.id) ?? null
+        : existingBanner ?? null;
+      return {
+        ...ev,
+        bannerUrl: toPublicBannerUrl(hint, ev.slug, ev.updatedAt),
+      };
+    });
+
     return {
       events,
       meta: {
@@ -199,7 +230,7 @@ export class EventService {
     const now = new Date();
     const take = Math.min(24, Math.max(1, limit));
 
-    return prisma.event.findMany({
+    const rawEvents = await prisma.event.findMany({
       where: {
         OR: [
           { status: EventStatus.COMPLETED },
@@ -218,10 +249,19 @@ export class EventService {
         venue: true,
         city: true,
         isOnline: true,
-        bannerUrl: true,
         updatedAt: true,
       },
     });
+
+    const bannerHints = await fetchBannerUrlHints(rawEvents.map((e) => e.id));
+    return rawEvents.map((ev) => ({
+      ...ev,
+      bannerUrl: toPublicBannerUrl(
+        bannerHints.get(ev.id) ?? null,
+        ev.slug,
+        ev.updatedAt
+      ),
+    }));
   }
 
   /**
@@ -301,7 +341,22 @@ export class EventService {
         where: { organizerId },
         take: 5,
         orderBy: { createdAt: "desc" },
-        include: {
+        select: {
+          id: true,
+          organizerId: true,
+          title: true,
+          slug: true,
+          category: true,
+          venue: true,
+          city: true,
+          isOnline: true,
+          startsAt: true,
+          endsAt: true,
+          status: true,
+          feePayer: true,
+          currency: true,
+          createdAt: true,
+          updatedAt: true,
           ticketTypes: {
             select: {
               totalCapacity: true,
@@ -312,6 +367,18 @@ export class EventService {
         },
       }),
     ]);
+
+    const recentHints = await fetchBannerUrlHints(
+      recentEvents.map((e) => e.id)
+    );
+    const enrichedRecentEvents = recentEvents.map((ev) => ({
+      ...ev,
+      bannerUrl: toPublicBannerUrl(
+        recentHints.get(ev.id) ?? null,
+        ev.slug,
+        ev.updatedAt
+      ),
+    }));
 
     const counts = countRows[0] ?? {
       totalEvents: 0,
@@ -325,7 +392,7 @@ export class EventService {
       publishedEvents: Number(counts.publishedEvents ?? 0),
       draftEvents: Number(counts.draftEvents ?? 0),
       upcomingEvents: Number(counts.upcomingEvents ?? 0),
-      recentEvents,
+      recentEvents: enrichedRecentEvents,
     };
   }
 
@@ -363,13 +430,30 @@ export class EventService {
         : {}),
     };
 
-    const [events, total] = await Promise.all([
+    const [rawEvents, total] = await Promise.all([
       prisma.event.findMany({
         where,
         skip,
         take: pageSize,
         orderBy: { createdAt: "desc" },
-        include: {
+        select: {
+          id: true,
+          organizerId: true,
+          title: true,
+          slug: true,
+          category: true,
+          venue: true,
+          address: true,
+          city: true,
+          country: true,
+          isOnline: true,
+          startsAt: true,
+          endsAt: true,
+          status: true,
+          feePayer: true,
+          currency: true,
+          createdAt: true,
+          updatedAt: true,
           ticketTypes: {
             select: {
               id: true,
@@ -391,6 +475,16 @@ export class EventService {
       }),
       prisma.event.count({ where }),
     ]);
+
+    const bannerHints = await fetchBannerUrlHints(rawEvents.map((e) => e.id));
+    const events = rawEvents.map((ev) => ({
+      ...ev,
+      bannerUrl: toPublicBannerUrl(
+        bannerHints.get(ev.id) ?? null,
+        ev.slug,
+        ev.updatedAt
+      ),
+    }));
 
     return {
       events,

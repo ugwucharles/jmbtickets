@@ -15,6 +15,8 @@ import {
   type PublicEventDetail,
 } from "@/components/events/public-event-detail-client";
 
+export const revalidate = 30;
+
 export default async function PublicEventDetailPage({
   params,
 }: {

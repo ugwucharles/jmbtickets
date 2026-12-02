@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/navbar";
 import { EventCountdown } from "@/components/events/event-countdown";
@@ -100,24 +101,6 @@ export function PublicEventsCatalog({
 
   const isFirstRunRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
-
-  // Refresh live admin-added categories immediately even during ISR window
-  useEffect(() => {
-    fetch("/api/categories", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (
-          json?.success &&
-          Array.isArray(json.data?.categories) &&
-          json.data.categories.length > 0
-        ) {
-          setCategories((prev) =>
-            mergeUniqueCategories([json.data.categories as string[], prev])
-          );
-        }
-      })
-      .catch(() => undefined);
-  }, []);
 
   const handleUrlSync = useCallback((urlSearch: string, urlCategory: string) => {
     setSearch(urlSearch);
@@ -279,7 +262,7 @@ export function PublicEventsCatalog({
           </div>
         ) : events.length > 0 ? (
           <div className="flex gap-6 overflow-x-auto pb-6 pt-2 snap-x snap-mandatory scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
-            {events.map((event) => {
+            {events.map((event, idx) => {
               const prices = event.ticketTypes.map((t) => parseFloat(t.price));
               const lowestPrice =
                 prices.length > 0 ? Math.min(...prices) : null;
@@ -290,6 +273,11 @@ export function PublicEventsCatalog({
               );
               const isSoldOut =
                 totalAvailable === 0 && event.ticketTypes.length > 0;
+              const isStaticLocalImg = Boolean(
+                event.bannerUrl &&
+                  event.bannerUrl.startsWith("/") &&
+                  !event.bannerUrl.startsWith("/api/")
+              );
 
               return (
                 <Link
@@ -299,15 +287,28 @@ export function PublicEventsCatalog({
                 >
                   {/* Full Card Banner Image */}
                   {event.bannerUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      key={event.bannerUrl}
-                      src={event.bannerUrl}
-                      alt={event.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
-                    />
+                    isStaticLocalImg ? (
+                      <Image
+                        key={event.bannerUrl}
+                        src={event.bannerUrl}
+                        alt={event.title}
+                        fill
+                        sizes="(max-width: 640px) 290px, 350px"
+                        quality={78}
+                        priority={idx < 3}
+                        className="object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
+                      />
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        key={event.bannerUrl}
+                        src={event.bannerUrl}
+                        alt={event.title}
+                        loading={idx < 3 ? "eager" : "lazy"}
+                        decoding="async"
+                        className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
+                      />
+                    )
                   ) : (
                     <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-plate to-plate-alt flex items-center justify-center text-5xl opacity-40">
                       🎟️

@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { requireSuperAdminRole } from "@/lib/auth/authorization";
 import { requireValidOrigin } from "@/lib/auth/csrf";
 import { EventService } from "@/lib/events/event-service";
+import { fetchBannerUrlHints } from "@/lib/events/banner-hint-query";
+import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import { setEventCountdownEnabled } from "@/lib/events/event-countdown-settings";
 import { setEventScheduleAndDiscount } from "@/lib/events/event-schedule-and-discount";
 import { createEventSchema } from "@/lib/validations/event.schema";
@@ -100,7 +102,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
         venue: true,
         city: true,
         isOnline: true,
-        bannerUrl: true,
+        updatedAt: true,
         currency: true,
         feePayer: true,
         organizer: {
@@ -135,7 +137,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
   ]);
 
   // Sort PUBLISHED events first (soonest upcoming first), then DRAFT/SUSPENDED, then COMPLETED/CANCELLED/ARCHIVED (most recent first)
-  const events = rawEvents
+  const pagedEvents = rawEvents
     .sort((a, b) => {
       const rankDiff = STATUS_SORT_PRIORITY[a.status] - STATUS_SORT_PRIORITY[b.status];
       if (rankDiff !== 0) return rankDiff;
@@ -144,6 +146,16 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
       return a.status === EventStatus.PUBLISHED ? aTime - bTime : bTime - aTime;
     })
     .slice(skip, skip + pageSize);
+
+  const bannerHints = await fetchBannerUrlHints(pagedEvents.map((e) => e.id));
+  const events = pagedEvents.map((ev) => ({
+    ...ev,
+    bannerUrl: toPublicBannerUrl(
+      bannerHints.get(ev.id) ?? null,
+      ev.slug,
+      ev.updatedAt
+    ),
+  }));
 
   const res = apiSuccess(events, {
     page,

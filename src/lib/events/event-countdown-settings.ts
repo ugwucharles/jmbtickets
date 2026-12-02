@@ -2,6 +2,10 @@ import { prisma } from "@/lib/prisma";
 
 export const COUNTDOWN_DISABLED_SETTING_KEY = "event_countdown_disabled_ids";
 
+const CACHE_TTL_MS = 30_000;
+let cachedDisabledIds: Set<string> | null = null;
+let cachedAt = 0;
+
 function parseIdSet(value: unknown): Set<string> {
   const result = new Set<string>();
   if (!Array.isArray(value)) return result;
@@ -18,12 +22,18 @@ function parseIdSet(value: unknown): Set<string> {
  * Events not in this set default to countdown enabled (true).
  */
 export async function getCountdownDisabledEventIds(): Promise<Set<string>> {
+  if (cachedDisabledIds && Date.now() - cachedAt < CACHE_TTL_MS) {
+    return new Set(cachedDisabledIds);
+  }
   try {
     const setting = await prisma.platformSetting.findUnique({
       where: { key: COUNTDOWN_DISABLED_SETTING_KEY },
       select: { value: true },
     });
-    return parseIdSet(setting?.value);
+    const parsed = parseIdSet(setting?.value);
+    cachedDisabledIds = parsed;
+    cachedAt = Date.now();
+    return new Set(parsed);
   } catch {
     return new Set<string>();
   }
@@ -39,6 +49,8 @@ export async function setEventCountdownEnabled(
   enabled: boolean,
   actorUserId?: string
 ): Promise<boolean> {
+  cachedDisabledIds = null;
+  cachedAt = 0;
   const disabled = await getCountdownDisabledEventIds();
   const changed = enabled ? disabled.delete(eventId) : !disabled.has(eventId);
 
@@ -66,6 +78,9 @@ export async function setEventCountdownEnabled(
       updatedById: actorUserId || null,
     },
   });
+
+  cachedDisabledIds = new Set(disabled);
+  cachedAt = Date.now();
 
   return enabled;
 }

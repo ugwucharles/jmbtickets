@@ -14,7 +14,7 @@ import {
 } from "@/config/wristbands";
 import { formatEventDate, formatEventTime } from "@/lib/format";
 
-export const revalidate = 60;
+export const revalidate = 120;
 
 const LAGOS_ISLAND_FALLBACK_COVER = encodeURI(
   "/lagos island pictures/WhatsApp Image 2026-11-26 at 11.07.28 PM (2).jpeg"
@@ -176,6 +176,8 @@ export default async function HomePage() {
               src="/images/hero-bg.jpg"
               alt="JMBTicket Live Concert Stage"
               fill
+              sizes="100vw"
+              quality={78}
               className="object-cover object-center"
               priority
             />
@@ -258,7 +260,7 @@ export default async function HomePage() {
 
             {/* Mobile Horizontal Swipe / Desktop 3-Column Grid (Zero Scrollbar) */}
             <div className="flex gap-6 overflow-x-auto pb-4 pt-1 snap-x snap-mandatory scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0 lg:grid lg:grid-cols-3 lg:overflow-visible lg:pb-0">
-              {displayEvents.map((event) => {
+              {displayEvents.map((event, idx) => {
                 const prices =
                   event.ticketTypes?.map((t) =>
                     typeof t.price === "string" ? parseFloat(t.price) : Number(t.price)
@@ -267,6 +269,11 @@ export default async function HomePage() {
                 const totalAvailable =
                   event.ticketTypes?.reduce((acc, t) => acc + (t.availableCapacity || 0), 0) ?? 1;
                 const isSoldOut = totalAvailable === 0;
+                const isStaticLocalImg = Boolean(
+                  event.bannerUrl &&
+                    event.bannerUrl.startsWith("/") &&
+                    !event.bannerUrl.startsWith("/api/")
+                );
 
                 return (
                   <Link
@@ -276,12 +283,26 @@ export default async function HomePage() {
                   >
                     {/* Full Card Banner Image */}
                     {event.bannerUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={event.bannerUrl}
-                        alt={event.title}
-                        className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
-                      />
+                      isStaticLocalImg ? (
+                        <Image
+                          src={event.bannerUrl}
+                          alt={event.title}
+                          fill
+                          sizes="(max-width: 640px) 290px, (max-width: 1024px) 350px, 33vw"
+                          quality={78}
+                          priority={idx < 2}
+                          className="object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
+                        />
+                      ) : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={event.bannerUrl}
+                          alt={event.title}
+                          loading={idx < 2 ? "eager" : "lazy"}
+                          decoding="async"
+                          className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
+                        />
+                      )
                     ) : (
                       <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-plate to-plate-alt flex items-center justify-center text-5xl opacity-40">
                         🎟️
@@ -481,6 +502,7 @@ export default async function HomePage() {
               alt="Packed JMBTicket live event crowd under golden festival lights"
               fill
               sizes="100vw"
+              quality={75}
               className="object-cover object-center"
             />
             <div className="absolute inset-0 bg-black/55" />
@@ -544,12 +566,25 @@ export default async function HomePage() {
                   className="group relative rounded-2xl overflow-hidden w-[290px] sm:w-[320px] md:w-[350px] aspect-[4/5] flex-shrink-0 snap-start border border-line-strong shadow-subtle flex flex-col justify-end select-none cursor-default"
                 >
                   {/* Card Image */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={event.image}
-                    alt={event.title}
-                    className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                  />
+                  {event.image.startsWith("/") && !event.image.startsWith("/api/") ? (
+                    <Image
+                      src={event.image}
+                      alt={event.title}
+                      fill
+                      sizes="(max-width: 640px) 290px, 350px"
+                      quality={75}
+                      className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                    />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={event.image}
+                      alt={event.title}
+                      loading="lazy"
+                      decoding="async"
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                    />
+                  )}
 
                   {/* Tix Africa style dark overlay: sits above flyer, under all text */}
                   <div
@@ -674,12 +709,25 @@ export default async function HomePage() {
                   className="card-v2 overflow-hidden bg-paper-alt flex flex-col"
                 >
                   <div className="relative aspect-[4/3] w-full bg-paper-deep overflow-hidden border-b border-line">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={product.image}
-                      alt={product.name}
-                      className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
-                    />
+                    {product.image.startsWith("/") && !product.image.startsWith("/api/") ? (
+                      <Image
+                        src={product.image}
+                        alt={product.name}
+                        fill
+                        sizes="(max-width: 768px) 100vw, 33vw"
+                        quality={75}
+                        className="object-cover hover:scale-105 transition-transform duration-500"
+                      />
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={product.image}
+                        alt={product.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
+                      />
+                    )}
                   </div>
                   <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
                     <div className="space-y-2">

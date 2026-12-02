@@ -137,13 +137,29 @@ export function toSerializableWristbandProduct(
   };
 }
 
-export async function getCustomWristbandProducts(): Promise<WristbandProduct[]> {
+const WRISTBAND_CACHE_TTL_MS = 30_000;
+let cachedCustomWristbands: WristbandProduct[] | null = null;
+let cachedWristbandsAt = 0;
+
+export async function getCustomWristbandProducts(
+  bypassCache = false
+): Promise<WristbandProduct[]> {
+  if (
+    !bypassCache &&
+    cachedCustomWristbands &&
+    Date.now() - cachedWristbandsAt < WRISTBAND_CACHE_TTL_MS
+  ) {
+    return [...cachedCustomWristbands];
+  }
   try {
     const setting = await prisma.platformSetting.findUnique({
       where: { key: CUSTOM_WRISTBAND_PRODUCTS_SETTING_KEY },
       select: { value: true },
     });
-    return parseCustomProductList(setting?.value);
+    const parsed = parseCustomProductList(setting?.value);
+    cachedCustomWristbands = parsed;
+    cachedWristbandsAt = Date.now();
+    return [...parsed];
   } catch {
     return [];
   }
@@ -222,7 +238,7 @@ export async function addCustomWristbandProduct(
     );
   }
 
-  const existingCustom = await getCustomWristbandProducts();
+  const existingCustom = await getCustomWristbandProducts(true);
   const allExisting = [...WRISTBAND_PRODUCTS, ...existingCustom];
 
   const nameLower = name.toLowerCase();
@@ -289,6 +305,8 @@ export async function addCustomWristbandProduct(
     });
   });
 
+  cachedCustomWristbands = null;
+  cachedWristbandsAt = 0;
   revalidateStorefrontPaths();
 
   return created;

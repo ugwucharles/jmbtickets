@@ -40,6 +40,7 @@ import {
   computeTicketEarlyBirdPricing,
   getEventScheduleAndDiscount,
 } from "@/lib/events/event-schedule-and-discount";
+import { revalidateStorefrontPaths } from "@/lib/cache/revalidate-storefront";
 
 export class BookingService {
   /**
@@ -354,6 +355,8 @@ export class BookingService {
       },
       { maxWait: 10000, timeout: 15000 }
     );
+
+    revalidateStorefrontPaths(event.slug);
 
     return prisma.booking.findUniqueOrThrow({
       where: { id: createdBookingId },

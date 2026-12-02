@@ -5,6 +5,10 @@ import { revalidateStorefrontPaths } from "@/lib/cache/revalidate-storefront";
 
 export const CUSTOM_EVENT_CATEGORIES_SETTING_KEY = "event_categories";
 
+const CATEGORIES_CACHE_TTL_MS = 30_000;
+let cachedCustomCategories: string[] | null = null;
+let cachedCategoriesAt = 0;
+
 function parseCategoryList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const result: string[] = [];
@@ -22,13 +26,25 @@ function parseCategoryList(value: unknown): string[] {
   return result;
 }
 
-export async function getCustomEventCategories(): Promise<string[]> {
+export async function getCustomEventCategories(
+  bypassCache = false
+): Promise<string[]> {
+  if (
+    !bypassCache &&
+    cachedCustomCategories &&
+    Date.now() - cachedCategoriesAt < CATEGORIES_CACHE_TTL_MS
+  ) {
+    return [...cachedCustomCategories];
+  }
   try {
     const setting = await prisma.platformSetting.findUnique({
       where: { key: CUSTOM_EVENT_CATEGORIES_SETTING_KEY },
       select: { value: true },
     });
-    return parseCategoryList(setting?.value);
+    const parsed = parseCategoryList(setting?.value);
+    cachedCustomCategories = parsed;
+    cachedCategoriesAt = Date.now();
+    return [...parsed];
   } catch {
     return [];
   }
@@ -65,7 +81,7 @@ export async function addCustomEventCategory(
   }
 
   const normalized = name.toLowerCase();
-  const existingCustom = await getCustomEventCategories();
+  const existingCustom = await getCustomEventCategories(true);
 
   const alreadyExists = [...EVENT_CATEGORIES, ...existingCustom].some(
     (c) => c.trim().toLowerCase() === normalized
@@ -105,6 +121,8 @@ export async function addCustomEventCategory(
     });
   });
 
+  cachedCustomCategories = nextCustom;
+  cachedCategoriesAt = Date.now();
   revalidateStorefrontPaths();
 
   return {
