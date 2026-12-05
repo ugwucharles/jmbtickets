@@ -461,8 +461,8 @@ export function PublicEventDetailClient({
 
         {/* Content Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-          {/* Left (Desktop): About Event, Venue & Logistics, and Countdown */}
-          <div className="lg:col-span-2 space-y-6">
+          {/* Left (Desktop) / Second (Mobile): About Event, Venue & Logistics, and Countdown */}
+          <div className="order-2 lg:order-1 lg:col-span-2 space-y-6">
             <div className="card-v2 p-6 sm:p-8 space-y-4">
               <h2 className="font-display text-xl font-bold text-ink">
                 About This Event
@@ -571,8 +571,8 @@ export function PublicEventDetailClient({
             />
           </div>
 
-          {/* Right (Desktop Sticky): Ticket Selection & Checkout */}
-          <div className="lg:col-span-1 lg:sticky lg:top-24 space-y-6">
+          {/* Right (Desktop Sticky) / First (Mobile): Ticket Selection & Checkout */}
+          <div className="order-1 lg:order-2 lg:col-span-1 lg:sticky lg:top-24 space-y-6">
             <div className="card-v2 bg-paper-alt p-6 space-y-5">
               <div className="pb-3 border-b border-line flex items-center justify-between">
                 <div>
