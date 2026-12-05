@@ -114,13 +114,14 @@ export function PublicEventDetailClient({
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [checkoutConsent, setCheckoutConsent] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
 
-  // Prefill buyer details from shared session cache without an extra /api/auth/me request
+  // Prefill buyer details only for logged-in CUSTOMER accounts (never Admin/Organizer)
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.role !== "CUSTOMER") return;
     const fullName = `${user.firstName || ""} ${user.lastName || ""}`.trim();
     if (fullName) {
       setCustomerName((prev) => prev || fullName);
@@ -224,6 +225,12 @@ export function PublicEventDetailClient({
     }
     if (!customerPhone.trim() || customerPhone.trim().length < 7) {
       setBookingError("Please enter a valid Nigerian phone number.");
+      return;
+    }
+    if (!checkoutConsent) {
+      setBookingError(
+        "Please agree to receive your ticket virtually and accept our no-refund policy before continuing."
+      );
       return;
     }
 
@@ -454,7 +461,7 @@ export function PublicEventDetailClient({
 
         {/* Content Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-          {/* Left: Event Description */}
+          {/* Left (Desktop): About Event, Venue & Logistics, and Countdown */}
           <div className="lg:col-span-2 space-y-6">
             <div className="card-v2 p-6 sm:p-8 space-y-4">
               <h2 className="font-display text-xl font-bold text-ink">
@@ -471,10 +478,101 @@ export function PublicEventDetailClient({
                 </p>
               )}
             </div>
+
+            <div className="card-v2 p-6 space-y-4">
+              <h2 className="font-display text-xl font-bold text-ink">
+                Venue & Logistics
+              </h2>
+              <div className="space-y-3 text-sm text-ink-soft">
+                {event.isOnline ? (
+                  <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
+                    <p className="font-bold text-ink">Online Broadcast</p>
+                    <p className="text-xs text-ink-muted">
+                      Streaming access details are delivered to verified ticket holders prior to event commencement.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
+                      <p className="font-bold text-ink">
+                        {event.venue || "Venue"}
+                      </p>
+                      {event.address && (
+                        <p className="text-xs text-ink-muted">
+                          {event.address}
+                        </p>
+                      )}
+                      <p className="text-xs text-ink-muted">
+                        {[event.city, event.country].filter(Boolean).join(", ")}
+                      </p>
+                    </div>
+
+                    {(() => {
+                      const mapQuery = [
+                        event.venue,
+                        event.address,
+                        event.city,
+                        event.country,
+                      ]
+                        .filter(Boolean)
+                        .join(", ")
+                        .trim();
+
+                      if (!mapQuery) return null;
+
+                      const encodedQuery = encodeURIComponent(mapQuery);
+                      const embedUrl = `https://maps.google.com/maps?q=${encodedQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+                      const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodedQuery}`;
+
+                      return (
+                        <div className="space-y-2.5">
+                          <div className="w-full h-56 sm:h-64 rounded-sm overflow-hidden border border-line bg-paper-deep">
+                            <iframe
+                              title={`Map of ${event.venue || event.title}`}
+                              src={embedUrl}
+                              className="w-full h-full border-0"
+                              loading="lazy"
+                              referrerPolicy="no-referrer-when-downgrade"
+                              allowFullScreen
+                            />
+                          </div>
+                          <div>
+                            <a
+                              href={directionsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn-v2 btn-v2--outline btn-v2--sm text-xs inline-flex items-center gap-1.5"
+                            >
+                              <span>📍</span>
+                              <span>Get Directions</span>
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <EventCountdown
+              startsAt={event.startsAt}
+              endsAt={event.endsAt}
+              title={event.title}
+              location={
+                event.isOnline
+                  ? "Online Event"
+                  : [event.venue, event.address, event.city, event.country]
+                      .filter(Boolean)
+                      .join(", ")
+              }
+              enabled={event.countdownEnabled !== false}
+              variant="full"
+            />
           </div>
 
-          {/* Right: Ticket Selection & Venue Logistics */}
-          <div className="lg:col-span-1 space-y-6">
+          {/* Right (Desktop Sticky): Ticket Selection & Checkout */}
+          <div className="lg:col-span-1 lg:sticky lg:top-24 space-y-6">
             <div className="card-v2 bg-paper-alt p-6 space-y-5">
               <div className="pb-3 border-b border-line flex items-center justify-between">
                 <div>
@@ -838,6 +936,22 @@ export function PublicEventDetailClient({
                     Tickets are held for 15 minutes while you complete payment. Final totals are verified securely on the server.
                   </p>
 
+                  <label className="flex items-start gap-2.5 p-3 rounded-sm border border-line bg-paper cursor-pointer hover:border-line-strong transition-colors has-[:checked]:border-ink">
+                    <input
+                      type="checkbox"
+                      checked={checkoutConsent}
+                      onChange={(e) => {
+                        setCheckoutConsent(e.target.checked);
+                        if (e.target.checked) setBookingError(null);
+                      }}
+                      required
+                      className="mt-0.5 h-4 w-4 rounded-xs accent-amber shrink-0 cursor-pointer"
+                    />
+                    <span className="text-[11.5px] leading-relaxed text-ink-soft">
+                      I agree to receive my ticket virtually (via email) and understand that all ticket purchases are final with no refunds unless the event is cancelled.
+                    </span>
+                  </label>
+
                   <button
                     type="submit"
                     disabled={submitting}
@@ -854,97 +968,6 @@ export function PublicEventDetailClient({
                 </form>
               )}
             </div>
-
-            <div className="card-v2 p-6 space-y-4">
-              <h2 className="font-display text-xl font-bold text-ink">
-                Venue & Logistics
-              </h2>
-              <div className="space-y-3 text-sm text-ink-soft">
-                {event.isOnline ? (
-                  <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
-                    <p className="font-bold text-ink">Online Broadcast</p>
-                    <p className="text-xs text-ink-muted">
-                      Streaming access details are delivered to verified ticket holders prior to event commencement.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="p-4 rounded-sm bg-paper-alt border border-line space-y-1">
-                      <p className="font-bold text-ink">
-                        {event.venue || "Venue"}
-                      </p>
-                      {event.address && (
-                        <p className="text-xs text-ink-muted">
-                          {event.address}
-                        </p>
-                      )}
-                      <p className="text-xs text-ink-muted">
-                        {[event.city, event.country].filter(Boolean).join(", ")}
-                      </p>
-                    </div>
-
-                    {(() => {
-                      const mapQuery = [
-                        event.venue,
-                        event.address,
-                        event.city,
-                        event.country,
-                      ]
-                        .filter(Boolean)
-                        .join(", ")
-                        .trim();
-
-                      if (!mapQuery) return null;
-
-                      const encodedQuery = encodeURIComponent(mapQuery);
-                      const embedUrl = `https://maps.google.com/maps?q=${encodedQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
-                      const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodedQuery}`;
-
-                      return (
-                        <div className="space-y-2.5">
-                          <div className="w-full h-56 sm:h-64 rounded-sm overflow-hidden border border-line bg-paper-deep">
-                            <iframe
-                              title={`Map of ${event.venue || event.title}`}
-                              src={embedUrl}
-                              className="w-full h-full border-0"
-                              loading="lazy"
-                              referrerPolicy="no-referrer-when-downgrade"
-                              allowFullScreen
-                            />
-                          </div>
-                          <div>
-                            <a
-                              href={directionsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn-v2 btn-v2--outline btn-v2--sm text-xs inline-flex items-center gap-1.5"
-                            >
-                              <span>📍</span>
-                              <span>Get Directions</span>
-                            </a>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <EventCountdown
-              startsAt={event.startsAt}
-              endsAt={event.endsAt}
-              title={event.title}
-              location={
-                event.isOnline
-                  ? "Online Event"
-                  : [event.venue, event.address, event.city, event.country]
-                      .filter(Boolean)
-                      .join(", ")
-              }
-              enabled={event.countdownEnabled !== false}
-              variant="full"
-            />
           </div>
         </div>
       </main>
