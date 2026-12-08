@@ -128,7 +128,7 @@ export function BookingDetailModal({
   onUpdated,
 }: BookingDetailModalProps) {
   const [booking, setBooking] = useState<BookingDetailPayload | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(bookingId));
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [recovering, setRecovering] = useState(false);
@@ -318,6 +318,7 @@ export function BookingDetailModal({
 
   if (!bookingId) return null;
 
+  const isFetching = loading || (!error && booking?.id !== bookingId);
   const isFree = booking ? Number(booking.totalAmount) <= 0 : false;
   const hasCompletedPayment =
     booking?.payments.some((p) => p.status === "COMPLETED") ?? false;
@@ -396,7 +397,7 @@ export function BookingDetailModal({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-5">
-          {loading ? (
+          {isFetching ? (
             <div className="space-y-4 animate-pulse">
               <div className="h-24 bg-paper-deep rounded-sm border border-line" />
               <div className="h-28 bg-paper-deep rounded-sm border border-line" />
@@ -590,7 +591,10 @@ export function BookingDetailModal({
               )}
 
               {booking.issuanceError && (
-                <div className="p-3 rounded-sm bg-critical/10 border border-critical/30 text-xs text-critical">
+                <div
+                  data-no-toast="true"
+                  className="p-3 rounded-sm bg-critical/10 border border-critical/30 text-xs text-critical"
+                >
                   Issuance note: {booking.issuanceError}
                 </div>
               )}
