@@ -9,6 +9,7 @@ import { EventCountdown } from "@/components/events/event-countdown";
 import { EventShareBar } from "@/components/events/event-share-bar";
 import { formatEventDate, formatEventTime, formatMoney } from "@/lib/format";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
+import { APP_CONFIG } from "@/constants";
 
 export interface PublicTicketType {
   id: string;
@@ -933,7 +934,7 @@ export function PublicEventDetailClient({
                   </div>
 
                   <p className="text-[11px] text-ink-muted leading-relaxed">
-                    Tickets are held for 15 minutes while you complete payment. Final totals are verified securely on the server.
+                    Tickets are held for {APP_CONFIG.bookingHoldMinutes} minutes while you complete payment. Final totals are verified securely on the server.
                   </p>
 
                   <label className="flex items-start gap-2.5 p-3 rounded-sm border border-line bg-paper cursor-pointer hover:border-line-strong transition-colors has-[:checked]:border-ink">
