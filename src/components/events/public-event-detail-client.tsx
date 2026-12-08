@@ -934,7 +934,14 @@ export function PublicEventDetailClient({
                   </div>
 
                   <p className="text-[11px] text-ink-muted leading-relaxed">
-                    Tickets are held for {APP_CONFIG.bookingHoldMinutes} minutes while you complete payment. Final totals are verified securely on the server.
+                    Tickets are held for{" "}
+                    {APP_CONFIG.bookingHoldMinutes >= 60 &&
+                    APP_CONFIG.bookingHoldMinutes % 60 === 0
+                      ? `${APP_CONFIG.bookingHoldMinutes / 60} hour${
+                          APP_CONFIG.bookingHoldMinutes === 60 ? "" : "s"
+                        }`
+                      : `${APP_CONFIG.bookingHoldMinutes} minutes`}{" "}
+                    while you complete payment. Final totals are verified securely on the server.
                   </p>
 
                   <label className="flex items-start gap-2.5 p-3 rounded-sm border border-line bg-paper cursor-pointer hover:border-line-strong transition-colors has-[:checked]:border-ink">

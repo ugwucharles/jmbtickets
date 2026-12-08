@@ -22,7 +22,7 @@ export const APP_CONFIG = {
   defaultCurrency: DEFAULT_CURRENCY,
   supportedCurrencies: SUPPORTED_CURRENCIES,
   maxTicketsPerBooking: 20,
-  bookingHoldMinutes: 30,
+  bookingHoldMinutes: 60,
 } as const;
 
 export const HTTP_STATUS = {
