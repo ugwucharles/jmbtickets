@@ -2,7 +2,8 @@ import { NextRequest } from "next/server";
 import { UserRole } from "@prisma/client";
 import { requireRole } from "@/lib/auth/authorization";
 import { requireValidOrigin } from "@/lib/auth/csrf";
-import { TicketIssuanceService } from "@/lib/tickets/ticket-issuance-service";
+import { PaymentService } from "@/lib/payments/payment-service";
+import { revalidateStorefrontPaths } from "@/lib/cache/revalidate-storefront";
 import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError } from "@/lib/api/api-error";
@@ -16,8 +17,9 @@ function extractBearerToken(req: NextRequest): string | undefined {
 
 /**
  * POST /api/admin/bookings/[id]/recover-tickets
- * Admin/Super-Admin recovery endpoint for paid/confirmed bookings whose ticket generation failed.
- * Idempotently creates any missing IndividualTicket records without re-charging the customer.
+ * Admin/Super-Admin recovery endpoint for paid bookings whose ticket generation failed
+ * OR whose payment arrived after the reservation expired/cancelled (`requiresManualReview`).
+ * Atomically confirms/reclaims capacity if needed and idempotently issues missing tickets.
  */
 export const POST = withErrorHandler(
   async (req: NextRequest, context: { params: Promise<{ id: string }> }) => {
@@ -28,14 +30,16 @@ export const POST = withErrorHandler(
       throw new BadRequestError("Booking ID is required.");
     }
 
-    await requireRole(
+    const admin = await requireRole(
       [UserRole.ADMIN, UserRole.SUPER_ADMIN],
       extractBearerToken(req)
     );
 
-    const result = await TicketIssuanceService.issueTicketsForConfirmedBooking(
-      id.trim()
+    const result = await PaymentService.adminRecoverPaidBooking(
+      id.trim(),
+      admin.id
     );
+    revalidateStorefrontPaths();
     return apiSuccess(result);
   }
 );

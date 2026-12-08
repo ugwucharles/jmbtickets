@@ -87,6 +87,7 @@ interface BookingDetailPayload {
 
 interface BookingDetailModalProps {
   bookingId: string | null;
+  allowAdminRecovery?: boolean;
   onClose: () => void;
   onUpdated?: (info: { bookingId: string; bookingStatus?: string }) => void;
 }
@@ -122,6 +123,7 @@ function getTicketBadge(status: string) {
 
 export function BookingDetailModal({
   bookingId,
+  allowAdminRecovery = false,
   onClose,
   onUpdated,
 }: BookingDetailModalProps) {
@@ -129,6 +131,8 @@ export function BookingDetailModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [confirmRecover, setConfirmRecover] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState<{
     type: "success" | "info" | "error";
     text: string;
@@ -139,6 +143,7 @@ export function BookingDetailModal({
     setBooking(null);
     setError(null);
     setVerifyMsg(null);
+    setConfirmRecover(false);
     setReloadTick(0);
   }, [bookingId]);
 
@@ -257,9 +262,76 @@ export function BookingDetailModal({
     }
   };
 
+  const handleRecoverTickets = async () => {
+    if (!booking) return;
+    setRecovering(true);
+    setVerifyMsg(null);
+    try {
+      const res = await fetch(
+        `/api/admin/bookings/${encodeURIComponent(booking.id)}/recover-tickets`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(
+          json?.error?.message || "Failed to recover and issue tickets."
+        );
+      }
+
+      const issuedCount = Array.isArray(json.data?.tickets)
+        ? json.data.tickets.length
+        : booking.expectedTicketCount;
+      const emailStatus = json.data?.emailDispatch?.status;
+      const emailNote =
+        emailStatus === "SENT" && booking.customerEmail
+          ? ` Confirmation email sent to ${booking.customerEmail}.`
+          : emailStatus === "FAILED"
+          ? " Ticket created, but email delivery failed (you can retry email from the mail logs or resend)."
+          : "";
+
+      setVerifyMsg({
+        type: "success",
+        text: `Booking confirmed and ${formatCount(issuedCount)} QR ticket(s) issued.${emailNote}`,
+      });
+      setConfirmRecover(false);
+      setReloadTick((t) => t + 1);
+      onUpdated?.({
+        bookingId: booking.id,
+        bookingStatus: "CONFIRMED",
+      });
+    } catch (err) {
+      setVerifyMsg({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Ticket recovery failed.",
+      });
+    } finally {
+      setRecovering(false);
+    }
+  };
+
   if (!bookingId) return null;
 
   const isFree = booking ? Number(booking.totalAmount) <= 0 : false;
+  const hasCompletedPayment =
+    booking?.payments.some((p) => p.status === "COMPLETED") ?? false;
+  const missingTickets = booking
+    ? booking.tickets.length < booking.expectedTicketCount
+    : false;
+  const canAdminRecover =
+    Boolean(allowAdminRecovery) &&
+    Boolean(booking) &&
+    booking!.status !== "REFUNDED" &&
+    (missingTickets || booking!.requiresManualReview) &&
+    (booking!.status === "CONFIRMED"
+      ? hasCompletedPayment || isFree
+      : hasCompletedPayment);
   const venueLabel = booking
     ? booking.event.isOnline
       ? "Online Event"
@@ -520,6 +592,72 @@ export function BookingDetailModal({
               {booking.issuanceError && (
                 <div className="p-3 rounded-sm bg-critical/10 border border-critical/30 text-xs text-critical">
                   Issuance note: {booking.issuanceError}
+                </div>
+              )}
+
+              {canAdminRecover && (
+                <div className="p-4 rounded-sm bg-notice-soft border border-notice/30 space-y-3 text-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <p className="font-bold text-ink">
+                        Manual Ticket Issuance Available
+                      </p>
+                      <p className="text-ink-soft">
+                        {booking.status === "CONFIRMED"
+                          ? `This confirmed booking still needs ${formatCount(
+                              Math.max(
+                                1,
+                                booking.expectedTicketCount -
+                                  booking.tickets.length
+                              )
+                            )} QR ticket(s) issued and emailed.`
+                          : `Payment is COMPLETED, while booking status is ${booking.status}. Approving will confirm the booking, reclaim seat capacity (if available), post ledger entries, issue QR ticket(s), and email ${
+                              booking.customerEmail || "the buyer"
+                            }.`}
+                      </p>
+                    </div>
+
+                    {!confirmRecover && (
+                      <button
+                        type="button"
+                        disabled={recovering}
+                        onClick={() => setConfirmRecover(true)}
+                        className="btn-v2 btn-v2--primary btn-v2--sm shrink-0 disabled:opacity-50"
+                      >
+                        Approve &amp; Issue Tickets
+                      </button>
+                    )}
+                  </div>
+
+                  {confirmRecover && (
+                    <div className="pt-2 border-t border-notice/25 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-ink">
+                        Confirm issuing {formatCount(booking.expectedTicketCount)}{" "}
+                        ticket{booking.expectedTicketCount === 1 ? "" : "s"} to{" "}
+                        {booking.customerEmail || booking.customerName || "buyer"}?
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={recovering}
+                          onClick={() => setConfirmRecover(false)}
+                          className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={recovering}
+                          onClick={() => void handleRecoverTickets()}
+                          className="btn-v2 btn-v2--primary btn-v2--sm disabled:opacity-50"
+                        >
+                          {recovering
+                            ? "Issuing Tickets..."
+                            : "Confirm & Issue Now"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

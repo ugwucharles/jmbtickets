@@ -1026,6 +1026,55 @@ async function runPhase4Tests() {
       "Post-expiry payment recorded without issuing tickets and flagged for manual review/refund"
     );
 
+    // 5.9b Admin recovers the post-expiry paid booking via POST /api/admin/bookings/[id]/recover-tickets
+    const tierBeforeLateRecover = await prisma.ticketType.findUniqueOrThrow({
+      where: { id: regularTier.id },
+    });
+    const lateRecoverRes = await adminRecoverTicketsRoute(
+      new NextRequest(
+        `http://localhost:3000/api/admin/bookings/${lateBooking.id}/recover-tickets`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${sessAdmin.rawToken}`,
+            origin: "http://localhost:3000",
+          },
+        }
+      ),
+      { params: Promise.resolve({ id: lateBooking.id }) }
+    );
+    const lateRecoverJson = await lateRecoverRes.json();
+    const tierAfterLateRecover = await prisma.ticketType.findUniqueOrThrow({
+      where: { id: regularTier.id },
+    });
+    const lateBookingAfter = await prisma.booking.findUniqueOrThrow({
+      where: { id: lateBooking.id },
+      include: { tickets: true },
+    });
+    const lateAudit = await prisma.auditLog.findFirst({
+      where: {
+        entityId: lateBooking.id,
+        action: "ADMIN_BOOKING_RECOVERED",
+      },
+    });
+    const lateLedgerCount = await prisma.journalTransaction.count({
+      where: { bookingId: lateBooking.id },
+    });
+    assert(
+      lateRecoverRes.status === 200 &&
+        lateRecoverJson.data.bookingStatus === BookingStatus.CONFIRMED &&
+        lateRecoverJson.data.ticketsIssued === true &&
+        lateRecoverJson.data.tickets.length === 1 &&
+        lateBookingAfter.status === BookingStatus.CONFIRMED &&
+        lateBookingAfter.requiresManualReview === false &&
+        lateBookingAfter.issuanceError === null &&
+        tierAfterLateRecover.availableCapacity ===
+          tierBeforeLateRecover.availableCapacity - 1 &&
+        lateLedgerCount >= 1 &&
+        Boolean(lateAudit),
+      "Admin recovered EXPIRED+COMPLETED booking: confirmed, reclaimed seat, posted ledger, audited & issued QR ticket"
+    );
+
     // 5.10 Flutterwave gateway verification, out-of-order webhook, and verified refund flow
     // Add verified Flutterwave payment account for organizer
     await prisma.paymentAccount.create({

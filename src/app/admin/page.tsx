@@ -488,6 +488,7 @@ export default function SuperAdminOverviewPage() {
       {selectedBookingId && (
         <BookingDetailModal
           bookingId={selectedBookingId}
+          allowAdminRecovery
           onClose={() => setSelectedBookingId(null)}
           onUpdated={({ bookingId: updatedId, bookingStatus }) => {
             if (bookingStatus) {

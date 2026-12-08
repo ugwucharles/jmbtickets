@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import { BadRequestError } from "@/lib/api/api-error";
+import { BadRequestError, ConflictError } from "@/lib/api/api-error";
 
 export type PrismaTransactionClient = Omit<
   PrismaClient,
@@ -211,6 +211,47 @@ export async function commitReservedInventory(
         `Cannot commit reserved inventory for ticket tier ${item.ticketTypeId}: insufficient reserved capacity.`,
         "INVALID_RESERVATION_COMMIT",
         { ticketTypeId: item.ticketTypeId, quantity: item.quantity }
+      );
+    }
+  }
+}
+
+/**
+ * Reclaims available capacity directly into sold state when an administrator
+ * approves an EXPIRED or CANCELLED booking whose payment succeeded after expiry.
+ * Enforces availableCapacity >= quantity without re-checking sales window or maxPerBooking.
+ */
+export async function claimAvailableAsSoldInventory(
+  tx: PrismaTransactionClient,
+  items: InventoryReservationItem[]
+): Promise<void> {
+  validateReservationItems(items);
+
+  for (const item of items) {
+    const rowsAffected = await tx.$executeRaw`
+      UPDATE "TicketType"
+      SET "availableCapacity" = "availableCapacity" - ${item.quantity}
+      WHERE "id" = ${item.ticketTypeId}
+        AND "availableCapacity" >= ${item.quantity}
+    `;
+
+    if (rowsAffected === 0) {
+      const tier =
+        tx.ticketType && typeof tx.ticketType.findUnique === "function"
+          ? await tx.ticketType.findUnique({
+              where: { id: item.ticketTypeId },
+              select: { name: true, availableCapacity: true },
+            })
+          : null;
+
+      throw new ConflictError(
+        `Cannot approve booking: ticket tier "${tier?.name || item.ticketTypeId}" has ${tier?.availableCapacity ?? 0} available seat(s), but ${item.quantity} needed. Increase tier capacity first or contact the organizer.`,
+        "INSUFFICIENT_INVENTORY",
+        {
+          ticketTypeId: item.ticketTypeId,
+          requestedQuantity: item.quantity,
+          availableCapacity: tier?.availableCapacity ?? 0,
+        }
       );
     }
   }

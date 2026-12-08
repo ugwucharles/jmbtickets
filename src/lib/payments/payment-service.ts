@@ -18,7 +18,9 @@ import {
   UnauthorizedError,
 } from "@/lib/api/api-error";
 import {
+  claimAvailableAsSoldInventory,
   commitReservedInventory,
+  PrismaTransactionClient,
   releaseReservedInventory,
 } from "@/lib/inventory/inventory-manager";
 import { BookingService } from "@/lib/bookings/booking-service";
@@ -917,117 +919,17 @@ export class PaymentService {
       }
 
       // Post double-entry ledger entries idempotently inside the atomic transaction
-      const eventRecord = await tx.event.findUnique({
-        where: { id: freshBooking.eventId },
-        select: {
-          title: true,
-          organizerId: true,
-          organizer: {
-            select: {
-              id: true,
-              userId: true,
-              organizationName: true,
-              contactEmail: true,
-            },
-          },
-        },
+      const eventRecord = await this.postConfirmedBookingLedgerEntries(tx, {
+        eventId: freshBooking.eventId,
+        bookingId: freshBooking.id,
+        bookingReference: freshBooking.bookingReference,
+        paymentId: payment.id,
+        reference: verifyRes.reference,
+        platformCommissionKobo,
+        organizerProceedsKobo,
+        paystackFeeKobo,
+        createdById: freshBooking.userId ?? undefined,
       });
-
-      if (eventRecord) {
-        const sysAccts = await LedgerService.ensureSystemAccounts(tx);
-        const orgMemoCode = getOrganizerSubaccountMemoCode(
-          eventRecord.organizerId
-        );
-        const orgMemoAcct = await LedgerService.ensureAccount(
-          {
-            code: orgMemoCode,
-            name: `Organizer Subaccount Proceeds (${eventRecord.organizer.organizationName})`,
-            accountType: LedgerAccountType.MEMORANDUM,
-            organizerId: eventRecord.organizerId,
-          },
-          tx
-        );
-        const orgClearingAcct = await LedgerService.ensureAccount(
-          {
-            code: "MEMORANDUM:ORGANIZER_CLEARING",
-            name: "Organizer Direct Subaccount Clearing",
-            accountType: LedgerAccountType.MEMORANDUM,
-          },
-          tx
-        );
-
-        const journalEntries: Array<{
-          ledgerAccountId: string;
-          direction: JournalDirection;
-          amountKobo: bigint;
-        }> = [];
-
-        if (platformCommissionKobo > 0n) {
-          journalEntries.push(
-            {
-              ledgerAccountId:
-                sysAccts[SYSTEM_LEDGER_ACCOUNTS.PAYSTACK_UNSETTLED_RECEIVABLE.code]
-                  .id,
-              direction: JournalDirection.DEBIT,
-              amountKobo: platformCommissionKobo,
-            },
-            {
-              ledgerAccountId:
-                sysAccts[SYSTEM_LEDGER_ACCOUNTS.PLATFORM_COMMISSION_REVENUE.code]
-                  .id,
-              direction: JournalDirection.CREDIT,
-              amountKobo: platformCommissionKobo,
-            }
-          );
-        }
-
-        if (organizerProceedsKobo > 0n) {
-          journalEntries.push(
-            {
-              ledgerAccountId: orgClearingAcct.id,
-              direction: JournalDirection.DEBIT,
-              amountKobo: organizerProceedsKobo,
-            },
-            {
-              ledgerAccountId: orgMemoAcct.id,
-              direction: JournalDirection.CREDIT,
-              amountKobo: organizerProceedsKobo,
-            }
-          );
-        }
-
-        if (journalEntries.length >= 2) {
-          await LedgerService.postJournalTransaction(
-            {
-              idempotencyKey: `pay:booking:${payment.id}`,
-              transactionType: JournalTransactionType.BOOKING_PAYMENT,
-              bookingId: freshBooking.id,
-              paymentId: payment.id,
-              organizerId: eventRecord.organizerId,
-              description: `Verified Paystack payment ${verifyRes.reference} for ${freshBooking.bookingReference}`,
-              createdById: freshBooking.userId ?? undefined,
-              entries: journalEntries,
-            },
-            tx
-          );
-        }
-
-        if (paystackFeeKobo > 0n) {
-          await LedgerService.postPaystackFeeJournal(
-            {
-              idempotencyKey: `pay:fee:${payment.id}`,
-              paymentId: payment.id,
-              bookingId: freshBooking.id,
-              organizerId: eventRecord.organizerId,
-              platformCommissionKobo,
-              paystackFeeKobo,
-              excessStatus: "unknown_status",
-              createdById: freshBooking.userId ?? undefined,
-            },
-            tx
-          );
-        }
-      }
 
       await tx.auditLog.create({
         data: {
@@ -1315,6 +1217,354 @@ export class PaymentService {
       });
       throw err;
     }
+  }
+
+  /**
+   * Shared idempotent double-entry ledger poster for confirmed booking payments.
+   */
+  private static async postConfirmedBookingLedgerEntries(
+    tx: PrismaTransactionClient,
+    params: {
+      eventId: string;
+      bookingId: string;
+      bookingReference: string;
+      paymentId: string;
+      reference: string;
+      platformCommissionKobo: bigint;
+      organizerProceedsKobo: bigint;
+      paystackFeeKobo: bigint;
+      createdById?: string;
+    }
+  ) {
+    const eventRecord = await tx.event.findUnique({
+      where: { id: params.eventId },
+      select: {
+        title: true,
+        organizerId: true,
+        organizer: {
+          select: {
+            id: true,
+            userId: true,
+            organizationName: true,
+            contactEmail: true,
+          },
+        },
+      },
+    });
+
+    if (!eventRecord) {
+      return null;
+    }
+
+    const sysAccts = await LedgerService.ensureSystemAccounts(tx);
+    const orgMemoCode = getOrganizerSubaccountMemoCode(eventRecord.organizerId);
+    const orgMemoAcct = await LedgerService.ensureAccount(
+      {
+        code: orgMemoCode,
+        name: `Organizer Subaccount Proceeds (${eventRecord.organizer.organizationName})`,
+        accountType: LedgerAccountType.MEMORANDUM,
+        organizerId: eventRecord.organizerId,
+      },
+      tx
+    );
+    const orgClearingAcct = await LedgerService.ensureAccount(
+      {
+        code: "MEMORANDUM:ORGANIZER_CLEARING",
+        name: "Organizer Direct Subaccount Clearing",
+        accountType: LedgerAccountType.MEMORANDUM,
+      },
+      tx
+    );
+
+    const journalEntries: Array<{
+      ledgerAccountId: string;
+      direction: JournalDirection;
+      amountKobo: bigint;
+    }> = [];
+
+    if (params.platformCommissionKobo > 0n) {
+      journalEntries.push(
+        {
+          ledgerAccountId:
+            sysAccts[SYSTEM_LEDGER_ACCOUNTS.PAYSTACK_UNSETTLED_RECEIVABLE.code]
+              .id,
+          direction: JournalDirection.DEBIT,
+          amountKobo: params.platformCommissionKobo,
+        },
+        {
+          ledgerAccountId:
+            sysAccts[SYSTEM_LEDGER_ACCOUNTS.PLATFORM_COMMISSION_REVENUE.code]
+              .id,
+          direction: JournalDirection.CREDIT,
+          amountKobo: params.platformCommissionKobo,
+        }
+      );
+    }
+
+    if (params.organizerProceedsKobo > 0n) {
+      journalEntries.push(
+        {
+          ledgerAccountId: orgClearingAcct.id,
+          direction: JournalDirection.DEBIT,
+          amountKobo: params.organizerProceedsKobo,
+        },
+        {
+          ledgerAccountId: orgMemoAcct.id,
+          direction: JournalDirection.CREDIT,
+          amountKobo: params.organizerProceedsKobo,
+        }
+      );
+    }
+
+    if (journalEntries.length >= 2) {
+      await LedgerService.postJournalTransaction(
+        {
+          idempotencyKey: `pay:booking:${params.paymentId}`,
+          transactionType: JournalTransactionType.BOOKING_PAYMENT,
+          bookingId: params.bookingId,
+          paymentId: params.paymentId,
+          organizerId: eventRecord.organizerId,
+          description: `Verified Paystack payment ${params.reference} for ${params.bookingReference}`,
+          createdById: params.createdById,
+          entries: journalEntries,
+        },
+        tx
+      );
+    }
+
+    if (params.paystackFeeKobo > 0n) {
+      await LedgerService.postPaystackFeeJournal(
+        {
+          idempotencyKey: `pay:fee:${params.paymentId}`,
+          paymentId: params.paymentId,
+          bookingId: params.bookingId,
+          organizerId: eventRecord.organizerId,
+          platformCommissionKobo: params.platformCommissionKobo,
+          paystackFeeKobo: params.paystackFeeKobo,
+          excessStatus: "unknown_status",
+          createdById: params.createdById,
+        },
+        tx
+      );
+    }
+
+    return eventRecord;
+  }
+
+  /**
+   * Allows an ADMIN or SUPER_ADMIN to recover ticket issuance for:
+   * - An already-CONFIRMED booking with missing tickets or manual-review flags.
+   * - An EXPIRED or CANCELLED (or late PENDING) booking whose payment is COMPLETED.
+   * Atomically reclaims available capacity, confirms the booking, posts missing
+   * ledger entries, records an AuditLog entry, issues signed QR tickets, and emails the buyer.
+   */
+  static async adminRecoverPaidBooking(
+    bookingId: string,
+    adminUserId: string,
+    options?: TicketIssuanceOptions
+  ) {
+    const now = new Date();
+
+    const recoveryPrep = await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
+
+        const booking = await tx.booking.findUnique({
+          where: { id: bookingId },
+          include: {
+            items: true,
+            payments: {
+              orderBy: { createdAt: "desc" },
+            },
+          },
+        });
+
+        if (!booking) {
+          throw new NotFoundError("Booking not found.");
+        }
+
+        if (booking.status === BookingStatus.REFUNDED) {
+          throw new ConflictError(
+            "Cannot recover tickets for a refunded booking.",
+            "BOOKING_REFUNDED"
+          );
+        }
+
+        const completedPayment = booking.payments.find(
+          (p) => p.status === PaymentStatus.COMPLETED
+        );
+        const isFreeBooking = Number(booking.totalAmount) <= 0;
+
+        if (booking.status === BookingStatus.CONFIRMED) {
+          if (!completedPayment && !isFreeBooking) {
+            throw new BadRequestError(
+              "Cannot recover tickets: no completed payment record found.",
+              "NO_COMPLETED_PAYMENT"
+            );
+          }
+
+          return {
+            transitionedFromStatus: null as BookingStatus | null,
+            bookingReference: booking.bookingReference,
+            customerUserId: booking.userId,
+            customerEmail: booking.customerEmail || "",
+            customerName: booking.customerName || "Customer",
+            expectedTicketCount: booking.expectedTicketCount,
+            completedPaymentId: completedPayment?.id ?? null,
+            amountKobo: completedPayment
+              ? BigInt(toMinorUnits(Number(completedPayment.amount)))
+              : 0n,
+            organizerProceedsKobo:
+              completedPayment?.organizerProceedsKobo ??
+              booking.organizerProceedsKobo ??
+              0n,
+            eventRecord: null as Awaited<
+              ReturnType<typeof PaymentService.postConfirmedBookingLedgerEntries>
+            >,
+          };
+        }
+
+        if (!completedPayment) {
+          throw new BadRequestError(
+            "Cannot approve booking: no completed payment found. Click 'Verify Paystack' first if the buyer completed payment.",
+            "NO_COMPLETED_PAYMENT"
+          );
+        }
+
+        const itemQuantities = booking.items.map((item) => ({
+          ticketTypeId: item.ticketTypeId,
+          quantity: item.quantity,
+        }));
+
+        if (itemQuantities.length > 0) {
+          if (booking.status === BookingStatus.PENDING) {
+            await commitReservedInventory(tx, itemQuantities);
+          } else {
+            // EXPIRED or CANCELLED bookings already released their reservation hold;
+            // atomically move available capacity directly into sold capacity.
+            await claimAvailableAsSoldInventory(tx, itemQuantities);
+          }
+        }
+
+        const expectedMinor = toMinorUnits(Number(completedPayment.amount));
+        const platformCommissionKobo =
+          completedPayment.platformCommissionKobo ??
+          booking.platformFeeKobo ??
+          0n;
+        const organizerProceedsKobo =
+          completedPayment.organizerProceedsKobo ??
+          booking.organizerProceedsKobo ??
+          BigInt(expectedMinor) - platformCommissionKobo;
+        const paystackFeeKobo = completedPayment.paystackFeeKobo ?? 0n;
+
+        await tx.booking.update({
+          where: { id: booking.id },
+          data: {
+            status: BookingStatus.CONFIRMED,
+            confirmedAt: booking.confirmedAt ?? now,
+            requiresManualReview: false,
+            issuanceError: null,
+          },
+        });
+
+        await tx.payment.update({
+          where: { id: completedPayment.id },
+          data: {
+            amountKobo: completedPayment.amountKobo ?? BigInt(expectedMinor),
+            platformCommissionKobo,
+            organizerProceedsKobo,
+          },
+        });
+
+        const eventRecord = await this.postConfirmedBookingLedgerEntries(tx, {
+          eventId: booking.eventId,
+          bookingId: booking.id,
+          bookingReference: booking.bookingReference,
+          paymentId: completedPayment.id,
+          reference:
+            completedPayment.providerReference || booking.bookingReference,
+          platformCommissionKobo,
+          organizerProceedsKobo,
+          paystackFeeKobo,
+          createdById: adminUserId,
+        });
+
+        await tx.auditLog.create({
+          data: {
+            userId: adminUserId,
+            action: "ADMIN_BOOKING_RECOVERED",
+            entityType: "Booking",
+            entityId: booking.id,
+            metadata: {
+              bookingReference: booking.bookingReference,
+              previousStatus: booking.status,
+              paymentId: completedPayment.id,
+              providerReference: completedPayment.providerReference,
+              providerTransactionId: completedPayment.providerTransactionId,
+              recoveredByAdminId: adminUserId,
+            },
+          },
+        });
+
+        return {
+          transitionedFromStatus: booking.status,
+          bookingReference: booking.bookingReference,
+          customerUserId: booking.userId,
+          customerEmail: booking.customerEmail || "",
+          customerName: booking.customerName || "Customer",
+          expectedTicketCount: booking.expectedTicketCount,
+          completedPaymentId: completedPayment.id,
+          amountKobo: BigInt(expectedMinor),
+          organizerProceedsKobo,
+          eventRecord,
+        };
+      },
+      { maxWait: 10000, timeout: 30000 }
+    );
+
+    const issuance = await TicketIssuanceService.issueTicketsForConfirmedBooking(
+      bookingId,
+      options
+    );
+
+    if (recoveryPrep.transitionedFromStatus && recoveryPrep.eventRecord) {
+      if (recoveryPrep.completedPaymentId) {
+        await NotificationService.notifyPaymentSucceeded({
+          paymentId: recoveryPrep.completedPaymentId,
+          bookingId,
+          bookingReference: recoveryPrep.bookingReference,
+          customerUserId: recoveryPrep.customerUserId,
+          customerEmail: recoveryPrep.customerEmail,
+          customerName: recoveryPrep.customerName,
+          eventTitle: recoveryPrep.eventRecord.title,
+          organizerId: recoveryPrep.eventRecord.organizerId,
+          organizerUserId: recoveryPrep.eventRecord.organizer.userId,
+          organizerEmail: recoveryPrep.eventRecord.organizer.contactEmail,
+          organizerName: recoveryPrep.eventRecord.organizer.organizationName,
+          amountKobo: recoveryPrep.amountKobo,
+          organizerProceedsKobo: recoveryPrep.organizerProceedsKobo,
+          ticketCount:
+            issuance.tickets.length || recoveryPrep.expectedTicketCount,
+        }).catch(() => undefined);
+      }
+
+      if (recoveryPrep.customerUserId) {
+        await NotificationService.notifyTicketsIssued({
+          bookingId,
+          bookingReference: recoveryPrep.bookingReference,
+          customerUserId: recoveryPrep.customerUserId,
+          eventTitle: recoveryPrep.eventRecord.title,
+          ticketCount: issuance.tickets.length,
+        }).catch(() => undefined);
+      }
+    }
+
+    return {
+      ...issuance,
+      previousStatus: recoveryPrep.transitionedFromStatus ?? BookingStatus.CONFIRMED,
+      bookingStatus: BookingStatus.CONFIRMED,
+      emailDispatch: "emailDispatch" in issuance ? issuance.emailDispatch : null,
+    };
   }
 
   /**

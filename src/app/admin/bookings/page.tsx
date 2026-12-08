@@ -265,6 +265,7 @@ function AdminBookingsContent() {
 
       <BookingDetailModal
         bookingId={selectedBookingId}
+        allowAdminRecovery
         onClose={() => setSelectedBookingId(null)}
         onUpdated={() => void loadBookings()}
       />
