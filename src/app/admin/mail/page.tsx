@@ -120,9 +120,11 @@ function AdminMailBroadcastContent() {
   const initialPromoteEventId = searchParams.get("promoteEventId")?.trim() || "";
   const autoFilledFromQueryRef = useRef(false);
 
+  const overviewRef = useRef<BroadcastOverviewResponse | null>(null);
   const [overview, setOverview] = useState<BroadcastOverviewResponse | null>(
     null
   );
+  overviewRef.current = overview;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -211,7 +213,7 @@ function AdminMailBroadcastContent() {
 
   const applyEventPromoTemplate = useCallback(
     (selectedId: string, loadedOverview?: BroadcastOverviewResponse | null) => {
-      const source = loadedOverview ?? overview;
+      const source = loadedOverview ?? overviewRef.current;
       if (!source || !selectedId) return;
       const ev = source.events.find((item) => item.id === selectedId);
       if (!ev) return;
@@ -232,7 +234,7 @@ function AdminMailBroadcastContent() {
         `Loaded promotional email draft for "${ev.title}". Review or send below.`
       );
     },
-    [overview]
+    []
   );
 
   useEffect(() => {
@@ -255,9 +257,11 @@ function AdminMailBroadcastContent() {
           json.error?.message || "Failed to load email audience overview."
         );
       }
-      setOverview(json.data);
-      setEventId((prev) => prev || json.data.events?.[0]?.id || "");
-      const promoEvents: BroadcastEventOption[] = json.data.events || [];
+      const nextOverview: BroadcastOverviewResponse = json.data;
+      overviewRef.current = nextOverview;
+      setOverview(nextOverview);
+      setEventId((prev) => prev || nextOverview.events?.[0]?.id || "");
+      const promoEvents: BroadcastEventOption[] = nextOverview.events || [];
       const defaultPromoId =
         initialPromoteEventId ||
         promoEvents.find((e) => e.status === "PUBLISHED")?.id ||
@@ -268,7 +272,7 @@ function AdminMailBroadcastContent() {
       if (initialPromoteEventId && !autoFilledFromQueryRef.current) {
         autoFilledFromQueryRef.current = true;
         setAudienceType("CUSTOMERS");
-        applyEventPromoTemplate(initialPromoteEventId, json.data);
+        applyEventPromoTemplate(initialPromoteEventId, nextOverview);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
@@ -559,13 +563,13 @@ function AdminMailBroadcastContent() {
       title="Mail Broadcast"
       description="Promote upcoming events with 1 click or draft custom announcements to customers, ticket buyers, and organizers."
     >
-      <div className="space-y-5">
+      <div className="min-w-0 max-w-full space-y-5">
         {/* Audience Reach KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <button
             type="button"
             onClick={() => setAudienceType("ALL")}
-            className={`card-v2 p-4 bg-paper text-left transition-all cursor-pointer ${
+            className={`min-w-0 card-v2 p-4 bg-paper text-left transition-all cursor-pointer ${
               audienceType === "ALL"
                 ? "ring-2 ring-[#f5b93c] border-[#f5b93c]"
                 : "hover:border-ink-muted"
@@ -575,7 +579,7 @@ function AdminMailBroadcastContent() {
               All Emails
             </span>
             <p className="mt-2 font-display text-2xl font-bold text-ink">
-              {loading ? "—" : formatCount(overview?.counts.all ?? 0)}
+              {loading && !overview ? "—" : formatCount(overview?.counts.all ?? 0)}
             </p>
             <p className="mt-0.5 text-xs text-ink-muted">
               Send to all organizers and customers
@@ -585,7 +589,7 @@ function AdminMailBroadcastContent() {
           <button
             type="button"
             onClick={() => setAudienceType("ORGANIZERS")}
-            className={`card-v2 p-4 bg-paper text-left transition-all cursor-pointer ${
+            className={`min-w-0 card-v2 p-4 bg-paper text-left transition-all cursor-pointer ${
               audienceType === "ORGANIZERS"
                 ? "ring-2 ring-[#f5b93c] border-[#f5b93c]"
                 : "hover:border-ink-muted"
@@ -595,7 +599,7 @@ function AdminMailBroadcastContent() {
               Organizers
             </span>
             <p className="mt-2 font-display text-2xl font-bold text-ink">
-              {loading ? "—" : formatCount(overview?.counts.organizers ?? 0)}
+              {loading && !overview ? "—" : formatCount(overview?.counts.organizers ?? 0)}
             </p>
             <p className="mt-0.5 text-xs text-ink-muted">
               Send to all registered event organizers
@@ -605,7 +609,7 @@ function AdminMailBroadcastContent() {
           <button
             type="button"
             onClick={() => setAudienceType("CUSTOMERS")}
-            className={`card-v2 p-4 bg-paper text-left transition-all cursor-pointer ${
+            className={`min-w-0 card-v2 p-4 bg-paper text-left transition-all cursor-pointer ${
               audienceType === "CUSTOMERS"
                 ? "ring-2 ring-[#f5b93c] border-[#f5b93c]"
                 : "hover:border-ink-muted"
@@ -615,7 +619,7 @@ function AdminMailBroadcastContent() {
               Customers
             </span>
             <p className="mt-2 font-display text-2xl font-bold text-ink">
-              {loading ? "—" : formatCount(overview?.counts.customers ?? 0)}
+              {loading && !overview ? "—" : formatCount(overview?.counts.customers ?? 0)}
             </p>
             <p className="mt-0.5 text-xs text-ink-muted">
               Send to all ticket and tag buyers
@@ -635,29 +639,29 @@ function AdminMailBroadcastContent() {
         )}
 
         {/* Composer + Live Branded Preview */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0">
           {/* Left: Draft Email Form */}
-          <div className="lg:col-span-7 card-v2 p-5 bg-paper space-y-4">
+          <div className="min-w-0 w-full overflow-hidden lg:col-span-7 card-v2 p-4 sm:p-5 bg-paper space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-              <div>
+              <div className="min-w-0">
                 <h2 className="font-display text-lg font-bold text-ink">
                   Compose Email Broadcast
                 </h2>
-                <p className="text-xs text-ink-muted">
+                <p className="text-xs text-ink-muted break-words">
                   Sent from <strong>tickets@jmbticket.com</strong> via ZeptoMail
                 </p>
               </div>
-              <span className="badge-v2 badge-v2--amber">
+              <span className="badge-v2 badge-v2--amber shrink-0">
                 {formatCount(activeRecipientCount)}{" "}
                 {activeRecipientCount === 1 ? "recipient" : "recipients"}
               </span>
             </div>
 
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               {/* 1-Click Event Promo Generator */}
-              <div className="rounded-xl border border-[#f5b93c]/50 bg-amber-tint/30 p-3.5 space-y-2.5">
+              <div className="min-w-0 rounded-xl border border-[#f5b93c]/50 bg-amber-tint/30 p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-xs font-bold text-ink">
                       1-Click Upcoming Event Promo
                     </p>
@@ -676,7 +680,7 @@ function AdminMailBroadcastContent() {
                   )}
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                   <select
                     id="promo-event-select"
                     value={promoEventId}
@@ -685,7 +689,7 @@ function AdminMailBroadcastContent() {
                       setPromoEventId(nextId);
                       if (nextId) applyEventPromoTemplate(nextId);
                     }}
-                    className="input-v2 flex-1 bg-paper text-xs"
+                    className="input-v2 min-w-0 w-full max-w-full sm:flex-1 bg-paper text-xs truncate"
                   >
                     <option value="">Select an event to auto-fill...</option>
                     {promoOptions.map((ev) => (
@@ -723,7 +727,7 @@ function AdminMailBroadcastContent() {
                   onChange={(e) =>
                     setAudienceType(e.target.value as AudienceType)
                   }
-                  className="input-v2 w-full"
+                  className="input-v2 w-full min-w-0 max-w-full truncate"
                 >
                   <option value="CUSTOMERS">
                     All Customers &amp; Ticket Buyers Only (
@@ -758,7 +762,7 @@ function AdminMailBroadcastContent() {
                     id="broadcast-event"
                     value={eventId}
                     onChange={(e) => setEventId(e.target.value)}
-                    className="input-v2 w-full"
+                    className="input-v2 w-full min-w-0 max-w-full truncate"
                   >
                     {(overview?.events || []).map((ev) => (
                       <option key={ev.id} value={ev.id}>
@@ -882,14 +886,14 @@ function AdminMailBroadcastContent() {
               </div>
 
               {/* Greeting Toggle */}
-              <label className="inline-flex items-center gap-2 text-xs text-ink cursor-pointer select-none">
+              <label className="flex items-start gap-2 text-xs text-ink cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={includeGreeting}
                   onChange={(e) => setIncludeGreeting(e.target.checked)}
-                  className="rounded border-line accent-[#f5b93c]"
+                  className="mt-0.5 shrink-0 rounded border-line accent-[#f5b93c]"
                 />
-                <span>
+                <span className="min-w-0 break-words">
                   Automatically start with personalized greeting (
                   <code>Hello [Name],</code>)
                 </span>
@@ -1079,13 +1083,13 @@ function AdminMailBroadcastContent() {
           </div>
 
           {/* Right: Live Branded Email Preview */}
-          <div className="lg:col-span-5 card-v2 p-5 bg-paper space-y-3">
-            <div className="flex items-center justify-between border-b border-line pb-3">
-              <div>
+          <div className="min-w-0 w-full overflow-hidden lg:col-span-5 card-v2 p-4 sm:p-5 bg-paper space-y-3">
+            <div className="flex items-center justify-between gap-2 border-b border-line pb-3">
+              <div className="min-w-0 flex-1">
                 <h2 className="font-display text-base font-bold text-ink">
                   Live Email Preview
                 </h2>
-                <p className="text-xs text-ink-muted truncate max-w-[260px]">
+                <p className="text-xs text-ink-muted truncate">
                   Subject:{" "}
                   <strong className="text-ink">
                     {(subject.trim() || "Your subject line...").replace(
@@ -1095,19 +1099,19 @@ function AdminMailBroadcastContent() {
                   </strong>
                 </p>
               </div>
-              <span className="badge-v2 badge-v2--neutral">JMB Template</span>
+              <span className="badge-v2 badge-v2--neutral shrink-0">JMB Template</span>
             </div>
 
             {/* Simulated Email Client Viewport */}
-            <div className="rounded-xl bg-[#f4f1ea] p-4 border border-line">
-              <div className="mx-auto max-w-[520px] rounded-xl bg-white border border-[#e4dfd2] overflow-hidden shadow-xs text-[#3c3930]">
+            <div className="rounded-xl bg-[#f4f1ea] p-3 sm:p-4 border border-line overflow-hidden">
+              <div className="mx-auto w-full max-w-[520px] rounded-xl bg-white border border-[#e4dfd2] overflow-hidden shadow-xs text-[#3c3930]">
                 <div className="h-1 bg-[#f5b93c]" />
-                <div className="px-6 pt-5 pb-2">
+                <div className="px-4 sm:px-6 pt-5 pb-2">
                   <span className="font-display text-base font-extrabold tracking-tight text-[#14100c]">
                     JMB<span className="text-[#d99b1e]">TICKET</span>
                   </span>
                 </div>
-                <div className="px-6 py-4 space-y-3 text-sm leading-relaxed">
+                <div className="px-4 sm:px-6 py-4 space-y-3 text-sm leading-relaxed break-words [overflow-wrap:anywhere]">
                   {imageUrl.trim() && (
                     <div className="rounded-lg overflow-hidden border border-[#e4dfd2]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1161,7 +1165,7 @@ function AdminMailBroadcastContent() {
         </div>
 
         {/* Recent Broadcast History */}
-        <div className="card-v2 bg-paper overflow-hidden">
+        <div className="min-w-0 w-full card-v2 bg-paper overflow-hidden">
           <div className="px-5 py-4 border-b border-line">
             <h2 className="font-display text-base font-bold text-ink">
               Recent Broadcast History ({overview?.history.length ?? 0})

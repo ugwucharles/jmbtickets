@@ -668,7 +668,7 @@ export function LegacyDashboardShell({
   return (
     <div
       data-dashboard-theme={theme}
-      className="min-h-screen dashboard-canvas text-ink-soft flex"
+      className="min-h-screen w-full max-w-full overflow-x-clip dashboard-canvas text-ink-soft flex"
     >
       <Suspense fallback={null}>
         <SearchParamsReader onChange={setSearchParamsStr} />
@@ -705,7 +705,7 @@ export function LegacyDashboardShell({
       </div>
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 lg:pl-[264px] flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 max-w-full lg:pl-[264px] flex flex-col min-h-screen overflow-x-clip">
         {/* Sticky Top Utility Bar (matches legacy v2 topbar.blade.php / top-navbar.blade.php) */}
         <header className="sticky top-0 z-20 h-16 bg-paper border-b border-line px-4 lg:px-6 flex items-center gap-3 shrink-0">
           {/* Mobile menu toggle: signature JMBTicket 2-dash nav icon */}
@@ -871,7 +871,7 @@ export function LegacyDashboardShell({
             )}
           </div>
 
-          <div className="space-y-6">{children}</div>
+          <div className="min-w-0 space-y-6">{children}</div>
         </main>
       </div>
     </div>
