@@ -98,9 +98,9 @@ export function Navbar() {
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-x-0 -top-8 bottom-0 transition-all duration-300 backdrop-blur-md ${
-          isWhiteBg ? "bg-paper/95" : "bg-plate/95"
+          isWhiteBg ? "bg-paper" : "bg-plate"
         } ${
-          !isHome || scrolled || mobileMenuOpen ? "opacity-100 shadow-sm" : "opacity-0"
+          !isHome || scrolled || mobileMenuOpen ? "opacity-95 shadow-sm" : "opacity-0"
         }`}
       />
       <div className="v2-container h-16 md:h-18 lg:h-20 flex items-center justify-between">
