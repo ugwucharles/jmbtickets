@@ -252,6 +252,30 @@ export function Navbar() {
                       </svg>
                     </Link>
                     <Link
+                      href="/organizer-guide"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold transition-all ${
+                        isActive("/organizer-guide")
+                          ? "bg-amber text-ink font-bold"
+                          : "text-white/85 hover:text-white hover:bg-white/10"
+                      }`}
+                    >
+                      <span>Organizer Guide</span>
+                      <svg className="w-4 h-4 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
+                    </Link>
+                    <Link
+                      href="/#pricing"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold text-white/85 hover:text-white hover:bg-white/10 transition-all"
+                    >
+                      <span>Pricing</span>
+                      <svg className="w-4 h-4 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
+                    </Link>
+                    <Link
                       href="/#contact"
                       onClick={() => setMobileMenuOpen(false)}
                       className="flex items-center justify-between px-4 py-3 rounded-xl text-base font-semibold text-white/85 hover:text-white hover:bg-white/10 transition-all"

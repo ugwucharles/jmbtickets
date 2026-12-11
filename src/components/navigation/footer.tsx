@@ -55,14 +55,32 @@ export function Footer() {
             </h3>
             <ul className="space-y-2 text-sm">
               {!isStaffScanner && (
-                <li>
-                  <Link
-                    href="/events"
-                    className="text-plate-soft hover:text-white transition-colors"
-                  >
-                    Explore Events
-                  </Link>
-                </li>
+                <>
+                  <li>
+                    <Link
+                      href="/events"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      Explore Events
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/organizer-guide"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      Organizer Guide
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/#pricing"
+                      className="text-plate-soft hover:text-white transition-colors"
+                    >
+                      Pricing
+                    </Link>
+                  </li>
+                </>
               )}
               {(!user || canManageEvents) && (
                 <>

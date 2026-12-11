@@ -3,6 +3,8 @@ import Image from "next/image";
 import { Navbar } from "@/components/navigation/navbar";
 import { EventCountdown } from "@/components/events/event-countdown";
 import { VisualPortfolioGallery } from "@/components/home/visual-portfolio-gallery";
+import { PricingOverviewSection } from "@/components/pricing/pricing-overview-section";
+import { getPublicPricingSummary } from "@/lib/finance/public-pricing";
 import { EventService } from "@/lib/events/event-service";
 import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import { getCountdownDisabledEventIds } from "@/lib/events/event-countdown-settings";
@@ -69,6 +71,7 @@ export default async function HomePage() {
   }> = [];
 
   let wristbandProducts: WristbandProduct[] = WRISTBAND_PRODUCTS;
+  const pricingPromise = getPublicPricingSummary();
 
   try {
     const [result, concluded, disabledCountdownIds, liveTags] =
@@ -114,6 +117,7 @@ export default async function HomePage() {
 
   const displayPastEvents =
     pastEvents.length > 0 ? pastEvents : RECENT_CONCLUDED_EVENTS;
+  const pricing = await pricingPromise;
 
   const displayEvents =
     topEvents.length > 0
@@ -527,6 +531,12 @@ export default async function HomePage() {
                 Create Your Event
               </Link>
               <Link
+                href="/organizer-guide"
+                className="btn-v2 btn-v2--outline btn-v2--lg rounded-full !bg-black/40 !text-white !border-white/35 hover:!bg-black/60 hover:!border-amber backdrop-blur-md shadow-lg"
+              >
+                Read Organizer Guide
+              </Link>
+              <Link
                 href="/events"
                 className="btn-v2 btn-v2--outline btn-v2--lg rounded-full !bg-black/40 !text-white !border-white/35 hover:!bg-black/60 hover:!border-amber backdrop-blur-md shadow-lg"
               >
@@ -535,6 +545,98 @@ export default async function HomePage() {
             </div>
           </div>
         </section>
+
+        {/* Short Landing Page Section: How Organizers Use JMBTicket */}
+        <section
+          id="organizer-guide"
+          className="py-16 sm:py-24 bg-paper border-b border-line scroll-mt-20"
+        >
+          <div className="v2-container space-y-10">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+              <div className="max-w-2xl space-y-2.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-accent">
+                  How It Works For Organizers
+                </span>
+                <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-ink tracking-tight">
+                  From Idea to Live Ticket Sales in 4 Steps
+                </h2>
+                <p className="text-sm sm:text-base text-ink-muted leading-relaxed">
+                  New to JMBTicket? Here is how easy it is to list your event,
+                  collect payments straight into your Nigerian bank account, and
+                  scan guests at the gate.
+                </p>
+              </div>
+              <Link
+                href="/organizer-guide"
+                className="btn-v2 btn-v2--primary rounded-full shrink-0 self-start md:self-auto"
+              >
+                Read Full Organizer Guide →
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              <div className="card-v2 p-6 bg-paper-alt space-y-3">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber border border-amber/30 flex items-center justify-center font-display font-extrabold text-xs">
+                  01
+                </div>
+                <h3 className="font-display text-base font-bold text-ink">
+                  Register &amp; Verify Bank
+                </h3>
+                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
+                  Create your Organizer account and verify your 10-digit bank
+                  account to auto-activate direct Paystack payouts.
+                </p>
+              </div>
+
+              <div className="card-v2 p-6 bg-paper-alt space-y-3">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber border border-amber/30 flex items-center justify-center font-display font-extrabold text-xs">
+                  02
+                </div>
+                <h3 className="font-display text-base font-bold text-ink">
+                  Add Tiers &amp; Flyer
+                </h3>
+                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
+                  Upload your flyer, set dates and venue or stream link, create
+                  Regular/VIP or Free tiers, and choose who pays the fee.
+                </p>
+              </div>
+
+              <div className="card-v2 p-6 bg-paper-alt space-y-3">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber border border-amber/30 flex items-center justify-center font-display font-extrabold text-xs">
+                  03
+                </div>
+                <h3 className="font-display text-base font-bold text-ink">
+                  Publish &amp; Share
+                </h3>
+                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
+                  Publish your event page instantly and share your unique link
+                  across WhatsApp, Instagram, and Snapchat.
+                </p>
+              </div>
+
+              <div className="card-v2 p-6 bg-paper-alt space-y-3">
+                <div className="w-10 h-10 rounded-lg bg-plate text-amber border border-amber/30 flex items-center justify-center font-display font-extrabold text-xs">
+                  04
+                </div>
+                <h3 className="font-display text-base font-bold text-ink">
+                  Check In with QR
+                </h3>
+                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
+                  Track every ticket and naira live, and check attendees in at
+                  the door using JMBTicket&apos;s anti-duplicate QR scanner.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* JMBTicket Pricing Section */}
+        <PricingOverviewSection
+          pricing={pricing}
+          sectionId="pricing"
+          showGuideCta
+          surface="paper-alt"
+        />
 
         {/* Recent Events Showcase: Concluded Experiences (Exhibition Only - Cannot be booked) */}
         <section className="py-16 sm:py-24 bg-paper border-b border-line overflow-hidden">
