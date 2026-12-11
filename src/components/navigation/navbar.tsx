@@ -97,8 +97,8 @@ export function Navbar() {
       {/* Morph Shield Layer — solid bg that fades in on scroll (finesse-touch pattern) */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-0 -top-8 bottom-0 transition-all duration-300 ${
-          isWhiteBg ? "bg-paper/96" : "bg-plate/95"
+        className={`pointer-events-none absolute inset-x-0 -top-8 bottom-0 transition-all duration-300 backdrop-blur-md ${
+          isWhiteBg ? "bg-paper/95" : "bg-plate/95"
         } ${
           !isHome || scrolled || mobileMenuOpen ? "opacity-100 shadow-sm" : "opacity-0"
         }`}
