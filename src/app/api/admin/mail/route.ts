@@ -11,6 +11,7 @@ import { apiSuccess } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function extractBearerToken(req: NextRequest): string | undefined {
   const authHeader = req.headers.get("authorization");
@@ -51,7 +52,13 @@ const sendBroadcastSchema = z.object({
   testEmail: z.string().trim().email("Enter a valid test email.").optional(),
   audienceType: z.enum(["ALL", "ORGANIZERS", "CUSTOMERS", "EVENT", "CUSTOM"]),
   eventId: z.string().trim().optional(),
+  promotedEventId: z.string().trim().optional(),
   customEmails: z.string().max(50_000).optional(),
+  offset: z.number().int().min(0).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+  cumulativeSent: z.number().int().min(0).optional(),
+  cumulativeFailed: z.number().int().min(0).optional(),
+  cumulativeFailedSample: z.array(z.string()).max(10).optional(),
   subject: z
     .string()
     .trim()
@@ -103,7 +110,13 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     testEmail: parsed.testEmail,
     audienceType: parsed.audienceType,
     eventId: parsed.eventId,
+    promotedEventId: parsed.promotedEventId,
     customEmails: parsed.customEmails,
+    offset: parsed.offset,
+    limit: parsed.limit,
+    cumulativeSent: parsed.cumulativeSent,
+    cumulativeFailed: parsed.cumulativeFailed,
+    cumulativeFailedSample: parsed.cumulativeFailedSample,
     content: {
       subject: parsed.subject,
       heading: parsed.heading,

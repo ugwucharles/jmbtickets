@@ -7,11 +7,17 @@ import {
   EmailAttachment,
   EmailProvider,
   emailService,
+  isOutboundEmailDisabled,
   wrapInLegacyEmailShell,
   ZeptoMailEmailProvider,
 } from "@/lib/email/email-service";
+import { fetchBannerUrlHints } from "@/lib/events/banner-hint-query";
+import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 
 function getBroadcastEmailProvider(): EmailProvider {
+  if (isOutboundEmailDisabled()) {
+    return emailService;
+  }
   const zeptoKey = process.env.ZEPTO_MAIL_API_KEY?.trim();
   const zeptoFrom =
     process.env.ZEPTO_MAIL_FROM_EMAIL?.trim() || "tickets@jmbticket.com";
@@ -26,7 +32,7 @@ function getBroadcastEmailProvider(): EmailProvider {
 
 export const BROADCAST_HISTORY_SETTING_KEY = "admin_email_broadcast_history";
 const MAX_HISTORY_ITEMS = 50;
-const DISPATCH_BATCH_SIZE = 8;
+const DISPATCH_BATCH_SIZE = 10;
 
 export type BroadcastAudienceType =
   | "ALL"
@@ -46,6 +52,7 @@ export interface BroadcastHistoryItem {
   subject: string;
   audienceType: BroadcastAudienceType;
   audienceLabel: string;
+  eventId?: string;
   totalRecipients: number;
   sentCount: number;
   failedCount: number;
@@ -82,8 +89,14 @@ export async function resolvePublicBroadcastImageUrl(
   const trimmed = rawImageUrl?.trim();
   if (!trimmed) return {};
 
+  const appUrl = getTrustedAppBaseUrl().replace(/\/+$/, "");
+
   if (/^https?:\/\//i.test(trimmed)) {
     return { publicUrl: trimmed };
+  }
+
+  if (trimmed.startsWith("/")) {
+    return { publicUrl: `${appUrl}${trimmed}` };
   }
 
   const match = trimmed.match(DATA_IMAGE_REGEX);
@@ -141,9 +154,8 @@ export async function resolvePublicBroadcastImageUrl(
       : mimeType === "image/webp"
       ? "webp"
       : "jpg";
-  const appUrl = getTrustedAppBaseUrl().replace(/\/+$/, "");
   return {
-    publicUrl: `${appUrl}/api/media/broadcast/${hash}.${ext}`,
+    publicUrl: `${getTrustedAppBaseUrl().replace(/\/+$/, "")}/api/media/broadcast/${hash}.${ext}`,
     attachment: {
       name: `event-flyer.${ext}`,
       mimeType,
@@ -478,7 +490,9 @@ export async function resolveBroadcastRecipients(options: {
     }
 
     return {
-      recipients: Array.from(map.values()),
+      recipients: Array.from(map.values()).sort((a, b) =>
+        a.email.localeCompare(b.email)
+      ),
       audienceLabel: `Event: ${event.title}`,
     };
   }
@@ -487,20 +501,26 @@ export async function resolveBroadcastRecipients(options: {
 
   if (options.audienceType === "ORGANIZERS") {
     return {
-      recipients: Array.from(collected.organizers.values()),
+      recipients: Array.from(collected.organizers.values()).sort((a, b) =>
+        a.email.localeCompare(b.email)
+      ),
       audienceLabel: "All Organizers",
     };
   }
 
   if (options.audienceType === "CUSTOMERS") {
     return {
-      recipients: Array.from(collected.customers.values()),
+      recipients: Array.from(collected.customers.values()).sort((a, b) =>
+        a.email.localeCompare(b.email)
+      ),
       audienceLabel: "All Customers & Ticket Buyers",
     };
   }
 
   return {
-    recipients: Array.from(collected.all.values()),
+    recipients: Array.from(collected.all.values()).sort((a, b) =>
+      a.email.localeCompare(b.email)
+    ),
     audienceLabel: "All Emails (Organizers + Customers)",
   };
 }
@@ -546,6 +566,7 @@ async function appendBroadcastHistory(
 }
 
 export async function getBroadcastAudienceOverview() {
+  const appUrl = getTrustedAppBaseUrl().replace(/\/+$/, "");
   const [collected, events, history] = await Promise.all([
     collectPlatformAudiences(),
     prisma.event.findMany({
@@ -554,8 +575,28 @@ export async function getBroadcastAudienceOverview() {
       select: {
         id: true,
         title: true,
+        slug: true,
         startsAt: true,
+        endsAt: true,
+        updatedAt: true,
         status: true,
+        isOnline: true,
+        venue: true,
+        city: true,
+        currency: true,
+        organizer: {
+          select: {
+            organizationName: true,
+          },
+        },
+        ticketTypes: {
+          where: { isActive: true },
+          select: {
+            price: true,
+          },
+          orderBy: { price: "asc" },
+          take: 1,
+        },
         _count: {
           select: { bookings: true },
         },
@@ -564,7 +605,16 @@ export async function getBroadcastAudienceOverview() {
     getBroadcastHistory(),
   ]);
 
+  const bannerHints = await fetchBannerUrlHints(events.map((e) => e.id));
+  const lastPromotedByEvent = new Map<string, string>();
+  for (const h of history) {
+    if (h.eventId && !lastPromotedByEvent.has(h.eventId)) {
+      lastPromotedByEvent.set(h.eventId, h.createdAt);
+    }
+  }
+
   return {
+    appUrl,
     counts: {
       all: collected.all.size,
       organizers: collected.organizers.size,
@@ -581,13 +631,37 @@ export async function getBroadcastAudienceOverview() {
         .slice(0, 6)
         .map((r) => r.email),
     },
-    events: events.map((e) => ({
-      id: e.id,
-      title: e.title,
-      startsAt: e.startsAt.toISOString(),
-      status: e.status,
-      bookingCount: e._count.bookings,
-    })),
+    events: events.map((e) => {
+      const relativeOrUrl = toPublicBannerUrl(
+        bannerHints.get(e.id) ?? null,
+        e.slug,
+        e.updatedAt
+      );
+      const absoluteBannerUrl = relativeOrUrl
+        ? relativeOrUrl.startsWith("/")
+          ? `${appUrl}${relativeOrUrl}`
+          : relativeOrUrl
+        : null;
+      const lowestTier = e.ticketTypes[0];
+
+      return {
+        id: e.id,
+        title: e.title,
+        slug: e.slug,
+        startsAt: e.startsAt.toISOString(),
+        endsAt: e.endsAt.toISOString(),
+        status: e.status,
+        isOnline: e.isOnline,
+        venue: e.venue,
+        city: e.city,
+        currency: e.currency,
+        organizerName: e.organizer.organizationName,
+        minPrice: lowestTier ? Number(lowestTier.price) : null,
+        bannerUrl: absoluteBannerUrl,
+        bookingCount: e._count.bookings,
+        lastPromotedAt: lastPromotedByEvent.get(e.id) ?? null,
+      };
+    }),
     history,
   };
 }
@@ -599,7 +673,13 @@ export async function dispatchAdminBroadcast(params: {
   testEmail?: string;
   audienceType: BroadcastAudienceType;
   eventId?: string;
+  promotedEventId?: string;
   customEmails?: string;
+  offset?: number;
+  limit?: number;
+  cumulativeSent?: number;
+  cumulativeFailed?: number;
+  cumulativeFailedSample?: string[];
   content: BroadcastContentInput;
 }) {
   const provider = getBroadcastEmailProvider();
@@ -636,6 +716,7 @@ export async function dispatchAdminBroadcast(params: {
       failedCount: 0,
       failedSample: [] as string[],
       testEmail: targetEmail,
+      resolvedImageUrl: publicImageUrl ?? null,
     };
   }
 
@@ -651,12 +732,19 @@ export async function dispatchAdminBroadcast(params: {
     );
   }
 
-  let sentCount = 0;
-  let failedCount = 0;
-  const failedSample: string[] = [];
+  const safeOffset = Math.max(0, params.offset ?? 0);
+  const safeLimit =
+    params.limit !== undefined
+      ? Math.min(100, Math.max(1, params.limit))
+      : recipients.length;
+  const targetChunk = recipients.slice(safeOffset, safeOffset + safeLimit);
 
-  for (let i = 0; i < recipients.length; i += DISPATCH_BATCH_SIZE) {
-    const batch = recipients.slice(i, i + DISPATCH_BATCH_SIZE);
+  let chunkSentCount = 0;
+  let chunkFailedCount = 0;
+  const chunkFailedSample: string[] = [];
+
+  for (let i = 0; i < targetChunk.length; i += DISPATCH_BATCH_SIZE) {
+    const batch = targetChunk.slice(i, i + DISPATCH_BATCH_SIZE);
     const results = await Promise.allSettled(
       batch.map(async (recipient) => {
         const built = buildBroadcastEmailContent(
@@ -675,58 +763,80 @@ export async function dispatchAdminBroadcast(params: {
 
     results.forEach((res, idx) => {
       if (res.status === "fulfilled") {
-        sentCount += 1;
+        chunkSentCount += 1;
       } else {
-        failedCount += 1;
+        chunkFailedCount += 1;
         const failedEmail = batch[idx]?.email;
-        if (failedEmail && failedSample.length < 10) {
-          failedSample.push(failedEmail);
+        if (failedEmail && chunkFailedSample.length < 10) {
+          chunkFailedSample.push(failedEmail);
         }
       }
     });
   }
 
-  const historyItem: BroadcastHistoryItem = {
-    id: `bc_${crypto.randomBytes(6).toString("hex")}`,
-    subject: params.content.subject.trim(),
-    audienceType: params.audienceType,
-    audienceLabel,
-    totalRecipients: recipients.length,
-    sentCount,
-    failedCount,
-    failedSample,
-    sentByEmail: params.actorEmail,
-    createdAt: new Date().toISOString(),
-  };
+  const nextOffset = safeOffset + targetChunk.length;
+  const done = nextOffset >= recipients.length || targetChunk.length === 0;
+  const cumulativeSent = (params.cumulativeSent ?? 0) + chunkSentCount;
+  const cumulativeFailed = (params.cumulativeFailed ?? 0) + chunkFailedCount;
+  const mergedFailedSample = Array.from(
+    new Set([...(params.cumulativeFailedSample ?? []), ...chunkFailedSample])
+  ).slice(0, 10);
 
-  await Promise.all([
-    appendBroadcastHistory(historyItem, params.actorUserId),
-    prisma.auditLog
-      .create({
-        data: {
-          userId: params.actorUserId,
-          action: "ADMIN_EMAIL_BROADCAST",
-          entityType: "EmailBroadcast",
-          entityId: historyItem.id,
-          metadata: {
-            subject: historyItem.subject,
-            audienceType: historyItem.audienceType,
-            audienceLabel: historyItem.audienceLabel,
-            totalRecipients: historyItem.totalRecipients,
-            sentCount: historyItem.sentCount,
-            failedCount: historyItem.failedCount,
+  let historyItem: BroadcastHistoryItem | null = null;
+  if (done) {
+    historyItem = {
+      id: `bc_${crypto.randomBytes(6).toString("hex")}`,
+      subject: params.content.subject.trim(),
+      audienceType: params.audienceType,
+      audienceLabel,
+      ...(params.promotedEventId?.trim()
+        ? { eventId: params.promotedEventId.trim() }
+        : {}),
+      totalRecipients: recipients.length,
+      sentCount: cumulativeSent,
+      failedCount: cumulativeFailed,
+      failedSample: mergedFailedSample,
+      sentByEmail: params.actorEmail,
+      createdAt: new Date().toISOString(),
+    };
+
+    await Promise.all([
+      appendBroadcastHistory(historyItem, params.actorUserId),
+      prisma.auditLog
+        .create({
+          data: {
+            userId: params.actorUserId,
+            action: "ADMIN_EMAIL_BROADCAST",
+            entityType: "EmailBroadcast",
+            entityId: historyItem.id,
+            metadata: {
+              subject: historyItem.subject,
+              audienceType: historyItem.audienceType,
+              audienceLabel: historyItem.audienceLabel,
+              eventId: historyItem.eventId ?? null,
+              totalRecipients: historyItem.totalRecipients,
+              sentCount: historyItem.sentCount,
+              failedCount: historyItem.failedCount,
+            },
           },
-        },
-      })
-      .catch(() => {}),
-  ]);
+        })
+        .catch(() => {}),
+    ]);
+  }
 
   return {
     mode: "SEND" as const,
     broadcast: historyItem,
     totalRecipients: recipients.length,
-    sentCount,
-    failedCount,
-    failedSample,
+    offset: safeOffset,
+    processedCount: targetChunk.length,
+    nextOffset,
+    done,
+    sentCount: chunkSentCount,
+    failedCount: chunkFailedCount,
+    cumulativeSent,
+    cumulativeFailed,
+    failedSample: mergedFailedSample,
+    resolvedImageUrl: publicImageUrl ?? null,
   };
 }

@@ -11,6 +11,7 @@ import {
   TablePagination,
 } from "@/components/ui/table-pagination";
 import { htmlToPlainText } from "@/lib/html-text";
+import { useAuthSession } from "@/lib/auth/use-auth-session";
 import { EVENT_CATEGORIES } from "@/constants";
 import {
   formatCount,
@@ -98,6 +99,7 @@ export default function AdminEventManagePage({
   params: Promise<{ id: string }>;
 }) {
   const { id: eventId } = use(params);
+  const { user } = useAuthSession();
 
   const [event, setEvent] = useState<AdminEventDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -598,6 +600,15 @@ export default function AdminEventManagePage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {user?.role === "SUPER_ADMIN" && event.status === "PUBLISHED" && (
+                  <Link
+                    href={`/admin/mail?promoteEventId=${encodeURIComponent(event.id)}`}
+                    className="btn-v2 btn-v2--primary btn-v2--sm"
+                  >
+                    Promote by Email
+                  </Link>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setShowEventEditor((prev) => !prev)}

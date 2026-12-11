@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
@@ -8,16 +10,26 @@ import {
   TablePagination,
 } from "@/components/ui/table-pagination";
 import { useAuthSession } from "@/lib/auth/use-auth-session";
-import { formatCount } from "@/lib/format";
+import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
 
 type AudienceType = "ALL" | "ORGANIZERS" | "CUSTOMERS" | "EVENT" | "CUSTOM";
 
 interface BroadcastEventOption {
   id: string;
   title: string;
+  slug: string;
   startsAt: string;
+  endsAt: string;
   status: string;
+  isOnline: boolean;
+  venue: string | null;
+  city: string | null;
+  currency: string;
+  organizerName: string;
+  minPrice: number | null;
+  bannerUrl: string | null;
   bookingCount: number;
+  lastPromotedAt: string | null;
 }
 
 interface BroadcastHistoryRow {
@@ -25,6 +37,7 @@ interface BroadcastHistoryRow {
   subject: string;
   audienceType: AudienceType;
   audienceLabel: string;
+  eventId?: string;
   totalRecipients: number;
   sentCount: number;
   failedCount: number;
@@ -34,6 +47,7 @@ interface BroadcastHistoryRow {
 }
 
 interface BroadcastOverviewResponse {
+  appUrl?: string;
   counts: {
     all: number;
     organizers: number;
@@ -46,6 +60,39 @@ interface BroadcastOverviewResponse {
   };
   events: BroadcastEventOption[];
   history: BroadcastHistoryRow[];
+}
+
+function buildEventPromoDraft(
+  ev: BroadcastEventOption,
+  fallbackAppUrl: string
+) {
+  const baseUrl = (
+    fallbackAppUrl ||
+    (typeof window !== "undefined" ? window.location.origin : "https://www.jmbticket.com")
+  ).replace(/\/+$/, "");
+  const eventUrl = `${baseUrl}/events/${encodeURIComponent(ev.slug)}`;
+  const locationLine = ev.isOnline
+    ? "Online Broadcast Event"
+    : [ev.venue, ev.city].filter(Boolean).join(", ") || "Venue details on event page";
+  const priceLine =
+    ev.minPrice === null
+      ? "Tickets available online now."
+      : ev.minPrice === 0
+      ? "Entry: Free Registration (limited slots)"
+      : `Tickets starting from ${formatMoney(ev.minPrice, ev.currency)}`;
+
+  return {
+    subject: `Tickets Available: ${ev.title}`,
+    heading: `Don't Miss ${ev.title}`,
+    imageUrl: ev.bannerUrl || "",
+    ctaLabel: "Get Your Tickets",
+    ctaUrl: eventUrl,
+    body: [
+      `Great news! ${ev.title}${ev.organizerName ? ` (hosted by ${ev.organizerName})` : ""} is coming up on JMBTickets.`,
+      `Date & Time: ${formatEventDateTime(ev.startsAt)} (WAT)\nLocation: ${locationLine}\n${priceLine}`,
+      `Tap the button below to view full details, pick your tickets, and receive your verified QR pass instantly by email.`,
+    ].join("\n\n"),
+  };
 }
 
 const EMAIL_CHECK_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -67,8 +114,11 @@ function countValidCustomEmails(raw: string): number {
   return seen.size;
 }
 
-export default function AdminMailBroadcastPage() {
+function AdminMailBroadcastContent() {
   const { user } = useAuthSession();
+  const searchParams = useSearchParams();
+  const initialPromoteEventId = searchParams.get("promoteEventId")?.trim() || "";
+  const autoFilledFromQueryRef = useRef(false);
 
   const [overview, setOverview] = useState<BroadcastOverviewResponse | null>(
     null
@@ -77,8 +127,10 @@ export default function AdminMailBroadcastPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const [audienceType, setAudienceType] = useState<AudienceType>("ALL");
+  const [audienceType, setAudienceType] = useState<AudienceType>("CUSTOMERS");
   const [eventId, setEventId] = useState("");
+  const [promoEventId, setPromoEventId] = useState("");
+  const [promotedEventId, setPromotedEventId] = useState<string | null>(null);
   const [eventRecipientCount, setEventRecipientCount] = useState<number | null>(
     null
   );
@@ -150,8 +202,38 @@ export default function AdminMailBroadcastPage() {
   const [sendingTest, setSendingTest] = useState(false);
   const [confirmSendOpen, setConfirmSendOpen] = useState(false);
   const [sendingBroadcast, setSendingBroadcast] = useState(false);
+  const [sendProgress, setSendProgress] = useState<{
+    sent: number;
+    total: number;
+  } | null>(null);
 
   const [historyPage, setHistoryPage] = useState(1);
+
+  const applyEventPromoTemplate = useCallback(
+    (selectedId: string, loadedOverview?: BroadcastOverviewResponse | null) => {
+      const source = loadedOverview ?? overview;
+      if (!source || !selectedId) return;
+      const ev = source.events.find((item) => item.id === selectedId);
+      if (!ev) return;
+
+      const draft = buildEventPromoDraft(ev, source.appUrl || "");
+      setPromoEventId(ev.id);
+      setPromotedEventId(ev.id);
+      setSubject(draft.subject);
+      setHeading(draft.heading);
+      setImageUrl(draft.imageUrl);
+      setBody(draft.body);
+      setCtaLabel(draft.ctaLabel);
+      setCtaUrl(draft.ctaUrl);
+      setIncludeGreeting(true);
+      setConfirmSendOpen(false);
+      setError(null);
+      setSuccessMsg(
+        `Loaded promotional email draft for "${ev.title}". Review or send below.`
+      );
+    },
+    [overview]
+  );
 
   useEffect(() => {
     if (user?.email && !testEmail) {
@@ -175,12 +257,25 @@ export default function AdminMailBroadcastPage() {
       }
       setOverview(json.data);
       setEventId((prev) => prev || json.data.events?.[0]?.id || "");
+      const promoEvents: BroadcastEventOption[] = json.data.events || [];
+      const defaultPromoId =
+        initialPromoteEventId ||
+        promoEvents.find((e) => e.status === "PUBLISHED")?.id ||
+        promoEvents[0]?.id ||
+        "";
+      setPromoEventId((prev) => prev || defaultPromoId);
+
+      if (initialPromoteEventId && !autoFilledFromQueryRef.current) {
+        autoFilledFromQueryRef.current = true;
+        setAudienceType("CUSTOMERS");
+        applyEventPromoTemplate(initialPromoteEventId, json.data);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [initialPromoteEventId, applyEventPromoTemplate]);
 
   useEffect(() => {
     void loadOverview();
@@ -321,43 +416,81 @@ export default function AdminMailBroadcastPage() {
     }
 
     setSendingBroadcast(true);
+    setSendProgress({ sent: 0, total: activeRecipientCount });
     try {
-      const res = await fetch("/api/admin/mail", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          mode: "SEND",
-          audienceType,
-          eventId: audienceType === "EVENT" ? eventId : undefined,
-          customEmails: audienceType === "CUSTOM" ? customEmails : undefined,
-          subject: subject.trim(),
-          heading: heading.trim() || undefined,
-          body: body.trim(),
-          imageUrl: imageUrl.trim() || undefined,
-          ctaLabel: ctaLabel.trim() || undefined,
-          ctaUrl: ctaUrl.trim() || undefined,
-          includeGreeting,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        const detailMsg = Array.isArray(json.error?.details)
-          ? json.error.details
-              .map((d: { message?: string }) => d.message)
-              .filter(Boolean)
-              .join(" · ")
-          : null;
-        throw new Error(
-          detailMsg || json.error?.message || "Broadcast dispatch failed."
-        );
+      let offset = 0;
+      const chunkSize = 40;
+      let cumulativeSent = 0;
+      let cumulativeFailed = 0;
+      let cumulativeFailedSample: string[] = [];
+      let workingImageUrl = imageUrl.trim() || undefined;
+      let finalTotal = activeRecipientCount;
+
+      while (true) {
+        const res = await fetch("/api/admin/mail", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            mode: "SEND",
+            audienceType,
+            eventId: audienceType === "EVENT" ? eventId : undefined,
+            promotedEventId: promotedEventId || undefined,
+            customEmails: audienceType === "CUSTOM" ? customEmails : undefined,
+            offset,
+            limit: chunkSize,
+            cumulativeSent,
+            cumulativeFailed,
+            cumulativeFailedSample,
+            subject: subject.trim(),
+            heading: heading.trim() || undefined,
+            body: body.trim(),
+            imageUrl: workingImageUrl,
+            ctaLabel: ctaLabel.trim() || undefined,
+            ctaUrl: ctaUrl.trim() || undefined,
+            includeGreeting,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          const detailMsg = Array.isArray(json.error?.details)
+            ? json.error.details
+                .map((d: { message?: string }) => d.message)
+                .filter(Boolean)
+                .join(" · ")
+            : null;
+          throw new Error(
+            detailMsg || json.error?.message || "Broadcast dispatch failed."
+          );
+        }
+
+        const data = json.data;
+        finalTotal = data.totalRecipients ?? finalTotal;
+        cumulativeSent = data.cumulativeSent ?? cumulativeSent + (data.sentCount ?? 0);
+        cumulativeFailed =
+          data.cumulativeFailed ?? cumulativeFailed + (data.failedCount ?? 0);
+        if (Array.isArray(data.failedSample)) {
+          cumulativeFailedSample = data.failedSample;
+        }
+        if (data.resolvedImageUrl) {
+          workingImageUrl = data.resolvedImageUrl;
+        }
+
+        setSendProgress({
+          sent: Math.min(finalTotal, cumulativeSent + cumulativeFailed),
+          total: finalTotal,
+        });
+
+        if (data.done || typeof data.nextOffset !== "number") {
+          break;
+        }
+        offset = data.nextOffset;
       }
 
-      const { sentCount, failedCount, totalRecipients } = json.data;
       setConfirmSendOpen(false);
       setSuccessMsg(
-        `Broadcast complete: ${sentCount} of ${totalRecipients} emails delivered${
-          failedCount > 0 ? ` (${failedCount} failed)` : ""
+        `Broadcast complete: ${cumulativeSent} of ${finalTotal} emails delivered${
+          cumulativeFailed > 0 ? ` (${cumulativeFailed} failed)` : ""
         }.`
       );
       await loadOverview();
@@ -366,6 +499,7 @@ export default function AdminMailBroadcastPage() {
       setConfirmSendOpen(false);
     } finally {
       setSendingBroadcast(false);
+      setSendProgress(null);
     }
   };
 
@@ -384,10 +518,46 @@ export default function AdminMailBroadcastPage() {
     DEFAULT_TABLE_PAGE_SIZE
   );
 
+  const promoOptions = useMemo(() => {
+    const list = overview?.events ?? [];
+    // Put PUBLISHED events first so upcoming events are immediately visible
+    return [...list].sort((a, b) => {
+      if (a.status === "PUBLISHED" && b.status !== "PUBLISHED") return -1;
+      if (a.status !== "PUBLISHED" && b.status === "PUBLISHED") return 1;
+      return 0;
+    });
+  }, [overview?.events]);
+
+  const selectedPromoEvent = useMemo(
+    () => promoOptions.find((e) => e.id === promoEventId) || null,
+    [promoOptions, promoEventId]
+  );
+
+  if (user && user.role !== "SUPER_ADMIN") {
+    return (
+      <AdminShell
+        title="Mail Broadcast"
+        description="Super Administrator access required."
+      >
+        <div className="card-v2 p-8 bg-paper text-center space-y-3 border-critical/30">
+          <span className="badge-v2 badge-v2--critical">
+            Super Admin Only
+          </span>
+          <p className="text-sm text-ink-soft">
+            Only Super Administrator accounts can access Event Promo &amp; Mail Broadcast campaigns.
+          </p>
+          <Link href="/admin" className="btn-v2 btn-v2--primary btn-v2--sm">
+            Back to Dashboard
+          </Link>
+        </div>
+      </AdminShell>
+    );
+  }
+
   return (
     <AdminShell
       title="Mail Broadcast"
-      description="Draft and send branded announcements to all organizers, customers, event attendees, or a custom email list."
+      description="Promote upcoming events with 1 click or draft custom announcements to customers, ticket buyers, and organizers."
     >
       <div className="space-y-5">
         {/* Audience Reach KPI Cards */}
@@ -484,6 +654,61 @@ export default function AdminMailBroadcastPage() {
             </div>
 
             <div className="space-y-4">
+              {/* 1-Click Event Promo Generator */}
+              <div className="rounded-xl border border-[#f5b93c]/50 bg-amber-tint/30 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-ink">
+                      1-Click Upcoming Event Promo
+                    </p>
+                    <p className="text-[11px] text-ink-muted">
+                      Pick any event to automatically fill the subject, flyer, details, and ticket link.
+                    </p>
+                  </div>
+                  {selectedPromoEvent?.lastPromotedAt && (
+                    <span className="badge-v2 badge-v2--notice text-[10px]">
+                      Last promoted{" "}
+                      {new Date(selectedPromoEvent.lastPromotedAt).toLocaleDateString(
+                        "en-NG",
+                        { day: "numeric", month: "short" }
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    id="promo-event-select"
+                    value={promoEventId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setPromoEventId(nextId);
+                      if (nextId) applyEventPromoTemplate(nextId);
+                    }}
+                    className="input-v2 flex-1 bg-paper text-xs"
+                  >
+                    <option value="">Select an event to auto-fill...</option>
+                    {promoOptions.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        [{ev.status}] {ev.title} —{" "}
+                        {new Date(ev.startsAt).toLocaleDateString("en-NG", {
+                          day: "numeric",
+                          month: "short",
+                        })}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!promoEventId}
+                    onClick={() => applyEventPromoTemplate(promoEventId)}
+                    className="btn-v2 btn-v2--primary btn-v2--sm shrink-0 disabled:opacity-50"
+                  >
+                    Auto-Fill Event
+                  </button>
+                </div>
+              </div>
+
               {/* Audience Select */}
               <div>
                 <label
@@ -500,17 +725,17 @@ export default function AdminMailBroadcastPage() {
                   }
                   className="input-v2 w-full"
                 >
+                  <option value="CUSTOMERS">
+                    All Customers &amp; Ticket Buyers Only (
+                    {formatCount(overview?.counts.customers ?? 0)})
+                  </option>
                   <option value="ALL">
-                    All Emails — Organizers + Customers (
+                    All Emails — Customers + Organizers (
                     {formatCount(overview?.counts.all ?? 0)})
                   </option>
                   <option value="ORGANIZERS">
                     All Organizers Only (
                     {formatCount(overview?.counts.organizers ?? 0)})
-                  </option>
-                  <option value="CUSTOMERS">
-                    All Customers & Ticket Buyers Only (
-                    {formatCount(overview?.counts.customers ?? 0)})
                   </option>
                   <option value="EVENT">
                     Attendees of a Specific Event...
@@ -799,6 +1024,35 @@ export default function AdminMailBroadcastPage() {
                       ({activeAudienceLabel}).
                     </p>
                   </div>
+                  {sendingBroadcast && sendProgress && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-ink">
+                        <span>Sending campaign in safe batches...</span>
+                        <span>
+                          {formatCount(sendProgress.sent)} /{" "}
+                          {formatCount(sendProgress.total)}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-paper-alt border border-line overflow-hidden">
+                        <div
+                          className="h-full bg-[#f5b93c] transition-all duration-300"
+                          style={{
+                            width: `${
+                              sendProgress.total > 0
+                                ? Math.min(
+                                    100,
+                                    Math.round(
+                                      (sendProgress.sent / sendProgress.total) *
+                                        100
+                                    )
+                                  )
+                                : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center justify-end gap-2">
                     <button
                       type="button"
@@ -987,5 +1241,22 @@ export default function AdminMailBroadcastPage() {
         </div>
       </div>
     </AdminShell>
+  );
+}
+
+export default function AdminMailBroadcastPage() {
+  return (
+    <Suspense
+      fallback={
+        <AdminShell
+          title="Mail Broadcast"
+          description="Loading Mail Broadcast Center..."
+        >
+          <div className="h-40 bg-paper-deep rounded-sm animate-pulse" />
+        </AdminShell>
+      }
+    >
+      <AdminMailBroadcastContent />
+    </Suspense>
   );
 }

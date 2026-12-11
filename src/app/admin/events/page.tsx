@@ -10,6 +10,7 @@ import {
   TablePagination,
 } from "@/components/ui/table-pagination";
 import { formatCount, formatEventDateTime, formatMoney } from "@/lib/format";
+import { useAuthSession } from "@/lib/auth/use-auth-session";
 
 interface AdminEventListItem {
   id: string;
@@ -72,6 +73,7 @@ function getStatusBadge(status: string) {
 }
 
 function AdminEventsPageContent() {
+  const { user } = useAuthSession();
   const router = useRouter();
   const searchParams = useSearchParams();
   const rawEventType = (searchParams.get("event_type") || "").toLowerCase();
@@ -348,6 +350,14 @@ function AdminEventsPageContent() {
                   >
                     Edit Event & Tickets
                   </Link>
+                  {user?.role === "SUPER_ADMIN" && ev.status === "PUBLISHED" && (
+                    <Link
+                      href={`/admin/mail?promoteEventId=${encodeURIComponent(ev.id)}`}
+                      className="btn-v2 btn-v2--outline btn-v2--sm"
+                    >
+                      Promote by Email
+                    </Link>
+                  )}
                   {ev.status === "PUBLISHED" && (
                     <Link
                       href={`/events/${ev.slug}`}
