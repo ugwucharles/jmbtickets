@@ -635,7 +635,8 @@ export const emailService: EmailProvider = {
  */
 export async function enqueueAndDispatchTicketEmail(
   payload: TicketConfirmationEmailPayload,
-  providerOverride?: EmailProvider
+  providerOverride?: EmailProvider,
+  options?: { forceResend?: boolean }
 ): Promise<{
   outboxId: string;
   status: "SENT" | "FAILED";
@@ -650,7 +651,7 @@ export async function enqueueAndDispatchTicketEmail(
     where: { idempotencyKey },
   });
 
-  if (existing && existing.status === "SENT") {
+  if (existing && existing.status === "SENT" && !options?.forceResend) {
     return {
       outboxId: existing.id,
       status: "SENT",
@@ -659,21 +660,31 @@ export async function enqueueAndDispatchTicketEmail(
   }
 
   const outboxRecord =
-    existing ||
-    (await prisma.emailOutbox.create({
-      data: {
-        idempotencyKey,
-        bookingId: payload.bookingId,
-        recipientEmail: payload.customerEmail,
-        recipientName: payload.customerName,
-        subject,
-        emailType: "TICKET_CONFIRMATION",
-        payload: payload as unknown as Prisma.InputJsonValue,
-        status: "PENDING",
-        attempts: 0,
-        maxAttempts: 3,
-      },
-    }));
+    existing
+      ? await prisma.emailOutbox.update({
+          where: { id: existing.id },
+          data: {
+            recipientEmail: payload.customerEmail,
+            recipientName: payload.customerName,
+            subject,
+            payload: payload as unknown as Prisma.InputJsonValue,
+            lastError: null,
+          },
+        })
+      : await prisma.emailOutbox.create({
+          data: {
+            idempotencyKey,
+            bookingId: payload.bookingId,
+            recipientEmail: payload.customerEmail,
+            recipientName: payload.customerName,
+            subject,
+            emailType: "TICKET_CONFIRMATION",
+            payload: payload as unknown as Prisma.InputJsonValue,
+            status: "PENDING",
+            attempts: 0,
+            maxAttempts: 3,
+          },
+        });
 
   const nextAttemptCount = outboxRecord.attempts + 1;
 

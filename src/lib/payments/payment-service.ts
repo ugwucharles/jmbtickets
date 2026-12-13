@@ -1361,7 +1361,9 @@ export class PaymentService {
   static async adminRecoverPaidBooking(
     bookingId: string,
     adminUserId: string,
-    options?: TicketIssuanceOptions
+    options?: TicketIssuanceOptions & {
+      manualPaystackReference?: string;
+    }
   ) {
     const now = new Date();
 
@@ -1394,13 +1396,85 @@ export class PaymentService {
           (p) => p.status === PaymentStatus.COMPLETED
         );
         const isFreeBooking = Number(booking.totalAmount) <= 0;
+        const cleanManualRef = options?.manualPaystackReference?.trim();
 
         if (booking.status === BookingStatus.CONFIRMED) {
+          let resolvedPaymentId = completedPayment?.id ?? null;
+
           if (!completedPayment && !isFreeBooking) {
-            throw new BadRequestError(
-              "Cannot recover tickets: no completed payment record found.",
-              "NO_COMPLETED_PAYMENT"
-            );
+            if (!cleanManualRef) {
+              throw new BadRequestError(
+                "Cannot recover tickets: no completed payment record found.",
+                "NO_COMPLETED_PAYMENT"
+              );
+            }
+
+            const existingByRef = await tx.payment.findUnique({
+              where: { providerReference: cleanManualRef },
+            });
+            if (existingByRef && existingByRef.bookingId !== booking.id) {
+              throw new ConflictError(
+                "That Paystack reference is already attached to another booking.",
+                "DUPLICATE_PAYMENT_REFERENCE"
+              );
+            }
+
+            const totalKobo = BigInt(toMinorUnits(Number(booking.totalAmount)));
+            if (existingByRef) {
+              const updatedPayment = await tx.payment.update({
+                where: { id: existingByRef.id },
+                data: {
+                  status: PaymentStatus.COMPLETED,
+                  verifiedAt: existingByRef.verifiedAt ?? now,
+                  paymentMethod:
+                    existingByRef.paymentMethod || "Paystack (Admin Verified)",
+                },
+              });
+              resolvedPaymentId = updatedPayment.id;
+            } else {
+              const createdPayment = await tx.payment.create({
+                data: {
+                  bookingId: booking.id,
+                  provider: PaymentProvider.PAYSTACK,
+                  providerReference: cleanManualRef,
+                  idempotencyKey: `admin-recover:${booking.id}:${cleanManualRef}`,
+                  amount: booking.totalAmount,
+                  amountKobo: totalKobo,
+                  platformCommissionKobo: booking.platformFeeKobo ?? 0n,
+                  organizerProceedsKobo:
+                    booking.organizerProceedsKobo ?? totalKobo,
+                  currency: booking.currency,
+                  status: PaymentStatus.COMPLETED,
+                  paymentMethod: "Paystack (Admin Verified)",
+                  verifiedAt: now,
+                },
+              });
+              resolvedPaymentId = createdPayment.id;
+            }
+
+            await tx.booking.update({
+              where: { id: booking.id },
+              data: {
+                requiresManualReview: false,
+                issuanceError: null,
+              },
+            });
+
+            await tx.auditLog.create({
+              data: {
+                userId: adminUserId,
+                action: "ADMIN_BOOKING_RECOVERED",
+                entityType: "Booking",
+                entityId: booking.id,
+                metadata: {
+                  bookingReference: booking.bookingReference,
+                  previousStatus: booking.status,
+                  paymentId: resolvedPaymentId,
+                  manualPaystackReference: cleanManualRef,
+                  recoveredByAdminId: adminUserId,
+                },
+              },
+            });
           }
 
           return {
@@ -1410,10 +1484,10 @@ export class PaymentService {
             customerEmail: booking.customerEmail || "",
             customerName: booking.customerName || "Customer",
             expectedTicketCount: booking.expectedTicketCount,
-            completedPaymentId: completedPayment?.id ?? null,
+            completedPaymentId: resolvedPaymentId,
             amountKobo: completedPayment
               ? BigInt(toMinorUnits(Number(completedPayment.amount)))
-              : 0n,
+              : BigInt(toMinorUnits(Number(booking.totalAmount))),
             organizerProceedsKobo:
               completedPayment?.organizerProceedsKobo ??
               booking.organizerProceedsKobo ??

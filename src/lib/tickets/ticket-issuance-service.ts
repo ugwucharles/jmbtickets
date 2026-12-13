@@ -51,6 +51,16 @@ export interface TicketIssuanceOptions {
   emailProviderOverride?: EmailProvider;
   skipEmail?: boolean;
   /**
+   * When true (explicit admin recovery/verification), reactivate any CANCELLED tickets
+   * on a CONFIRMED booking back to VALID so QR rendering and gate scanning work.
+   */
+  reactivateCancelledTickets?: boolean;
+  /**
+   * When true, force dispatching a fresh ticket confirmation email even if EmailOutbox
+   * already had a prior SENT row (e.g. after reactivating a cancelled legacy ticket).
+   */
+  forceResendEmail?: boolean;
+  /**
    * Optional test hook to deterministically simulate an unexpected server failure
    * during ticket issuance AFTER payment has already been confirmed.
    */
@@ -142,12 +152,17 @@ export class TicketIssuanceService {
           (sum, item) => sum + item.quantity,
           0
         );
+        const hasCancelledToReactivate =
+          Boolean(options?.reactivateCancelledTickets) &&
+          booking.tickets.some((t) => t.status === TicketStatus.CANCELLED);
 
-        // Already fully issued -> idempotent return
+        // Already fully issued -> idempotent return (unless reactivating cancelled tickets or forcing resend)
         if (
           booking.ticketsIssued &&
           booking.tickets.length === expectedTotal &&
-          expectedTotal > 0
+          expectedTotal > 0 &&
+          !hasCancelledToReactivate &&
+          !options?.forceResendEmail
         ) {
           return {
             booking,
@@ -155,6 +170,18 @@ export class TicketIssuanceService {
             newlyIssuedCount: 0,
             alreadyIssued: true,
           };
+        }
+
+        if (hasCancelledToReactivate) {
+          await tx.individualTicket.updateMany({
+            where: {
+              bookingId: booking.id,
+              status: TicketStatus.CANCELLED,
+            },
+            data: {
+              status: TicketStatus.VALID,
+            },
+          });
         }
 
         if (options?.beforeTicketInsertHook) {
@@ -411,7 +438,8 @@ export class TicketIssuanceService {
               qrPayload: buildTicketQrPayload(t),
             })),
           },
-          options?.emailProviderOverride
+          options?.emailProviderOverride,
+          { forceResend: options?.forceResendEmail }
         );
       }
 

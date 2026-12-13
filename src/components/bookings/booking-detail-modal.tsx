@@ -133,6 +133,7 @@ export function BookingDetailModal({
   const [verifying, setVerifying] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [confirmRecover, setConfirmRecover] = useState(false);
+  const [manualPaystackRef, setManualPaystackRef] = useState("");
   const [verifyMsg, setVerifyMsg] = useState<{
     type: "success" | "info" | "error";
     text: string;
@@ -144,6 +145,7 @@ export function BookingDetailModal({
     setError(null);
     setVerifyMsg(null);
     setConfirmRecover(false);
+    setManualPaystackRef("");
     setReloadTick(0);
   }, [bookingId]);
 
@@ -264,6 +266,20 @@ export function BookingDetailModal({
 
   const handleRecoverTickets = async () => {
     if (!booking) return;
+    const isManualRefRequired =
+      booking.status === "CONFIRMED" &&
+      !booking.payments.some((p) => p.status === "COMPLETED") &&
+      Number(booking.totalAmount) > 0;
+    const cleanManualRef = manualPaystackRef.trim();
+
+    if (isManualRefRequired && cleanManualRef.length < 5) {
+      setVerifyMsg({
+        type: "error",
+        text: "Enter the verified Paystack transaction reference from your Paystack Dashboard (e.g. T308110569325021).",
+      });
+      return;
+    }
+
     setRecovering(true);
     setVerifyMsg(null);
     try {
@@ -273,6 +289,15 @@ export function BookingDetailModal({
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            isManualRefRequired
+              ? {
+                  manualPaystackReference: cleanManualRef,
+                  reactivateCancelled: true,
+                  forceResendEmail: true,
+                }
+              : {}
+          ),
         }
       );
       const json = await res.json();
@@ -325,13 +350,22 @@ export function BookingDetailModal({
   const missingTickets = booking
     ? booking.tickets.length < booking.expectedTicketCount
     : false;
+  const hasCancelledTicket =
+    booking?.tickets.some((t) => t.status === "CANCELLED") ?? false;
+  const needsManualPaystackRef = Boolean(
+    booking &&
+      booking.status === "CONFIRMED" &&
+      !hasCompletedPayment &&
+      !isFree &&
+      (booking.requiresManualReview || hasCancelledTicket || missingTickets)
+  );
   const canAdminRecover =
     Boolean(allowAdminRecovery) &&
     Boolean(booking) &&
     booking!.status !== "REFUNDED" &&
-    (missingTickets || booking!.requiresManualReview) &&
+    (missingTickets || booking!.requiresManualReview || hasCancelledTicket) &&
     (booking!.status === "CONFIRMED"
-      ? hasCompletedPayment || isFree
+      ? hasCompletedPayment || isFree || needsManualPaystackRef
       : hasCompletedPayment);
   const venueLabel = booking
     ? booking.event.isOnline
@@ -634,31 +668,51 @@ export function BookingDetailModal({
                   </div>
 
                   {confirmRecover && (
-                    <div className="pt-2 border-t border-notice/25 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-ink">
-                        Confirm issuing {formatCount(booking.expectedTicketCount)}{" "}
-                        ticket{booking.expectedTicketCount === 1 ? "" : "s"} to{" "}
-                        {booking.customerEmail || booking.customerName || "buyer"}?
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={recovering}
-                          onClick={() => setConfirmRecover(false)}
-                          className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={recovering}
-                          onClick={() => void handleRecoverTickets()}
-                          className="btn-v2 btn-v2--primary btn-v2--sm disabled:opacity-50"
-                        >
-                          {recovering
-                            ? "Issuing Tickets..."
-                            : "Confirm & Issue Now"}
-                        </button>
+                    <div className="pt-2 border-t border-notice/25 space-y-2.5">
+                      {needsManualPaystackRef && (
+                        <div>
+                          <label
+                            htmlFor="manual-paystack-ref"
+                            className="block text-[11px] font-semibold text-ink mb-1"
+                          >
+                            Verified Paystack Reference (from Paystack Dashboard)
+                          </label>
+                          <input
+                            id="manual-paystack-ref"
+                            type="text"
+                            value={manualPaystackRef}
+                            onChange={(e) => setManualPaystackRef(e.target.value)}
+                            placeholder="e.g. T308110569325021"
+                            className="input-v2 w-full bg-paper text-xs font-mono"
+                          />
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-ink">
+                          Confirm activating/issuing {formatCount(booking.expectedTicketCount)}{" "}
+                          ticket{booking.expectedTicketCount === 1 ? "" : "s"} &amp; emailing{" "}
+                          {booking.customerEmail || booking.customerName || "buyer"}?
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={recovering}
+                            onClick={() => setConfirmRecover(false)}
+                            className="btn-v2 btn-v2--outline btn-v2--sm disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={recovering}
+                            onClick={() => void handleRecoverTickets()}
+                            className="btn-v2 btn-v2--primary btn-v2--sm disabled:opacity-50"
+                          >
+                            {recovering
+                              ? "Issuing Tickets..."
+                              : "Confirm & Issue Now"}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
