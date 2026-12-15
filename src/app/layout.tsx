@@ -43,10 +43,11 @@ export const metadata: Metadata = {
     url: SITE_URL,
     images: [
       {
-        url: "/brand/icon-512.png",
-        width: 512,
-        height: 512,
-        alt: "JMBTickets",
+        url: "/brand/og-share.png?v=2",
+        width: 1200,
+        height: 630,
+        type: "image/png",
+        alt: "JMBTicket.com — Event Ticketing Platform",
       },
     ],
   },
@@ -55,7 +56,7 @@ export const metadata: Metadata = {
     title: "JMBTicket Event Ticketing Platform",
     description:
       "Discover concerts, parties, conferences and live events. Buy tickets securely in minutes on JMBTickets.",
-    images: ["/brand/icon-512.png"],
+    images: ["/brand/og-share.png?v=2"],
   },
   icons: {
     icon: [

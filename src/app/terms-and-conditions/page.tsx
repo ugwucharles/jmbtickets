@@ -15,6 +15,22 @@ export const metadata: Metadata = {
     title: "Terms & Conditions | JMBTickets",
     description:
       "Read the JMBTicket Terms & Conditions for ticket purchases, event organisers, refunds, account use and platform rules.",
+    images: [
+      {
+        url: "/brand/og-share.png?v=2",
+        width: 1200,
+        height: 630,
+        type: "image/png",
+        alt: "JMBTicket.com — Event Ticketing Platform",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Terms & Conditions | JMBTickets",
+    description:
+      "Read the JMBTicket Terms & Conditions for ticket purchases, event organisers, refunds, account use and platform rules.",
+    images: ["/brand/og-share.png?v=2"],
   },
 };
 

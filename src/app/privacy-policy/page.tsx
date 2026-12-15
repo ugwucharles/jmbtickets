@@ -15,6 +15,22 @@ export const metadata: Metadata = {
     title: "Privacy Policy | JMBTickets",
     description:
       "Read the JMBTickets Privacy Policy to learn how JMB Ticket Concept collects, uses, stores and protects your personal information.",
+    images: [
+      {
+        url: "/brand/og-share.png?v=2",
+        width: 1200,
+        height: 630,
+        type: "image/png",
+        alt: "JMBTicket.com — Event Ticketing Platform",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Privacy Policy | JMBTickets",
+    description:
+      "Read the JMBTickets Privacy Policy to learn how JMB Ticket Concept collects, uses, stores and protects your personal information.",
+    images: ["/brand/og-share.png?v=2"],
   },
 };
 

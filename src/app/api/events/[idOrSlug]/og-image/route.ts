@@ -99,8 +99,9 @@ async function loadBannerBuffer(
     }
   }
 
-  // Fallback: JMBTickets brand icon
+  // Fallback: JMBTickets social share card
   const fallback =
+    (await readPublicFileSafe("/brand/og-share.png")) ||
     (await readPublicFileSafe("/brand/icon-512.png")) ||
     (await readPublicFileSafe("/apple-touch-icon.png"));
   if (fallback) {
