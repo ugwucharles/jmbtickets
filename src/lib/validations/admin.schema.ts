@@ -12,25 +12,131 @@ export const adminOrganizerListQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 
-export const adminOrganizerActionSchema = z
-  .object({
-    action: z.enum(["VERIFY", "UNVERIFY", "SUSPEND", "REACTIVATE"]),
-    reason: z.string().trim().max(500).optional(),
+const optionalCleanUrlOrEmpty = z
+  .string()
+  .trim()
+  .max(300, "Website URL is too long.")
+  .optional()
+  .nullable()
+  .transform((val) => {
+    const trimmed = val?.trim();
+    return trimmed ? trimmed : null;
   })
-  .strict()
-  .superRefine((data, ctx) => {
-    if (
-      data.action === "SUSPEND" &&
-      (!data.reason || data.reason.trim().length < 3)
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["reason"],
-        message:
-          "A suspension reason (at least 3 characters) is required when suspending an organizer.",
-      });
-    }
-  });
+  .refine(
+    (val) => val === null || /^https?:\/\/.+/i.test(val),
+    "Website URL must start with https:// or http://"
+  );
+
+export const adminOrganizerActionSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.enum(["VERIFY", "UNVERIFY", "REACTIVATE"]),
+      reason: z.string().trim().max(500).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("SUSPEND"),
+      reason: z
+        .string()
+        .trim()
+        .min(
+          3,
+          "A suspension reason (at least 3 characters) is required when suspending an organizer."
+        )
+        .max(500),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("UPDATE_PROFILE"),
+      organizationName: z
+        .string()
+        .trim()
+        .min(2, "Organization name must be at least 2 characters.")
+        .max(120, "Organization name must be at most 120 characters.")
+        .refine(
+          isCleanDisplayName,
+          "Organization name cannot contain HTML tags or links."
+        ),
+      firstName: z
+        .string()
+        .trim()
+        .min(1, "Owner first name is required.")
+        .max(60)
+        .refine(isCleanDisplayName, "First name cannot contain HTML tags or links."),
+      lastName: z
+        .string()
+        .trim()
+        .min(1, "Owner last name is required.")
+        .max(60)
+        .refine(isCleanDisplayName, "Last name cannot contain HTML tags or links."),
+      email: z
+        .string()
+        .trim()
+        .toLowerCase()
+        .email("Please provide a valid login email address."),
+      username: z
+        .string()
+        .trim()
+        .max(40, "Username must be at most 40 characters.")
+        .optional()
+        .nullable()
+        .transform((val) => {
+          const trimmed = val?.trim();
+          return trimmed ? trimmed : null;
+        })
+        .refine(
+          (val) =>
+            val === null ||
+            (val.length >= 3 && /^[a-zA-Z0-9._-]+$/.test(val)),
+          {
+            message:
+              "Username must be at least 3 characters and contain only letters, numbers, dots, underscores, or hyphens.",
+          }
+        ),
+      contactEmail: z
+        .string()
+        .trim()
+        .toLowerCase()
+        .email("Contact email must be a valid email address."),
+      contactPhone: z
+        .string()
+        .trim()
+        .max(30)
+        .optional()
+        .nullable()
+        .transform((val) => {
+          const trimmed = val?.trim();
+          return trimmed ? trimmed : null;
+        }),
+      website: optionalCleanUrlOrEmpty,
+      description: z
+        .string()
+        .trim()
+        .max(1500, "Description must be at most 1500 characters.")
+        .optional()
+        .nullable()
+        .transform((val) => {
+          const trimmed = val?.trim();
+          return trimmed ? trimmed : null;
+        }),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("RESET_PASSWORD"),
+      newPassword: z
+        .string()
+        .min(8, "New password must be at least 8 characters long.")
+        .max(128, "New password must be at most 128 characters long.")
+        .regex(/[A-Z]/, "Password must contain at least one uppercase letter.")
+        .regex(/[a-z]/, "Password must contain at least one lowercase letter.")
+        .regex(/[0-9]/, "Password must contain at least one number."),
+      revokeExistingSessions: z.boolean().default(true),
+    })
+    .strict(),
+]);
 
 export const adminCreateOrganizerSchema = z
   .object({

@@ -32,8 +32,8 @@ export const GET = withErrorHandler(
 
 /**
  * PATCH /api/admin/organizers/[id]
- * Performs VERIFY, UNVERIFY, SUSPEND, or REACTIVATE on an organizer profile.
- * Records mandatory AuditLog entry. Strictly restricted to SUPER_ADMIN.
+ * Performs VERIFY, UNVERIFY, SUSPEND, REACTIVATE, UPDATE_PROFILE, or RESET_PASSWORD
+ * on an organizer profile. Records mandatory AuditLog entry. Strictly SUPER_ADMIN.
  */
 export const PATCH = withErrorHandler(
   async (
@@ -46,6 +46,24 @@ export const PATCH = withErrorHandler(
 
     const body = await req.json();
     const input = adminOrganizerActionSchema.parse(body);
+
+    if (input.action === "UPDATE_PROFILE") {
+      const updated = await AdminService.updateOrganizerProfileByAdmin(
+        id,
+        admin.id,
+        input
+      );
+      return apiSuccess(updated);
+    }
+
+    if (input.action === "RESET_PASSWORD") {
+      const resetResult = await AdminService.resetOrganizerPasswordByAdmin(
+        id,
+        admin.id,
+        input
+      );
+      return apiSuccess(resetResult);
+    }
 
     const updated = await AdminService.performOrganizerAction({
       organizerId: id,

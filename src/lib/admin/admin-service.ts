@@ -17,7 +17,10 @@ import { hashPassword } from "@/lib/auth/password";
 import { slugify } from "@/lib/events/event-service";
 import { getAllEventCategories } from "@/lib/events/event-categories";
 import { normalizeOptionalOrganizerAvatar } from "@/lib/media/avatar-image";
-import type { AdminCreateOrganizerInput } from "@/lib/validations/admin.schema";
+import type {
+  AdminCreateOrganizerInput,
+  AdminOrganizerActionInput,
+} from "@/lib/validations/admin.schema";
 import { DEFAULT_CURRENCY } from "@/constants";
 import { WRISTBAND_PRODUCTS } from "@/config/wristbands";
 
@@ -620,46 +623,123 @@ export class AdminService {
       throw new NotFoundError("Organizer profile not found.");
     }
 
-    const [bookingStats, confirmedVolume, auditLogs] = await Promise.all([
-      prisma.booking.groupBy({
-        by: ["status"],
-        where: { event: { organizerId: organizer.id } },
-        _count: { _all: true },
-      }),
-      prisma.booking.aggregate({
-        where: {
-          event: { organizerId: organizer.id },
-          status: BookingStatus.CONFIRMED,
-        },
-        _sum: { totalAmount: true },
-      }),
-      prisma.auditLog.findMany({
-        where: {
-          OR: [
-            { entityType: "OrganizerProfile", entityId: organizer.id },
-            { userId: organizer.userId },
-          ],
-        },
-        orderBy: { createdAt: "desc" },
-        take: 30,
-        select: {
-          id: true,
-          action: true,
-          entityType: true,
-          entityId: true,
-          metadata: true,
-          createdAt: true,
-          user: {
-            select: {
-              id: true,
-              email: true,
-              firstName: true,
-              lastName: true,
+    const eventIds = organizer.events.map((e) => e.id);
+    const paymentAccountIds = organizer.paymentAccounts.map((p) => p.id);
+
+    const [bookingStats, confirmedVolume, auditLogs, recentBookings, recentScans] =
+      await Promise.all([
+        prisma.booking.groupBy({
+          by: ["status"],
+          where: { event: { organizerId: organizer.id } },
+          _count: { _all: true },
+        }),
+        prisma.booking.aggregate({
+          where: {
+            event: { organizerId: organizer.id },
+            status: BookingStatus.CONFIRMED,
+          },
+          _sum: {
+            totalAmount: true,
+            expectedTicketCount: true,
+          },
+        }),
+        prisma.auditLog.findMany({
+          where: {
+            OR: [
+              { entityType: "OrganizerProfile", entityId: organizer.id },
+              { userId: organizer.userId },
+              ...(eventIds.length > 0
+                ? [{ entityType: "Event", entityId: { in: eventIds } }]
+                : []),
+              ...(paymentAccountIds.length > 0
+                ? [
+                    {
+                      entityType: "PaymentAccount",
+                      entityId: { in: paymentAccountIds },
+                    },
+                  ]
+                : []),
+            ],
+          },
+          orderBy: { createdAt: "desc" },
+          take: 40,
+          select: {
+            id: true,
+            action: true,
+            entityType: true,
+            entityId: true,
+            metadata: true,
+            createdAt: true,
+            user: {
+              select: {
+                id: true,
+                email: true,
+                firstName: true,
+                lastName: true,
+              },
             },
           },
-        },
-      }),
-    ]);
+        }),
+        prisma.booking.findMany({
+          where: { event: { organizerId: organizer.id } },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+          select: {
+            id: true,
+            bookingReference: true,
+            customerName: true,
+            customerEmail: true,
+            totalAmount: true,
+            currency: true,
+            status: true,
+            expectedTicketCount: true,
+            requiresManualReview: true,
+            createdAt: true,
+            event: {
+              select: {
+                id: true,
+                title: true,
+              },
+            },
+          },
+        }),
+        eventIds.length > 0
+          ? prisma.ticketScan.findMany({
+              where: { eventId: { in: eventIds } },
+              orderBy: { scannedAt: "desc" },
+              take: 30,
+              select: {
+                id: true,
+                result: true,
+                scannedAt: true,
+                deviceId: true,
+                location: true,
+                event: {
+                  select: {
+                    id: true,
+                    title: true,
+                  },
+                },
+                ticket: {
+                  select: {
+                    ticketNumber: true,
+                    attendeeName: true,
+                    ticketType: {
+                      select: { name: true },
+                    },
+                  },
+                },
+                scannedBy: {
+                  select: {
+                    email: true,
+                    firstName: true,
+                    lastName: true,
+                  },
+                },
+              },
+            })
+          : Promise.resolve([]),
+      ]);
 
     const bookingCounts: Record<string, number> = {};
     let totalBookings = 0;
@@ -705,8 +785,10 @@ export class AdminService {
         totalBookings,
         confirmedBookings: bookingCounts[BookingStatus.CONFIRMED] || 0,
         pendingBookings: bookingCounts[BookingStatus.PENDING] || 0,
+        expiredBookings: bookingCounts[BookingStatus.EXPIRED] || 0,
         cancelledBookings: bookingCounts[BookingStatus.CANCELLED] || 0,
         refundedBookings: bookingCounts[BookingStatus.REFUNDED] || 0,
+        totalTicketsSold: confirmedVolume._sum.expectedTicketCount ?? 0,
         grossVolume: Number(Number(confirmedVolume._sum.totalAmount ?? 0).toFixed(2)),
         currency: DEFAULT_CURRENCY,
       },
@@ -718,6 +800,29 @@ export class AdminService {
         metadata: a.metadata,
         createdAt: a.createdAt.toISOString(),
         actor: a.user,
+      })),
+      recentBookings: recentBookings.map((b) => ({
+        id: b.id,
+        bookingReference: b.bookingReference,
+        customerName: b.customerName,
+        customerEmail: b.customerEmail,
+        totalAmount: Number(Number(b.totalAmount).toFixed(2)),
+        currency: b.currency,
+        status: b.status,
+        expectedTicketCount: b.expectedTicketCount,
+        requiresManualReview: b.requiresManualReview,
+        createdAt: b.createdAt.toISOString(),
+        event: b.event,
+      })),
+      recentScans: recentScans.map((s) => ({
+        id: s.id,
+        result: s.result,
+        scannedAt: s.scannedAt.toISOString(),
+        deviceId: s.deviceId,
+        location: s.location,
+        event: s.event,
+        ticket: s.ticket,
+        scannedBy: s.scannedBy,
       })),
     };
   }
@@ -970,6 +1075,206 @@ export class AdminService {
       ...updated,
       suspendedAt: updated.suspendedAt ? updated.suspendedAt.toISOString() : null,
       updatedAt: updated.updatedAt.toISOString(),
+    };
+  }
+
+  /**
+   * Updates an organizer's profile details and owner account info (Super Admin only).
+   */
+  static async updateOrganizerProfileByAdmin(
+    organizerId: string,
+    actorUserId: string,
+    input: Extract<AdminOrganizerActionInput, { action: "UPDATE_PROFILE" }>
+  ) {
+    const existing = await prisma.organizerProfile.findUnique({
+      where: { id: organizerId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new NotFoundError("Organizer profile not found.");
+    }
+
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const normalizedUsername = input.username?.trim() || null;
+
+    if (normalizedEmail !== existing.user.email.toLowerCase()) {
+      const emailOwner = await prisma.user.findFirst({
+        where: {
+          email: { equals: normalizedEmail, mode: "insensitive" },
+          id: { not: existing.userId },
+        },
+        select: { id: true },
+      });
+      if (emailOwner) {
+        throw new ConflictError("Another user already uses that login email address.");
+      }
+    }
+
+    if (
+      normalizedUsername &&
+      normalizedUsername.toLowerCase() !==
+        (existing.user.username || "").toLowerCase()
+    ) {
+      const usernameOwner = await prisma.user.findFirst({
+        where: {
+          username: { equals: normalizedUsername, mode: "insensitive" },
+          id: { not: existing.userId },
+        },
+        select: { id: true },
+      });
+      if (usernameOwner) {
+        throw new ConflictError("That username is already taken by another account.");
+      }
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({
+        where: { id: existing.userId },
+        data: {
+          firstName: input.firstName.trim(),
+          lastName: input.lastName.trim(),
+          email: normalizedEmail,
+          username: normalizedUsername,
+          phone: input.contactPhone ?? null,
+        },
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          firstName: true,
+          lastName: true,
+        },
+      });
+
+      const updatedOrg = await tx.organizerProfile.update({
+        where: { id: existing.id },
+        data: {
+          organizationName: input.organizationName.trim(),
+          contactEmail: input.contactEmail.trim().toLowerCase(),
+          contactPhone: input.contactPhone ?? null,
+          website: input.website ?? null,
+          description: input.description ?? null,
+        },
+        select: {
+          id: true,
+          organizationName: true,
+          contactEmail: true,
+          contactPhone: true,
+          website: true,
+          description: true,
+          updatedAt: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: actorUserId,
+          action: "ORGANIZER_PROFILE_UPDATED_BY_ADMIN",
+          entityType: "OrganizerProfile",
+          entityId: existing.id,
+          metadata: {
+            previousOrganizationName: existing.organizationName,
+            newOrganizationName: updatedOrg.organizationName,
+            previousOwnerEmail: existing.user.email,
+            newOwnerEmail: updatedUser.email,
+            updatedByAdminId: actorUserId,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      return {
+        ...updatedOrg,
+        updatedAt: updatedOrg.updatedAt.toISOString(),
+        user: updatedUser,
+      };
+    });
+
+    return result;
+  }
+
+  /**
+   * Resets an organizer owner's password directly from Super Admin and optionally
+   * revokes their active sessions. Never logs plaintext passwords.
+   */
+  static async resetOrganizerPasswordByAdmin(
+    organizerId: string,
+    actorUserId: string,
+    input: Extract<AdminOrganizerActionInput, { action: "RESET_PASSWORD" }>
+  ) {
+    const existing = await prisma.organizerProfile.findUnique({
+      where: { id: organizerId },
+      select: {
+        id: true,
+        organizationName: true,
+        userId: true,
+        user: {
+          select: {
+            email: true,
+            username: true,
+          },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new NotFoundError("Organizer profile not found.");
+    }
+
+    const passwordHash = await hashPassword(input.newPassword);
+
+    const revokedSessionsCount = await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: { passwordHash },
+      });
+
+      let revoked = 0;
+      if (input.revokeExistingSessions) {
+        const res = await tx.session.updateMany({
+          where: {
+            userId: existing.userId,
+            isRevoked: false,
+          },
+          data: { isRevoked: true },
+        });
+        revoked = res.count;
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId: actorUserId,
+          action: "ORGANIZER_PASSWORD_RESET_BY_ADMIN",
+          entityType: "OrganizerProfile",
+          entityId: existing.id,
+          metadata: {
+            organizationName: existing.organizationName,
+            targetEmail: existing.user.email,
+            sessionsRevoked: revoked,
+            resetByAdminId: actorUserId,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      return revoked;
+    });
+
+    return {
+      organizerId: existing.id,
+      organizationName: existing.organizationName,
+      email: existing.user.email,
+      username: existing.user.username,
+      sessionsRevoked: revokedSessionsCount,
     };
   }
 
