@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 
 export interface AdminOrganizerSelectItem {
   id: string;
@@ -65,14 +66,12 @@ export function AdminAddSubaccountModal({
     providedOrganizers || []
   );
   const [loadingOrgs, setLoadingOrgs] = useState(false);
-  const [orgSearch, setOrgSearch] = useState("");
   const [selectedOrganizerId, setSelectedOrganizerId] = useState(
     lockedOrganizer?.id || ""
   );
 
   const [banks, setBanks] = useState<BankOption[]>([]);
   const [loadingBanks, setLoadingBanks] = useState(false);
-  const [bankSearch, setBankSearch] = useState("");
   const [bankCode, setBankCode] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [resolving, setResolving] = useState(false);
@@ -92,8 +91,6 @@ export function AdminAddSubaccountModal({
     setAccountNumber("");
     setSubaccountCode("");
     setBankCode("");
-    setBankSearch("");
-    setOrgSearch("");
     setSelectedOrganizerId(lockedOrganizer?.id || "");
   }, [open, lockedOrganizer?.id]);
 
@@ -171,25 +168,30 @@ export function AdminAddSubaccountModal({
     };
   }, [open, lockedOrganizer, providedOrganizers, banks.length]);
 
-  const filteredOrgs = useMemo(() => {
-    const q = orgSearch.trim().toLowerCase();
-    const activeList = organizers.filter((o) => !o.isSuspended);
-    if (!q) return activeList;
-    return activeList.filter(
-      (o) =>
-        o.organizationName.toLowerCase().includes(q) ||
-        o.email.toLowerCase().includes(q)
-    );
-  }, [organizers, orgSearch]);
+  const organizerOptions = useMemo(
+    () =>
+      organizers
+        .filter((o) => !o.isSuspended)
+        .map((o) => ({
+          value: o.id,
+          label: o.organizationName,
+          description: `${o.email}${
+            o.hasVerifiedPaystack ? " · ✓ Has Paystack" : " · No Subaccount"
+          }`,
+          keywords: `${o.organizationName} ${o.email}`,
+        })),
+    [organizers]
+  );
 
-  const filteredBanks = useMemo(() => {
-    const q = bankSearch.trim().toLowerCase();
-    if (!q) return banks;
-    return banks.filter(
-      (b) =>
-        b.name.toLowerCase().includes(q) || b.code.toLowerCase().includes(q)
-    );
-  }, [banks, bankSearch]);
+  const bankOptions = useMemo(
+    () =>
+      banks.map((b) => ({
+        value: b.code,
+        label: b.name,
+        keywords: `${b.name} ${b.slug} ${b.code}`,
+      })),
+    [banks]
+  );
 
   const currentResolveKey = `${bankCode}:${accountNumber.replace(/\D/g, "")}`;
   const isCurrentResolved =
@@ -414,33 +416,19 @@ export function AdminAddSubaccountModal({
               <label htmlFor="subacct-organizer-select" className="label-v2">
                 Select Organizer *
               </label>
-              <input
-                type="search"
-                value={orgSearch}
-                onChange={(e) => setOrgSearch(e.target.value)}
-                placeholder="Search organizer name or email..."
-                className="field-v2 bg-paper text-xs"
-              />
-              <select
+              <SearchableSelect
                 id="subacct-organizer-select"
-                required
                 value={selectedOrganizerId}
-                onChange={(e) => setSelectedOrganizerId(e.target.value)}
-                className="field-v2 bg-paper text-sm"
-                disabled={loadingOrgs}
-              >
-                <option value="">
-                  {loadingOrgs
-                    ? "Loading organizers..."
-                    : "-- Choose an organizer --"}
-                </option>
-                {filteredOrgs.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.organizationName} ({o.email})
-                    {o.hasVerifiedPaystack ? " ✓ Has Paystack" : " — No Subaccount"}
-                  </option>
-                ))}
-              </select>
+                onChange={(nextId) => setSelectedOrganizerId(nextId)}
+                options={organizerOptions}
+                loading={loadingOrgs}
+                loadingText="Loading organizers..."
+                placeholder="Search or choose an organizer..."
+                searchPlaceholder="Search organizer brand name or email..."
+                emptyMessage="No active organizers match your search."
+                itemNoun="organizers"
+                inlinePanel
+              />
             </div>
           )}
 
@@ -450,34 +438,23 @@ export function AdminAddSubaccountModal({
                 <label htmlFor="subacct-bank-select" className="label-v2">
                   Nigerian Settlement Bank *
                 </label>
-                <input
-                  type="search"
-                  value={bankSearch}
-                  onChange={(e) => setBankSearch(e.target.value)}
-                  placeholder="Filter banks (e.g. GTBank, OPay, Zenith, Moniepoint)..."
-                  className="field-v2 bg-paper text-xs"
-                />
-                <select
+                <SearchableSelect
                   id="subacct-bank-select"
-                  required
                   value={bankCode}
-                  onChange={(e) => {
-                    setBankCode(e.target.value);
+                  onChange={(nextCode) => {
+                    setBankCode(nextCode);
                     setResolvedName(null);
                     setResolvedForKey(null);
                   }}
-                  className="field-v2 bg-paper text-sm"
-                  disabled={loadingBanks}
-                >
-                  <option value="">
-                    {loadingBanks ? "Loading Nigerian banks..." : "-- Select Bank --"}
-                  </option>
-                  {filteredBanks.map((b) => (
-                    <option key={b.code} value={b.code}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
+                  options={bankOptions}
+                  loading={loadingBanks}
+                  loadingText="Loading Nigerian banks..."
+                  placeholder="Search or select Nigerian bank (e.g. OPay, GTBank, Zenith)..."
+                  searchPlaceholder="Type bank name (e.g. GTBank, OPay, Zenith, Moniepoint)..."
+                  emptyMessage="No Nigerian banks matched your search."
+                  itemNoun="banks"
+                  inlinePanel
+                />
               </div>
 
               <div className="space-y-2">

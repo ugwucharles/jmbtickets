@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { OrganizerShell } from "@/components/organizer/organizer-shell";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   DEFAULT_TABLE_PAGE_SIZE,
   paginateRows,
@@ -44,6 +45,7 @@ export default function OrganizerPaymentAccountsPage() {
   const canManage = canUserManageEvents(user?.role);
 
   const [accounts, setAccounts] = useState<PaymentAccountItem[]>([]);
+  const [accountSearch, setAccountSearch] = useState("");
   const [accountsPage, setAccountsPage] = useState(1);
   const [banks, setBanks] = useState<NigerianBank[]>([]);
   const [loading, setLoading] = useState(true);
@@ -248,6 +250,32 @@ export default function OrganizerPaymentAccountsPage() {
     }
   };
 
+  const bankOptions = useMemo(
+    () =>
+      banks.map((bank) => ({
+        value: bank.code,
+        label: bank.name,
+        keywords: `${bank.name} ${bank.slug} ${bank.code}`,
+      })),
+    [banks]
+  );
+
+  const filteredAccounts = useMemo(() => {
+    const q = accountSearch.trim().toLowerCase();
+    if (!q) return accounts;
+    return accounts.filter((acc) =>
+      [
+        acc.accountName ?? "",
+        acc.bankName ?? "",
+        acc.accountNumberLast4 ?? "",
+        acc.providerAccountId ?? "",
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [accounts, accountSearch]);
+
   return (
     <OrganizerShell
       title="Payout Bank Accounts"
@@ -285,23 +313,21 @@ export default function OrganizerPaymentAccountsPage() {
                 >
                   1. Select Nigerian Bank *
                 </label>
-                <select
+                <SearchableSelect
                   id="bankSelect"
                   value={selectedBankCode}
-                  onChange={(e) => {
-                    setSelectedBankCode(e.target.value);
+                  onChange={(nextCode) => {
+                    setSelectedBankCode(nextCode);
                     setResolved(null);
                   }}
-                  required
-                  className="input-v2 w-full"
-                >
-                  <option value="">-- Choose Bank --</option>
-                  {banks.map((bank) => (
-                    <option key={bank.code} value={bank.code}>
-                      {bank.name}
-                    </option>
-                  ))}
-                </select>
+                  options={bankOptions}
+                  loading={loading && banks.length === 0}
+                  loadingText="Loading Nigerian banks..."
+                  placeholder="Search or choose bank (e.g. OPay, GTBank, Access)..."
+                  searchPlaceholder="Type bank name (e.g. OPay, Moniepoint, Kuda, GTBank)..."
+                  emptyMessage="No Nigerian banks matched your search."
+                  itemNoun="banks"
+                />
               </div>
 
               <div>
@@ -387,19 +413,40 @@ export default function OrganizerPaymentAccountsPage() {
 
         {/* Connected Accounts List */}
         <div className="card-v2 p-5 bg-paper space-y-3">
-          <h2 className="font-display text-lg font-bold text-ink">
-            Connected Payout Accounts ({accounts.length})
-          </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-bold text-ink">
+              Connected Payout Accounts ({accounts.length})
+            </h2>
+            {accounts.length > 0 && (
+              <div className="w-full sm:w-72">
+                <input
+                  type="search"
+                  value={accountSearch}
+                  onChange={(e) => {
+                    setAccountSearch(e.target.value);
+                    setAccountsPage(1);
+                  }}
+                  placeholder="Search saved bank, name, or last 4 digits..."
+                  aria-label="Search connected payout accounts"
+                  className="input-v2 w-full text-xs py-2"
+                />
+              </div>
+            )}
+          </div>
           {loading ? (
             <div className="h-24 bg-paper-deep rounded-sm animate-pulse" />
           ) : accounts.length === 0 ? (
             <p className="text-sm text-ink-muted">
               No bank accounts linked yet. Verify your Nigerian bank account above to get started.
             </p>
+          ) : filteredAccounts.length === 0 ? (
+            <p className="text-sm text-ink-muted">
+              No connected payout accounts match &ldquo;{accountSearch}&rdquo;.
+            </p>
           ) : (
             (() => {
               const pagedAccounts = paginateRows(
-                accounts,
+                filteredAccounts,
                 accountsPage,
                 DEFAULT_TABLE_PAGE_SIZE
               );
