@@ -4,7 +4,10 @@ import { registerSchema } from "@/lib/validations/auth.schema";
 import { hashPassword } from "@/lib/auth/password";
 import { createSession } from "@/lib/auth/session";
 import { generateRandomToken, hashToken } from "@/lib/auth/token";
-import { emailService } from "@/lib/email/email-service";
+import {
+  emailService,
+  sendNewOrganizerSignupAlertEmails,
+} from "@/lib/email/email-service";
 import { apiSuccess, apiError } from "@/lib/api/api-response";
 import { withErrorHandler } from "@/lib/api/error-handler";
 import { ConflictError } from "@/lib/api/api-error";
@@ -135,16 +138,40 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     },
   });
 
-  // Dispatch verification email best-effort so mail provider errors never orphan a created account
-  try {
-    await emailService.sendVerificationEmail(
-      user.email,
-      rawVerificationToken,
-      `${user.firstName} ${user.lastName}`
+  // Dispatch verification email (and admin/team alert for new organizers) best-effort in parallel
+  // so mail provider errors never orphan a created account or add unnecessary latency.
+  const emailTasks: Array<Promise<unknown>> = [
+    emailService
+      .sendVerificationEmail(
+        user.email,
+        rawVerificationToken,
+        `${user.firstName} ${user.lastName}`
+      )
+      .catch((emailErr) => {
+        console.error("[AuthRegister] Verification email failed:", emailErr);
+      }),
+  ];
+
+  if (assignedRole === UserRole.ORGANIZER && user.organizerProfile) {
+    emailTasks.push(
+      sendNewOrganizerSignupAlertEmails({
+        organizerId: user.organizerProfile.id,
+        organizationName: user.organizerProfile.organizationName,
+        organizerSlug: user.organizerProfile.slug,
+        fullName: `${user.firstName} ${user.lastName}`.trim(),
+        email: user.email,
+        phone: user.phone,
+        signedUpAt: user.createdAt,
+      }).catch((alertErr) => {
+        console.error(
+          "[AuthRegister] Organizer signup admin alert email failed:",
+          alertErr
+        );
+      })
     );
-  } catch (emailErr) {
-    console.error("[AuthRegister] Verification email failed:", emailErr);
   }
+
+  await Promise.allSettled(emailTasks);
 
   // Auto-login newly registered user with a fresh session
   const userAgent = req.headers.get("user-agent") || undefined;
