@@ -8,6 +8,7 @@ import {
 import {
   getEventScheduleAndDiscount,
   setEventScheduleAndDiscount,
+  validateEarlyBirdDiscountForPrice,
 } from "@/lib/events/event-schedule-and-discount";
 import { updateEventSchema } from "@/lib/validations/event.schema";
 import { requireValidOrigin } from "@/lib/auth/csrf";
@@ -96,6 +97,8 @@ export const PATCH = withErrorHandler(
       dateType,
       eventDates,
       earlyBirdDiscount,
+      earlyBirdScope,
+      ticketTypeDiscounts,
       ticketInstructions,
       ...updatePayload
     } = validated;
@@ -108,6 +111,50 @@ export const PATCH = withErrorHandler(
       user.id
     );
 
+    let normalizedTicketDiscountsPayload:
+      | Record<
+          string,
+          {
+            enabled: boolean;
+            discountType: "fixed" | "percentage";
+            amount: number;
+            endsAt: string;
+          } | null
+        >
+      | undefined;
+
+    if (ticketTypeDiscounts !== undefined) {
+      const tiersById = new Map(
+        (updated.ticketTypes || []).map((t) => [t.id, t])
+      );
+      normalizedTicketDiscountsPayload = {};
+      for (const [tierId, rawDiscount] of Object.entries(ticketTypeDiscounts)) {
+        const matchedTier = tiersById.get(tierId);
+        if (!matchedTier) continue;
+        if (rawDiscount === null || rawDiscount === undefined) {
+          normalizedTicketDiscountsPayload[tierId] = null;
+          continue;
+        }
+        const cfg = {
+          enabled: rawDiscount.enabled,
+          discountType: rawDiscount.discountType,
+          amount: rawDiscount.amount,
+          endsAt: rawDiscount.endsAt || "",
+        };
+        if (cfg.enabled) {
+          const ebErr = validateEarlyBirdDiscountForPrice(
+            Number(matchedTier.price),
+            cfg,
+            matchedTier.name
+          );
+          if (ebErr) {
+            throw new BadRequestError(ebErr, "INVALID_EARLY_BIRD_DISCOUNT");
+          }
+        }
+        normalizedTicketDiscountsPayload[tierId] = cfg;
+      }
+    }
+
     const effectiveCountdownEnabled =
       countdownEnabled !== undefined
         ? await setEventCountdownEnabled(updated.id, countdownEnabled, user.id)
@@ -117,6 +164,8 @@ export const PATCH = withErrorHandler(
       dateType !== undefined ||
       eventDates !== undefined ||
       earlyBirdDiscount !== undefined ||
+      earlyBirdScope !== undefined ||
+      normalizedTicketDiscountsPayload !== undefined ||
       ticketInstructions !== undefined
         ? await setEventScheduleAndDiscount(
             updated.id,
@@ -134,6 +183,10 @@ export const PATCH = withErrorHandler(
                         }
                       : null,
                   }
+                : {}),
+              ...(earlyBirdScope !== undefined ? { earlyBirdScope } : {}),
+              ...(normalizedTicketDiscountsPayload !== undefined
+                ? { ticketTypeDiscounts: normalizedTicketDiscountsPayload }
                 : {}),
               ...(ticketInstructions !== undefined
                 ? { ticketInstructions }

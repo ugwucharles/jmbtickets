@@ -37,7 +37,7 @@ import {
 import { PlatformSettingsService } from "@/lib/finance/platform-settings-service";
 import { getActiveEmailProvider } from "@/lib/email/email-service";
 import {
-  computeTicketEarlyBirdPricing,
+  computeTicketTierEarlyBirdPricing,
   getEventScheduleAndDiscount,
 } from "@/lib/events/event-schedule-and-discount";
 import { revalidateStorefrontPaths } from "@/lib/cache/revalidate-storefront";
@@ -219,9 +219,10 @@ export class BookingService {
         );
       }
 
-      const ebPricing = computeTicketEarlyBirdPricing(
+      const ebPricing = computeTicketTierEarlyBirdPricing(
         Number(tier.price),
-        scheduleAndDiscount.earlyBirdDiscount,
+        scheduleAndDiscount,
+        tier.id,
         now
       );
       const unitMinor = toMinorUnits(ebPricing.effectivePriceNgn.toString());

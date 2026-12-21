@@ -9,10 +9,26 @@ import { AddressAutocomplete } from "@/components/events/address-autocomplete";
 import { EVENT_CATEGORIES } from "@/constants";
 import { htmlToPlainText } from "@/lib/html-text";
 import { fromLagosDatetimeLocal, toLagosDatetimeLocal } from "@/lib/format";
+import {
+  EarlyBirdDiscountEditor,
+  type EarlyBirdEditorMode,
+  type TicketDiscountDraft,
+  deriveInitialEarlyBirdMode,
+  draftFromDiscountConfig,
+  validateAndBuildEarlyBirdPayload,
+} from "@/components/events/early-bird-discount-editor";
+import type { EarlyBirdDiscountConfig } from "@/lib/events/early-bird-pricing";
 
 interface EventDateRow {
   startsAt: string;
   endsAt: string;
+}
+
+interface EditableEventTicketType {
+  id: string;
+  name: string;
+  price: string | number;
+  isActive?: boolean;
 }
 
 export default function EditEventPage({
@@ -69,10 +85,19 @@ export default function EditEventPage({
   const [countdownEnabled, setCountdownEnabled] = useState(true);
 
   // Early Bird Discount
-  const [earlyBirdEnabled, setEarlyBirdEnabled] = useState(false);
+  const [initialEarlyBirdMode, setInitialEarlyBirdMode] =
+    useState<EarlyBirdEditorMode>("disabled");
+  const [earlyBirdMode, setEarlyBirdMode] =
+    useState<EarlyBirdEditorMode>("disabled");
   const [earlyBirdType, setEarlyBirdType] = useState<"fixed" | "percentage">("fixed");
   const [earlyBirdAmount, setEarlyBirdAmount] = useState("5000");
   const [earlyBirdEndsAt, setEarlyBirdEndsAt] = useState("");
+  const [eventTicketTypes, setEventTicketTypes] = useState<
+    EditableEventTicketType[]
+  >([]);
+  const [tierDiscounts, setTierDiscounts] = useState<
+    Record<string, TicketDiscountDraft>
+  >({});
   const [ticketInstructions, setTicketInstructions] = useState("");
 
   // Location
@@ -130,8 +155,24 @@ export default function EditEventPage({
               },
             ]);
           }
+          setEventTicketTypes(Array.isArray(ev.ticketTypes) ? ev.ticketTypes : []);
+          const loadedMap: Record<string, TicketDiscountDraft> = {};
+          if (ev.ticketTypeDiscounts && typeof ev.ticketTypeDiscounts === "object") {
+            for (const [tid, cfg] of Object.entries(
+              ev.ticketTypeDiscounts as Record<string, EarlyBirdDiscountConfig>
+            )) {
+              loadedMap[tid] = draftFromDiscountConfig(cfg);
+            }
+          }
+          setTierDiscounts(loadedMap);
+          const derivedMode = deriveInitialEarlyBirdMode({
+            earlyBirdScope: ev.earlyBirdScope,
+            earlyBirdDiscount: ev.earlyBirdDiscount,
+            ticketTypeDiscounts: ev.ticketTypeDiscounts,
+          });
+          setInitialEarlyBirdMode(derivedMode);
+          setEarlyBirdMode(derivedMode);
           if (ev.earlyBirdDiscount) {
-            setEarlyBirdEnabled(Boolean(ev.earlyBirdDiscount.enabled));
             setEarlyBirdType(
               ev.earlyBirdDiscount.discountType === "percentage"
                 ? "percentage"
@@ -210,42 +251,21 @@ export default function EditEventPage({
         throw new Error("Venue name is required for in-person events.");
       }
 
-      let earlyBirdPayload:
-        | {
-            enabled: boolean;
-            discountType: "fixed" | "percentage";
-            amount: number;
-            endsAt: string;
-          }
-        | undefined;
-
-      if (earlyBirdEnabled) {
-        const parsedAmount = Number(earlyBirdAmount);
-        if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-          throw new Error("Please enter a valid early bird discount amount greater than 0.");
-        }
-        if (earlyBirdType === "percentage" && parsedAmount >= 100) {
-          throw new Error("Percentage early bird discount must be less than 100%.");
-        }
-        if (!earlyBirdEndsAt) {
-          throw new Error("Please select an Early Bird discount end date & time.");
-        }
-        earlyBirdPayload = {
-          enabled: true,
-          discountType: earlyBirdType,
-          amount: parsedAmount,
-          endsAt: fromLagosDatetimeLocal(earlyBirdEndsAt),
-        };
-      } else {
-        earlyBirdPayload = {
-          enabled: false,
-          discountType: earlyBirdType,
-          amount: Number(earlyBirdAmount) || 0,
-          endsAt: earlyBirdEndsAt
-            ? fromLagosDatetimeLocal(earlyBirdEndsAt)
-            : resolvedStartsAtIso,
-        };
-      }
+      const builtEarlyBird = validateAndBuildEarlyBirdPayload({
+        mode: earlyBirdMode,
+        initialMode: initialEarlyBirdMode,
+        eventDiscountType: earlyBirdType,
+        eventAmount: earlyBirdAmount,
+        eventEndsAt: earlyBirdEndsAt,
+        tiers: eventTicketTypes.map((tt) => ({
+          key: tt.id,
+          name: tt.name,
+          price: Number(tt.price) || 0,
+          isActive: tt.isActive,
+        })),
+        tierDiscounts,
+        fallbackEndsAtIso: resolvedStartsAtIso,
+      });
 
       const payload = {
         title,
@@ -260,7 +280,11 @@ export default function EditEventPage({
         endsAt: resolvedEndsAtIso,
         dateType,
         eventDates: dateType === "multiple" ? normalizedMultiDates : [],
-        earlyBirdDiscount: earlyBirdPayload,
+        earlyBirdDiscount: builtEarlyBird.earlyBirdDiscount,
+        earlyBirdScope: builtEarlyBird.earlyBirdScope,
+        ...(builtEarlyBird.ticketTypeDiscounts !== undefined
+          ? { ticketTypeDiscounts: builtEarlyBird.ticketTypeDiscounts }
+          : {}),
         ticketInstructions: ticketInstructions.trim() || null,
         countdownEnabled: dateType === "multiple" ? false : countdownEnabled,
         isOnline,
@@ -626,89 +650,29 @@ export default function EditEventPage({
 
           {/* Early Bird Discount */}
           <div className="card-v2 bg-paper p-6 sm:p-8 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-base font-bold text-ink">
-                  Early Bird Discount
-                </h2>
-                <p className="text-xs text-ink-muted">
-                  Automatically discount paid tickets before a deadline and display the crossed-out original price on the event page.
-                </p>
-              </div>
-              <div className="inline-flex rounded-sm border border-line bg-paper-alt p-0.5 self-start sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setEarlyBirdEnabled(false)}
-                  className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
-                    !earlyBirdEnabled
-                      ? "bg-ink text-paper"
-                      : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  Disable
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEarlyBirdEnabled(true)}
-                  className={`px-3.5 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
-                    earlyBirdEnabled
-                      ? "bg-ink text-paper"
-                      : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  Enable
-                </button>
-              </div>
-            </div>
-
-            {earlyBirdEnabled && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-line">
-                <div>
-                  <label className="label-v2 text-xs">Discount Type *</label>
-                  <select
-                    value={earlyBirdType}
-                    onChange={(e) =>
-                      setEarlyBirdType(
-                        e.target.value === "percentage" ? "percentage" : "fixed"
-                      )
-                    }
-                    className="field-v2 bg-paper text-xs"
-                  >
-                    <option value="fixed">Fixed Amount (₦ off)</option>
-                    <option value="percentage">Percentage (% off)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="label-v2 text-xs">
-                    Discount {earlyBirdType === "percentage" ? "Percentage (%)" : "Amount (₦)"} *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    max={earlyBirdType === "percentage" ? "99" : undefined}
-                    step="any"
-                    required={earlyBirdEnabled}
-                    value={earlyBirdAmount}
-                    onChange={(e) => setEarlyBirdAmount(e.target.value)}
-                    className="field-v2 bg-paper text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="label-v2 text-xs">
-                    Discount End Date &amp; Time *
-                  </label>
-                  <input
-                    type="datetime-local"
-                    required={earlyBirdEnabled}
-                    value={earlyBirdEndsAt}
-                    onChange={(e) => setEarlyBirdEndsAt(e.target.value)}
-                    className="field-v2 bg-paper text-xs"
-                  />
-                </div>
-              </div>
-            )}
+            <EarlyBirdDiscountEditor
+              currency={currency}
+              mode={earlyBirdMode}
+              onModeChange={setEarlyBirdMode}
+              allowPerTicket={eventTicketTypes.length > 0}
+              eventDiscountType={earlyBirdType}
+              onEventDiscountTypeChange={setEarlyBirdType}
+              eventAmount={earlyBirdAmount}
+              onEventAmountChange={setEarlyBirdAmount}
+              eventEndsAt={earlyBirdEndsAt}
+              onEventEndsAtChange={setEarlyBirdEndsAt}
+              tiers={eventTicketTypes.map((tt) => ({
+                key: tt.id,
+                name: tt.name,
+                price: Number(tt.price) || 0,
+                isActive: tt.isActive,
+              }))}
+              tierDiscounts={tierDiscounts}
+              onTierDiscountChange={(key, next) =>
+                setTierDiscounts((prev) => ({ ...prev, [key]: next }))
+              }
+              headingAsLabel={false}
+            />
 
             <div className="pt-4 border-t border-line space-y-2">
               <label className="label-v2 text-xs">

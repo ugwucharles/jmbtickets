@@ -8,6 +8,7 @@ import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError } from "@/lib/api/api-error";
 import { UserRole } from "@prisma/client";
 import { revalidateStorefrontPaths } from "@/lib/cache/revalidate-storefront";
+import { setTicketTypeEarlyBirdDiscount } from "@/lib/events/event-schedule-and-discount";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,22 @@ export const POST = withErrorHandler(
       validated,
       canManageAny
     );
+
+    if (validated.earlyBirdDiscount !== undefined) {
+      await setTicketTypeEarlyBirdDiscount(
+        eventId,
+        ticketType.id,
+        validated.earlyBirdDiscount
+          ? {
+              enabled: validated.earlyBirdDiscount.enabled,
+              discountType: validated.earlyBirdDiscount.discountType,
+              amount: validated.earlyBirdDiscount.amount,
+              endsAt: validated.earlyBirdDiscount.endsAt || "",
+            }
+          : null,
+        user.id
+      );
+    }
 
     revalidateStorefrontPaths();
 

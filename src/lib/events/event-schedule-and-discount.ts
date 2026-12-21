@@ -1,4 +1,29 @@
 import { prisma } from "@/lib/prisma";
+import {
+  type EarlyBirdDiscountConfig,
+  type EarlyBirdDiscountScope,
+  type EarlyBirdDiscountContext,
+  type ComputedTicketEarlyBirdPricing,
+  MIN_DISCOUNTED_PAID_TICKET_NGN,
+  normalizeEarlyBirdDiscountConfig,
+  validateEarlyBirdDiscountForPrice,
+  resolveEffectiveTicketEarlyBirdDiscount,
+  computeTicketEarlyBirdPricing,
+  computeTicketTierEarlyBirdPricing,
+} from "@/lib/events/early-bird-pricing";
+
+export {
+  type EarlyBirdDiscountConfig,
+  type EarlyBirdDiscountScope,
+  type EarlyBirdDiscountContext,
+  type ComputedTicketEarlyBirdPricing,
+  MIN_DISCOUNTED_PAID_TICKET_NGN,
+  normalizeEarlyBirdDiscountConfig,
+  validateEarlyBirdDiscountForPrice,
+  resolveEffectiveTicketEarlyBirdDiscount,
+  computeTicketEarlyBirdPricing,
+  computeTicketTierEarlyBirdPricing,
+};
 
 export const EVENT_SCHEDULE_DISCOUNT_SETTING_KEY =
   "event_schedule_and_discounts";
@@ -6,13 +31,6 @@ export const EVENT_SCHEDULE_DISCOUNT_SETTING_KEY =
 export interface EventDateSlot {
   id: string;
   startsAt: string;
-  endsAt: string;
-}
-
-export interface EarlyBirdDiscountConfig {
-  enabled: boolean;
-  discountType: "fixed" | "percentage";
-  amount: number;
   endsAt: string;
 }
 
@@ -30,6 +48,8 @@ export interface EventScheduleAndDiscount {
   dateType: "single" | "multiple";
   eventDates: EventDateSlot[];
   earlyBirdDiscount: EarlyBirdDiscountConfig | null;
+  earlyBirdScope: EarlyBirdDiscountScope;
+  ticketTypeDiscounts: Record<string, EarlyBirdDiscountConfig>;
   ticketInstructions: string | null;
 }
 
@@ -76,6 +96,26 @@ function getLegacyDefaultDiscount(
   return null;
 }
 
+function normalizeTicketTypeDiscountsMap(
+  raw: unknown
+): Record<string, EarlyBirdDiscountConfig> {
+  const result: Record<string, EarlyBirdDiscountConfig> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return result;
+  }
+  for (const [rawId, rawConfig] of Object.entries(
+    raw as Record<string, unknown>
+  )) {
+    const ticketTypeId = rawId.trim();
+    if (!ticketTypeId) continue;
+    const normalized = normalizeEarlyBirdDiscountConfig(rawConfig);
+    if (normalized) {
+      result[ticketTypeId] = normalized;
+    }
+  }
+  return result;
+}
+
 function normalizeStoredEntry(raw: unknown): EventScheduleAndDiscount | null {
   if (!raw || typeof raw !== "object") return null;
   const rec = raw as Record<string, unknown>;
@@ -108,38 +148,14 @@ function normalizeStoredEntry(raw: unknown): EventScheduleAndDiscount | null {
     });
   }
 
-  let earlyBirdDiscount: EarlyBirdDiscountConfig | null = null;
-  if (rec.earlyBirdDiscount && typeof rec.earlyBirdDiscount === "object") {
-    const eb = rec.earlyBirdDiscount as Record<string, unknown>;
-    const enabled = Boolean(eb.enabled);
-    const discountType: "fixed" | "percentage" =
-      eb.discountType === "percentage" ? "percentage" : "fixed";
-    const amount =
-      typeof eb.amount === "number" ? eb.amount : Number(eb.amount || 0);
-    const endsAt = typeof eb.endsAt === "string" ? eb.endsAt.trim() : "";
-
-    if (
-      enabled &&
-      Number.isFinite(amount) &&
-      amount > 0 &&
-      endsAt &&
-      !isNaN(new Date(endsAt).getTime())
-    ) {
-      earlyBirdDiscount = {
-        enabled: true,
-        discountType,
-        amount: Math.round(amount * 100) / 100,
-        endsAt: new Date(endsAt).toISOString(),
-      };
-    } else if (eb.enabled === false) {
-      earlyBirdDiscount = {
-        enabled: false,
-        discountType,
-        amount: 0,
-        endsAt: "",
-      };
-    }
-  }
+  const earlyBirdDiscount = normalizeEarlyBirdDiscountConfig(
+    rec.earlyBirdDiscount
+  );
+  const earlyBirdScope: EarlyBirdDiscountScope =
+    rec.earlyBirdScope === "per_ticket" ? "per_ticket" : "all";
+  const ticketTypeDiscounts = normalizeTicketTypeDiscountsMap(
+    rec.ticketTypeDiscounts
+  );
 
   const ticketInstructions =
     typeof rec.ticketInstructions === "string" && rec.ticketInstructions.trim()
@@ -150,6 +166,8 @@ function normalizeStoredEntry(raw: unknown): EventScheduleAndDiscount | null {
     dateType: dateType === "multiple" && eventDates.length > 0 ? "multiple" : "single",
     eventDates,
     earlyBirdDiscount,
+    earlyBirdScope,
+    ticketTypeDiscounts,
     ticketInstructions,
   };
 }
@@ -209,6 +227,8 @@ export async function getEventScheduleAndDiscount(
       dateType: "single",
       eventDates: [],
       earlyBirdDiscount: legacyDefault,
+      earlyBirdScope: "all",
+      ticketTypeDiscounts: {},
       ticketInstructions: null,
     };
   }
@@ -224,6 +244,8 @@ export async function getEventScheduleAndDiscount(
     dateType: stored.dateType,
     eventDates: stored.eventDates,
     earlyBirdDiscount: resolvedEarlyBird,
+    earlyBirdScope: stored.earlyBirdScope,
+    ticketTypeDiscounts: stored.ticketTypeDiscounts,
     ticketInstructions: stored.ticketInstructions,
   };
 }
@@ -234,6 +256,8 @@ export async function setEventScheduleAndDiscount(
     dateType?: "single" | "multiple";
     eventDates?: Array<{ id?: string; startsAt: string; endsAt: string }>;
     earlyBirdDiscount?: EarlyBirdDiscountConfig | null;
+    earlyBirdScope?: EarlyBirdDiscountScope;
+    ticketTypeDiscounts?: Record<string, EarlyBirdDiscountConfig | null>;
     ticketInstructions?: string | null;
   },
   actorUserId?: string
@@ -243,8 +267,24 @@ export async function setEventScheduleAndDiscount(
     dateType: "single" as const,
     eventDates: [],
     earlyBirdDiscount: null,
+    earlyBirdScope: "all" as const,
+    ticketTypeDiscounts: {},
     ticketInstructions: null,
   };
+
+  let nextTicketTypeDiscounts: Record<string, EarlyBirdDiscountConfig> =
+    current.ticketTypeDiscounts;
+  if (input.ticketTypeDiscounts !== undefined) {
+    nextTicketTypeDiscounts = {};
+    for (const [rawId, rawConfig] of Object.entries(input.ticketTypeDiscounts)) {
+      const id = rawId.trim();
+      if (!id || rawConfig === null) continue;
+      const normalizedConfig = normalizeEarlyBirdDiscountConfig(rawConfig);
+      if (normalizedConfig) {
+        nextTicketTypeDiscounts[id] = normalizedConfig;
+      }
+    }
+  }
 
   const nextRaw = {
     dateType: input.dateType ?? current.dateType,
@@ -253,6 +293,8 @@ export async function setEventScheduleAndDiscount(
       input.earlyBirdDiscount !== undefined
         ? input.earlyBirdDiscount
         : current.earlyBirdDiscount,
+    earlyBirdScope: input.earlyBirdScope ?? current.earlyBirdScope,
+    ticketTypeDiscounts: nextTicketTypeDiscounts,
     ticketInstructions:
       input.ticketInstructions !== undefined
         ? input.ticketInstructions
@@ -263,6 +305,8 @@ export async function setEventScheduleAndDiscount(
     dateType: "single" as const,
     eventDates: [],
     earlyBirdDiscount: null,
+    earlyBirdScope: "all" as const,
+    ticketTypeDiscounts: {},
     ticketInstructions: null,
   };
 
@@ -290,71 +334,60 @@ export async function setEventScheduleAndDiscount(
 }
 
 /**
- * Computes the effective price for a ticket tier after applying any active Early Bird Discount.
- * Matches legacy `App\Services\Theme\TicketPricePresenter::make($ticket, $item)`.
+ * Updates (or clears when `discount === null`) the Early Bird discount for a single ticket tier
+ * without altering other ticket tiers or event schedule settings.
  */
-export function computeTicketEarlyBirdPricing(
-  basePriceNgn: number,
-  earlyBird: EarlyBirdDiscountConfig | null | undefined,
-  now: Date = new Date()
-): {
-  effectivePriceNgn: number;
-  originalPriceNgn: number;
-  hasEarlyBirdDiscount: boolean;
-  discountEndsAt: string | null;
-} {
-  const cleanBase = Math.round(Number(basePriceNgn || 0) * 100) / 100;
-  if (!earlyBird || !earlyBird.enabled || cleanBase <= 0 || !earlyBird.endsAt) {
-    return {
-      effectivePriceNgn: cleanBase,
-      originalPriceNgn: cleanBase,
-      hasEarlyBirdDiscount: false,
-      discountEndsAt: null,
-    };
-  }
-
-  const cutoff = new Date(earlyBird.endsAt);
-  if (isNaN(cutoff.getTime()) || cutoff <= now) {
-    return {
-      effectivePriceNgn: cleanBase,
-      originalPriceNgn: cleanBase,
-      hasEarlyBirdDiscount: false,
-      discountEndsAt: null,
-    };
-  }
-
-  const amount = Number(earlyBird.amount || 0);
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return {
-      effectivePriceNgn: cleanBase,
-      originalPriceNgn: cleanBase,
-      hasEarlyBirdDiscount: false,
-      discountEndsAt: null,
-    };
-  }
-
-  let discounted = cleanBase;
-  if (earlyBird.discountType === "fixed") {
-    discounted = Math.round((cleanBase - amount) * 100) / 100;
-  } else if (earlyBird.discountType === "percentage") {
-    discounted =
-      Math.round((cleanBase - (cleanBase * amount) / 100) * 100) / 100;
-  }
-
-  // Ensure a paid ticket stays >= ₦200 after discount so Paystack commission invariants hold
-  if (discounted < 200 || discounted >= cleanBase) {
-    return {
-      effectivePriceNgn: cleanBase,
-      originalPriceNgn: cleanBase,
-      hasEarlyBirdDiscount: false,
-      discountEndsAt: null,
-    };
-  }
-
-  return {
-    effectivePriceNgn: discounted,
-    originalPriceNgn: cleanBase,
-    hasEarlyBirdDiscount: true,
-    discountEndsAt: cutoff.toISOString(),
+export async function setTicketTypeEarlyBirdDiscount(
+  eventId: string,
+  ticketTypeId: string,
+  discount: EarlyBirdDiscountConfig | null,
+  actorUserId?: string
+): Promise<EventScheduleAndDiscount> {
+  const all = await loadAllStoredScheduleDiscounts(true);
+  const current = all[eventId];
+  const nextMap: Record<string, EarlyBirdDiscountConfig | null> = {
+    ...(current?.ticketTypeDiscounts || {}),
   };
+
+  if (discount === null) {
+    delete nextMap[ticketTypeId];
+  } else {
+    nextMap[ticketTypeId] = discount;
+  }
+
+  return setEventScheduleAndDiscount(
+    eventId,
+    {
+      ticketTypeDiscounts: nextMap,
+    },
+    actorUserId
+  );
+}
+
+/**
+ * Removes any stored per-ticket Early Bird discount entry when a ticket tier is deleted.
+ */
+export async function removeTicketTypeEarlyBirdDiscount(
+  eventId: string,
+  ticketTypeId: string,
+  actorUserId?: string
+): Promise<void> {
+  const all = await loadAllStoredScheduleDiscounts(true);
+  const current = all[eventId];
+  if (!current?.ticketTypeDiscounts || !current.ticketTypeDiscounts[ticketTypeId]) {
+    return;
+  }
+
+  const nextMap: Record<string, EarlyBirdDiscountConfig | null> = {
+    ...current.ticketTypeDiscounts,
+  };
+  delete nextMap[ticketTypeId];
+
+  await setEventScheduleAndDiscount(
+    eventId,
+    {
+      ticketTypeDiscounts: nextMap,
+    },
+    actorUserId
+  );
 }

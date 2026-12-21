@@ -20,6 +20,24 @@ import {
   fromLagosDatetimeLocal,
   toLagosDatetimeLocal,
 } from "@/lib/format";
+import {
+  EarlyBirdDiscountEditor,
+  type EarlyBirdEditorMode,
+  type TicketDiscountDraft,
+  deriveInitialEarlyBirdMode,
+  draftFromDiscountConfig,
+  validateAndBuildEarlyBirdPayload,
+} from "@/components/events/early-bird-discount-editor";
+import {
+  TicketTierDiscountBadge,
+  TicketTierEarlyBirdFields,
+  type TicketModalEarlyBirdMode,
+} from "@/components/events/ticket-tier-early-bird-fields";
+import {
+  type EarlyBirdDiscountConfig,
+  type EarlyBirdDiscountScope,
+  validateEarlyBirdDiscountForPrice,
+} from "@/lib/events/early-bird-pricing";
 
 interface TicketType {
   id: string;
@@ -51,12 +69,9 @@ interface AdminEventDetail {
   endsAt: string;
   dateType?: "single" | "multiple";
   eventDates?: Array<{ id?: string; startsAt: string; endsAt: string }>;
-  earlyBirdDiscount?: {
-    enabled: boolean;
-    discountType: "fixed" | "percentage";
-    amount: number;
-    endsAt: string;
-  } | null;
+  earlyBirdDiscount?: EarlyBirdDiscountConfig | null;
+  earlyBirdScope?: EarlyBirdDiscountScope;
+  ticketTypeDiscounts?: Record<string, EarlyBirdDiscountConfig>;
   ticketInstructions?: string | null;
   countdownEnabled?: boolean;
   bannerUrl?: string | null;
@@ -130,10 +145,14 @@ export default function AdminEventManagePage({
   const [eventDates, setEventDates] = useState<Array<{ startsAt: string; endsAt: string }>>([
     { startsAt: "", endsAt: "" },
   ]);
-  const [earlyBirdEnabled, setEarlyBirdEnabled] = useState(false);
+  const [earlyBirdMode, setEarlyBirdMode] =
+    useState<EarlyBirdEditorMode>("disabled");
   const [earlyBirdType, setEarlyBirdType] = useState<"fixed" | "percentage">("fixed");
   const [earlyBirdAmount, setEarlyBirdAmount] = useState("5000");
   const [earlyBirdEndsAt, setEarlyBirdEndsAt] = useState("");
+  const [tierDiscounts, setTierDiscounts] = useState<
+    Record<string, TicketDiscountDraft>
+  >({});
   const [ticketInstructions, setTicketInstructions] = useState("");
   const [countdownEnabled, setCountdownEnabled] = useState(true);
   const [bannerUrl, setBannerUrl] = useState("");
@@ -150,6 +169,13 @@ export default function AdminEventManagePage({
   const [ticketMin, setTicketMin] = useState("1");
   const [ticketMax, setTicketMax] = useState("10");
   const [ticketActive, setTicketActive] = useState(true);
+  const [ticketEbMode, setTicketEbMode] =
+    useState<TicketModalEarlyBirdMode>("none");
+  const [ticketEbType, setTicketEbType] = useState<"fixed" | "percentage">(
+    "fixed"
+  );
+  const [ticketEbAmount, setTicketEbAmount] = useState("2000");
+  const [ticketEbEndsAt, setTicketEbEndsAt] = useState("");
   const [savingTicket, setSavingTicket] = useState(false);
   const [ticketError, setTicketError] = useState<string | null>(null);
   const [tiersPage, setTiersPage] = useState(1);
@@ -197,8 +223,21 @@ export default function AdminEventManagePage({
         },
       ]);
     }
+    const loadedMap: Record<string, TicketDiscountDraft> = {};
+    if (ev.ticketTypeDiscounts && typeof ev.ticketTypeDiscounts === "object") {
+      for (const [tid, cfg] of Object.entries(ev.ticketTypeDiscounts)) {
+        loadedMap[tid] = draftFromDiscountConfig(cfg);
+      }
+    }
+    setTierDiscounts(loadedMap);
+    setEarlyBirdMode(
+      deriveInitialEarlyBirdMode({
+        earlyBirdScope: ev.earlyBirdScope,
+        earlyBirdDiscount: ev.earlyBirdDiscount,
+        ticketTypeDiscounts: ev.ticketTypeDiscounts,
+      })
+    );
     if (ev.earlyBirdDiscount) {
-      setEarlyBirdEnabled(Boolean(ev.earlyBirdDiscount.enabled));
       setEarlyBirdType(
         ev.earlyBirdDiscount.discountType === "percentage"
           ? "percentage"
@@ -208,8 +247,6 @@ export default function AdminEventManagePage({
       if (ev.earlyBirdDiscount.endsAt) {
         setEarlyBirdEndsAt(toLagosDatetimeLocal(ev.earlyBirdDiscount.endsAt));
       }
-    } else {
-      setEarlyBirdEnabled(false);
     }
     setTicketInstructions(ev.ticketInstructions || "");
     setCountdownEnabled(ev.countdownEnabled !== false);
@@ -313,9 +350,25 @@ export default function AdminEventManagePage({
         if (endsAt) resolvedEndsAtIso = fromLagosDatetimeLocal(endsAt);
       }
 
-      if (earlyBirdEnabled && !earlyBirdEndsAt) {
-        throw new Error("Please select an Early Bird discount end date & time.");
-      }
+      const builtEarlyBird = validateAndBuildEarlyBirdPayload({
+        mode: earlyBirdMode,
+        initialMode: deriveInitialEarlyBirdMode({
+          earlyBirdScope: event.earlyBirdScope,
+          earlyBirdDiscount: event.earlyBirdDiscount,
+          ticketTypeDiscounts: event.ticketTypeDiscounts,
+        }),
+        eventDiscountType: earlyBirdType,
+        eventAmount: earlyBirdAmount,
+        eventEndsAt: earlyBirdEndsAt,
+        tiers: (event.ticketTypes || []).map((tt) => ({
+          key: tt.id,
+          name: tt.name,
+          price: Number(tt.price) || 0,
+          isActive: tt.isActive,
+        })),
+        tierDiscounts,
+        fallbackEndsAtIso: resolvedStartsAtIso || event.startsAt,
+      });
 
       const payload: Record<string, unknown> = {
         title: title.trim(),
@@ -330,14 +383,11 @@ export default function AdminEventManagePage({
         onlineStreamUrl: isOnline ? onlineStreamUrl.trim() || null : null,
         dateType,
         eventDates: dateType === "multiple" ? normalizedMultiDates : [],
-        earlyBirdDiscount: {
-          enabled: earlyBirdEnabled,
-          discountType: earlyBirdType,
-          amount: Number(earlyBirdAmount) || 0,
-          endsAt: earlyBirdEndsAt
-            ? fromLagosDatetimeLocal(earlyBirdEndsAt)
-            : resolvedStartsAtIso || event.startsAt,
-        },
+        earlyBirdDiscount: builtEarlyBird.earlyBirdDiscount,
+        earlyBirdScope: builtEarlyBird.earlyBirdScope,
+        ...(builtEarlyBird.ticketTypeDiscounts !== undefined
+          ? { ticketTypeDiscounts: builtEarlyBird.ticketTypeDiscounts }
+          : {}),
         ticketInstructions: ticketInstructions.trim() || null,
         countdownEnabled: dateType === "multiple" ? false : countdownEnabled,
         bannerUrl: bannerUrl.trim() || null,
@@ -381,6 +431,13 @@ export default function AdminEventManagePage({
 
   const openTicketModal = (ticket?: TicketType) => {
     setTicketError(null);
+    const hasEventWide = Boolean(
+      event?.earlyBirdScope !== "per_ticket" && event?.earlyBirdDiscount?.enabled
+    );
+    const defaultEndsLocal = event?.earlyBirdDiscount?.endsAt
+      ? toLagosDatetimeLocal(event.earlyBirdDiscount.endsAt)
+      : "";
+
     if (ticket) {
       setEditingTicket(ticket);
       setTicketName(ticket.name);
@@ -390,6 +447,30 @@ export default function AdminEventManagePage({
       setTicketMin(String(ticket.minPerBooking));
       setTicketMax(String(ticket.maxPerBooking));
       setTicketActive(ticket.isActive);
+
+      const perTicketCfg = event?.ticketTypeDiscounts?.[ticket.id];
+      if (perTicketCfg) {
+        if (perTicketCfg.enabled) {
+          setTicketEbMode("custom");
+          setTicketEbType(
+            perTicketCfg.discountType === "percentage" ? "percentage" : "fixed"
+          );
+          setTicketEbAmount(String(perTicketCfg.amount || 2000));
+          setTicketEbEndsAt(
+            perTicketCfg.endsAt ? toLagosDatetimeLocal(perTicketCfg.endsAt) : ""
+          );
+        } else {
+          setTicketEbMode("none");
+          setTicketEbType("fixed");
+          setTicketEbAmount("2000");
+          setTicketEbEndsAt(defaultEndsLocal);
+        }
+      } else {
+        setTicketEbMode(hasEventWide ? "inherit" : "none");
+        setTicketEbType("fixed");
+        setTicketEbAmount("2000");
+        setTicketEbEndsAt(defaultEndsLocal);
+      }
     } else {
       setEditingTicket(null);
       setTicketName("");
@@ -399,6 +480,10 @@ export default function AdminEventManagePage({
       setTicketMin("1");
       setTicketMax("10");
       setTicketActive(true);
+      setTicketEbMode(hasEventWide ? "inherit" : "none");
+      setTicketEbType("fixed");
+      setTicketEbAmount("2000");
+      setTicketEbEndsAt(defaultEndsLocal);
     }
     setTicketModalOpen(true);
   };
@@ -421,6 +506,35 @@ export default function AdminEventManagePage({
         throw new Error("Total capacity must be at least 1.");
       }
 
+      let earlyBirdDiscountPayload: EarlyBirdDiscountConfig | null | undefined =
+        undefined;
+      if (parsedPrice <= 0 || ticketEbMode === "inherit") {
+        earlyBirdDiscountPayload = null;
+      } else if (ticketEbMode === "none") {
+        earlyBirdDiscountPayload = {
+          enabled: false,
+          discountType: ticketEbType,
+          amount: 0,
+          endsAt: "",
+        };
+      } else if (ticketEbMode === "custom") {
+        const cfg: EarlyBirdDiscountConfig = {
+          enabled: true,
+          discountType: ticketEbType,
+          amount: Number(ticketEbAmount) || 0,
+          endsAt: ticketEbEndsAt ? fromLagosDatetimeLocal(ticketEbEndsAt) : "",
+        };
+        const ebErr = validateEarlyBirdDiscountForPrice(
+          parsedPrice,
+          cfg,
+          ticketName.trim() || "Ticket"
+        );
+        if (ebErr) {
+          throw new Error(ebErr);
+        }
+        earlyBirdDiscountPayload = cfg;
+      }
+
       const payload: Record<string, unknown> = {
         name: ticketName.trim(),
         description: ticketDescription.trim() || null,
@@ -430,6 +544,7 @@ export default function AdminEventManagePage({
         minPerBooking: Number.isInteger(parsedMin) && parsedMin >= 1 ? parsedMin : 1,
         maxPerBooking: Number.isInteger(parsedMax) && parsedMax >= 1 ? parsedMax : 10,
         isActive: ticketActive,
+        earlyBirdDiscount: earlyBirdDiscountPayload,
       };
       if (editingTicket) {
         payload.id = editingTicket.id;
@@ -897,88 +1012,30 @@ export default function AdminEventManagePage({
                   )}
                 </div>
 
-                <div className="sm:col-span-2 pt-2 border-t border-line space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <span className="label-v2 text-xs mb-0.5">
-                        Early Bird Discount
-                      </span>
-                      <p className="text-[11px] text-ink-muted">
-                        Automatically discount paid ticket prices until the cutoff date &amp; time.
-                      </p>
-                    </div>
-                    <div className="inline-flex rounded-sm border border-line bg-paper-alt p-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setEarlyBirdEnabled(false)}
-                        className={`px-3 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
-                          !earlyBirdEnabled
-                            ? "bg-ink text-paper"
-                            : "text-ink-muted hover:text-ink"
-                        }`}
-                      >
-                        Disable
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEarlyBirdEnabled(true)}
-                        className={`px-3 py-1.5 rounded-xs text-xs font-bold transition-colors cursor-pointer ${
-                          earlyBirdEnabled
-                            ? "bg-ink text-paper"
-                            : "text-ink-muted hover:text-ink"
-                        }`}
-                      >
-                        Enable
-                      </button>
-                    </div>
-                  </div>
-
-                  {earlyBirdEnabled && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-sm border border-line bg-paper-warm">
-                      <div>
-                        <label className="label-v2 text-xs">Discount Type</label>
-                        <select
-                          value={earlyBirdType}
-                          onChange={(e) =>
-                            setEarlyBirdType(
-                              e.target.value === "percentage"
-                                ? "percentage"
-                                : "fixed"
-                            )
-                          }
-                          className="field-v2 bg-paper text-xs"
-                        >
-                          <option value="fixed">Fixed (₦ off)</option>
-                          <option value="percentage">Percentage (% off)</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="label-v2 text-xs">
-                          Amount ({earlyBirdType === "percentage" ? "%" : "₦"})
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          max={earlyBirdType === "percentage" ? "99" : undefined}
-                          step="any"
-                          value={earlyBirdAmount}
-                          onChange={(e) => setEarlyBirdAmount(e.target.value)}
-                          className="field-v2 bg-paper text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="label-v2 text-xs">
-                          Discount Ends At
-                        </label>
-                        <input
-                          type="datetime-local"
-                          value={earlyBirdEndsAt}
-                          onChange={(e) => setEarlyBirdEndsAt(e.target.value)}
-                          className="field-v2 bg-paper text-xs"
-                        />
-                      </div>
-                    </div>
-                  )}
+                <div className="sm:col-span-2 pt-2 border-t border-line">
+                  <EarlyBirdDiscountEditor
+                    currency={event.currency}
+                    mode={earlyBirdMode}
+                    onModeChange={setEarlyBirdMode}
+                    allowPerTicket={(event.ticketTypes || []).length > 0}
+                    eventDiscountType={earlyBirdType}
+                    onEventDiscountTypeChange={setEarlyBirdType}
+                    eventAmount={earlyBirdAmount}
+                    onEventAmountChange={setEarlyBirdAmount}
+                    eventEndsAt={earlyBirdEndsAt}
+                    onEventEndsAtChange={setEarlyBirdEndsAt}
+                    tiers={(event.ticketTypes || []).map((tt) => ({
+                      key: tt.id,
+                      name: tt.name,
+                      price: Number(tt.price) || 0,
+                      isActive: tt.isActive,
+                    }))}
+                    tierDiscounts={tierDiscounts}
+                    onTierDiscountChange={(key, next) =>
+                      setTierDiscounts((prev) => ({ ...prev, [key]: next }))
+                    }
+                    headingAsLabel
+                  />
                 </div>
 
                 {isOnline ? (
@@ -1196,9 +1253,21 @@ export default function AdminEventManagePage({
                                 )}
                               </td>
                               <td className="py-3.5 pr-4 font-bold text-ink whitespace-nowrap">
-                                {parseFloat(tier.price) === 0
-                                  ? "Free"
-                                  : formatMoney(tier.price, tier.currency)}
+                                <div>
+                                  {parseFloat(tier.price) === 0
+                                    ? "Free"
+                                    : formatMoney(tier.price, tier.currency)}
+                                </div>
+                                <TicketTierDiscountBadge
+                                  ticketId={tier.id}
+                                  basePrice={parseFloat(tier.price) || 0}
+                                  currency={tier.currency}
+                                  discountContext={{
+                                    earlyBirdDiscount: event.earlyBirdDiscount,
+                                    earlyBirdScope: event.earlyBirdScope,
+                                    ticketTypeDiscounts: event.ticketTypeDiscounts,
+                                  }}
+                                />
                               </td>
                               <td className="py-3.5 pr-4 font-semibold text-ink">
                                 {formatCount(tier.totalCapacity)}
@@ -1261,7 +1330,7 @@ export default function AdminEventManagePage({
           {/* Add / Edit Ticket Modal */}
           {ticketModalOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-              <div className="card-v2 bg-paper w-full max-w-md p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
+              <div className="card-v2 bg-paper w-full max-w-lg p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
                 <div className="flex items-center justify-between border-b border-line pb-3">
                   <h3 className="font-display text-lg font-bold text-ink">
                     {editingTicket ? "Edit Ticket" : "Add Ticket"}
@@ -1361,6 +1430,21 @@ export default function AdminEventManagePage({
                       />
                     </div>
                   </div>
+
+                  <TicketTierEarlyBirdFields
+                    ticketPrice={Number(ticketPrice) || 0}
+                    currency={editingTicket?.currency || event.currency}
+                    eventWideDiscount={event.earlyBirdDiscount}
+                    eventEarlyBirdScope={event.earlyBirdScope}
+                    mode={ticketEbMode}
+                    onModeChange={setTicketEbMode}
+                    discountType={ticketEbType}
+                    onDiscountTypeChange={setTicketEbType}
+                    amount={ticketEbAmount}
+                    onAmountChange={setTicketEbAmount}
+                    endsAt={ticketEbEndsAt}
+                    onEndsAtChange={setTicketEbEndsAt}
+                  />
 
                   <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
                     <input
