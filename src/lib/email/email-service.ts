@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
+import { Prisma, UserRole } from "@prisma/client";
 import { getTrustedAppBaseUrl } from "@/lib/auth/csrf";
 import {
   ConflictError,
@@ -7,6 +7,7 @@ import {
   TooManyRequestsError,
 } from "@/lib/api/api-error";
 import { generateLegacyTicketPdf } from "@/lib/tickets/ticket-pdf-generator";
+import { formatEventDateTime } from "@/lib/format";
 
 export interface EmailAttachment {
   name: string;
@@ -896,4 +897,225 @@ export async function retryBookingTicketEmail(
       error: errorMessage,
     };
   }
+}
+
+export const DEFAULT_ORGANIZER_SIGNUP_ALERT_EMAILS = [
+  "info@jmbticket.com",
+  "support@jmbticket.com",
+] as const;
+
+export interface NewOrganizerSignupAlertPayload {
+  organizerId: string;
+  organizationName: string;
+  organizerSlug?: string | null;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  signedUpAt?: Date | string;
+}
+
+/**
+ * Builds branded plain-text and HTML alert email content sent to the JMB team
+ * whenever a new organizer submits the registration form.
+ */
+export function buildNewOrganizerSignupAlertEmailContent(
+  payload: NewOrganizerSignupAlertPayload,
+  appUrlOverride?: string
+): {
+  subject: string;
+  body: string;
+  htmlBody: string;
+  reviewUrl: string;
+} {
+  const appUrl = (appUrlOverride || getTrustedAppBaseUrl()).replace(/\/+$/, "");
+  const orgName = payload.organizationName.trim() || "New Organizer";
+  const fullName = payload.fullName.trim() || "Unknown";
+  const email = payload.email.trim();
+  const phone = payload.phone?.trim() || "Not provided";
+  const signedUpAtDate = payload.signedUpAt
+    ? new Date(payload.signedUpAt)
+    : new Date();
+  const signedUpLabel = formatEventDateTime(signedUpAtDate)
+    ? `${formatEventDateTime(signedUpAtDate)} (WAT)`
+    : signedUpAtDate.toISOString();
+  const reviewUrl = payload.organizerId
+    ? `${appUrl}/admin/organizers/${encodeURIComponent(payload.organizerId)}`
+    : `${appUrl}/admin/organizers`;
+
+  const subject = `New Organizer Signup: ${orgName} — JMBTicket`;
+
+  const body = [
+    "New Organizer Registration on JMBTicket",
+    "",
+    `Organization / Brand: ${orgName}`,
+    `Full Name: ${fullName}`,
+    `Email: ${email}`,
+    `Phone: ${phone}`,
+    `Signed Up: ${signedUpLabel}`,
+    "Status: Pending Verification",
+    "",
+    `Review & Verify Organizer: ${reviewUrl}`,
+  ].join("\n");
+
+  const innerHtml = `
+    <p style="margin:0 0 8px 0;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#b45309;">
+      New Organizer Alert
+    </p>
+    <h1 style="margin:0 0 12px 0;font-size:22px;line-height:1.3;color:#141310;">
+      ${escapeHtml(orgName)} just signed up
+    </h1>
+    <p style="margin:0 0 20px 0;font-size:15px;color:#555046;">
+      A new event organizer has submitted the registration form on JMBTicket and is awaiting verification.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+           style="margin:0 0 24px 0;background:#faf8f3;border:1px solid #e4dfd2;border-radius:8px;">
+      <tr>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:13px;color:#8a857a;width:38%;">Brand / Organization</td>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:14px;font-weight:700;color:#141310;">${escapeHtml(orgName)}</td>
+      </tr>
+      <tr>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:13px;color:#8a857a;">Full Name</td>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:14px;font-weight:600;color:#141310;">${escapeHtml(fullName)}</td>
+      </tr>
+      <tr>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:13px;color:#8a857a;">Email Address</td>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:14px;color:#141310;">
+          <a href="mailto:${escapeHtml(email)}" style="color:#141310;text-decoration:underline;">${escapeHtml(email)}</a>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:13px;color:#8a857a;">Phone Number</td>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:14px;color:#141310;">${escapeHtml(phone)}</td>
+      </tr>
+      <tr>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:13px;color:#8a857a;">Signed Up At</td>
+        <td style="padding:12px 16px;border-bottom:1px solid #e4dfd2;font-size:14px;color:#141310;">${escapeHtml(signedUpLabel)}</td>
+      </tr>
+      <tr>
+        <td style="padding:12px 16px;font-size:13px;color:#8a857a;">Status</td>
+        <td style="padding:12px 16px;font-size:13px;font-weight:700;color:#b45309;">Pending Verification</td>
+      </tr>
+    </table>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px 0;">
+      <tr>
+        <td align="center" style="border-radius:6px;background:#141310;">
+          <a href="${escapeHtml(reviewUrl)}"
+             style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:700;color:#f5b93c;text-decoration:none;">
+            Review &amp; Verify Organizer &rarr;
+          </a>
+        </td>
+      </tr>
+    </table>
+    <p style="margin:0;font-size:12px;color:#8a857a;">
+      Or open directly: <a href="${escapeHtml(reviewUrl)}" style="color:#555046;">${escapeHtml(reviewUrl)}</a>
+    </p>
+  `;
+
+  return {
+    subject,
+    body,
+    htmlBody: wrapInLegacyEmailShell(innerHtml, "JMBTicket", appUrl),
+    reviewUrl,
+  };
+}
+
+/**
+ * Resolves the deduplicated list of recipients for new-organizer signup alerts:
+ * - Default JMB team mailboxes (`info@jmbticket.com`, `support@jmbticket.com`)
+ * - All active ADMIN & SUPER_ADMIN accounts in the database
+ * - Any optional comma-separated addresses in `ORGANIZER_SIGNUP_ALERT_EMAILS`
+ */
+export async function resolveOrganizerSignupAlertRecipients(options?: {
+  extraEnvValue?: string;
+  includeAdminUsers?: boolean;
+}): Promise<string[]> {
+  const recipients = new Set<string>();
+  const addAddress = (raw: string | null | undefined) => {
+    const clean = (raw || "").trim().toLowerCase();
+    if (clean && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      recipients.add(clean);
+    }
+  };
+
+  for (const addr of DEFAULT_ORGANIZER_SIGNUP_ALERT_EMAILS) {
+    addAddress(addr);
+  }
+
+  const envValue =
+    options?.extraEnvValue ?? process.env.ORGANIZER_SIGNUP_ALERT_EMAILS;
+  if (envValue) {
+    for (const part of envValue.split(",")) {
+      addAddress(part);
+    }
+  }
+
+  if (options?.includeAdminUsers !== false) {
+    try {
+      const admins = await prisma.user.findMany({
+        where: {
+          isActive: true,
+          role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] },
+        },
+        select: { email: true },
+      });
+      for (const admin of admins) {
+        addAddress(admin.email);
+      }
+    } catch (err) {
+      console.error(
+        "[OrganizerSignupAlert] Failed to query admin emails, falling back to default addresses:",
+        err
+      );
+    }
+  }
+
+  return Array.from(recipients);
+}
+
+/**
+ * Sends a new-organizer signup alert to all resolved JMB admin/team mailboxes.
+ * Individual transport failures are logged and never abort other recipients or throw.
+ */
+export async function sendNewOrganizerSignupAlertEmails(
+  payload: NewOrganizerSignupAlertPayload,
+  options?: {
+    recipients?: string[];
+    provider?: EmailProvider;
+    appUrl?: string;
+  }
+): Promise<{ attempted: string[]; sent: string[]; failed: Array<{ email: string; error: string }> }> {
+  const recipients =
+    options?.recipients ?? (await resolveOrganizerSignupAlertRecipients());
+  const provider = options?.provider ?? getActiveEmailProvider();
+  const { subject, body, htmlBody } = buildNewOrganizerSignupAlertEmailContent(
+    payload,
+    options?.appUrl
+  );
+
+  const sent: string[] = [];
+  const failed: Array<{ email: string; error: string }> = [];
+
+  await Promise.allSettled(
+    recipients.map(async (to) => {
+      try {
+        await provider.sendEmail({
+          to,
+          subject,
+          body,
+          htmlBody,
+        });
+        sent.push(to);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Failed to send alert email";
+        failed.push({ email: to, error: message });
+        console.error(
+          `[OrganizerSignupAlert] Failed to send signup alert to ${to}:`,
+          err
+        );
+      }
+    })
+  );
+
+  return { attempted: recipients, sent, failed };
 }
