@@ -28,6 +28,7 @@ import {
   majorToKoboBigInt,
 } from "@/lib/finance/fee-calculator";
 import { PlatformSettingsService } from "@/lib/finance/platform-settings-service";
+import { validateEarlyBirdDiscountForPrice } from "@/lib/events/early-bird-pricing";
 
 export function slugify(text: string): string {
   return text
@@ -709,7 +710,10 @@ export class EventService {
   static async createEvent(
     organizerId: string,
     input: Omit<CreateEventInput, "feePayer"> & { feePayer?: FeePayer },
-    isAdmin = false
+    isAdmin = false,
+    onTicketTypesCreated?: (
+      pairs: Array<{ inputIndex: number; ticketTypeId: string }>
+    ) => void
   ) {
     await this.assertOrganizerVerifiedAndNotSuspended(organizerId, isAdmin);
     const startsAtDate = new Date(input.startsAt);
@@ -756,6 +760,21 @@ export class EventService {
         }
         this.validateTicketConfiguration(tt, endsAtDate);
         await this.assertPaidTicketPricingValid(tt.price, eventFeePayer);
+        if (tt.earlyBirdDiscount?.enabled) {
+          const ebErr = validateEarlyBirdDiscountForPrice(
+            tt.price,
+            {
+              enabled: true,
+              discountType: tt.earlyBirdDiscount.discountType,
+              amount: tt.earlyBirdDiscount.amount,
+              endsAt: tt.earlyBirdDiscount.endsAt || "",
+            },
+            tt.name
+          );
+          if (ebErr) {
+            throw new BadRequestError(ebErr, "INVALID_EARLY_BIRD_DISCOUNT");
+          }
+        }
       }
     }
 
@@ -784,6 +803,9 @@ export class EventService {
       slug = `${slug}-${Date.now().toString(36)}`;
     }
 
+    const createdTicketPairs: Array<{ inputIndex: number; ticketTypeId: string }> =
+      [];
+
     const event = await prisma.$transaction(async (tx) => {
       const createdEvent = await tx.event.create({
         data: {
@@ -809,8 +831,9 @@ export class EventService {
 
       // Create initial ticket types if provided
       if (input.ticketTypes && input.ticketTypes.length > 0) {
-        for (const tt of input.ticketTypes) {
-          await tx.ticketType.create({
+        for (let i = 0; i < input.ticketTypes.length; i++) {
+          const tt = input.ticketTypes[i];
+          const createdTier = await tx.ticketType.create({
             data: {
               eventId: createdEvent.id,
               name: tt.name,
@@ -827,11 +850,19 @@ export class EventService {
               isActive: tt.isActive ?? true,
             },
           });
+          createdTicketPairs.push({
+            inputIndex: i,
+            ticketTypeId: createdTier.id,
+          });
         }
       }
 
       return createdEvent;
     });
+
+    if (onTicketTypesCreated) {
+      onTicketTypesCreated(createdTicketPairs);
+    }
 
     return this.getOrganizerEventById(organizerId, event.id);
   }
@@ -1082,6 +1113,22 @@ export class EventService {
 
     this.validateTicketConfiguration(input, eventEndsAt);
     await this.assertPaidTicketPricingValid(input.price, event.feePayer);
+
+    if (input.earlyBirdDiscount?.enabled) {
+      const ebErr = validateEarlyBirdDiscountForPrice(
+        input.price,
+        {
+          enabled: true,
+          discountType: input.earlyBirdDiscount.discountType,
+          amount: input.earlyBirdDiscount.amount,
+          endsAt: input.earlyBirdDiscount.endsAt || "",
+        },
+        input.name
+      );
+      if (ebErr) {
+        throw new BadRequestError(ebErr, "INVALID_EARLY_BIRD_DISCOUNT");
+      }
+    }
 
     const normalizedPrice = new Prisma.Decimal(normalizePriceDecimalString(input.price));
     const resolvedCurrency = (input.currency || event.currency || DEFAULT_CURRENCY)

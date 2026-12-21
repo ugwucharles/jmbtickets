@@ -119,17 +119,62 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     dateType,
     eventDates,
     earlyBirdDiscount,
+    earlyBirdScope,
+    ticketTypeDiscounts,
     ticketInstructions,
     ...eventPayload
   } = validated;
 
   const isAdmin =
     user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN;
+  let createdTicketPairs: Array<{ inputIndex: number; ticketTypeId: string }> =
+    [];
   const created = await EventService.createEvent(
     organizerProfile.id,
     eventPayload,
-    isAdmin
+    isAdmin,
+    (pairs) => {
+      createdTicketPairs = pairs;
+    }
   );
+
+  const mappedTicketTypeDiscounts: Record<
+    string,
+    {
+      enabled: boolean;
+      discountType: "fixed" | "percentage";
+      amount: number;
+      endsAt: string;
+    } | null
+  > = {};
+  if (ticketTypeDiscounts) {
+    for (const [tid, cfg] of Object.entries(ticketTypeDiscounts)) {
+      mappedTicketTypeDiscounts[tid] = cfg
+        ? {
+            enabled: cfg.enabled,
+            discountType: cfg.discountType,
+            amount: cfg.amount,
+            endsAt: cfg.endsAt || "",
+          }
+        : null;
+    }
+  }
+  if (eventPayload.ticketTypes && createdTicketPairs.length > 0) {
+    for (const pair of createdTicketPairs) {
+      const tierInput = eventPayload.ticketTypes[pair.inputIndex];
+      if (tierInput?.earlyBirdDiscount !== undefined) {
+        mappedTicketTypeDiscounts[pair.ticketTypeId] =
+          tierInput.earlyBirdDiscount
+            ? {
+                enabled: tierInput.earlyBirdDiscount.enabled,
+                discountType: tierInput.earlyBirdDiscount.discountType,
+                amount: tierInput.earlyBirdDiscount.amount,
+                endsAt: tierInput.earlyBirdDiscount.endsAt || "",
+              }
+            : null;
+      }
+    }
+  }
 
   const effectiveCountdownEnabled =
     countdownEnabled !== undefined
@@ -149,6 +194,8 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
             endsAt: earlyBirdDiscount.endsAt || "",
           }
         : null,
+      earlyBirdScope: earlyBirdScope ?? "all",
+      ticketTypeDiscounts: mappedTicketTypeDiscounts,
       ticketInstructions: ticketInstructions ?? null,
     },
     user.id

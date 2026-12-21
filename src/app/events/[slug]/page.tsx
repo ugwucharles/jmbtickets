@@ -4,7 +4,7 @@ import { loadPublicOrCompletedEvent } from "@/lib/events/public-event-loader";
 import { toPublicBannerUrl } from "@/lib/events/public-banner-url";
 import { isEventCountdownEnabled } from "@/lib/events/event-countdown-settings";
 import {
-  computeTicketEarlyBirdPricing,
+  computeTicketTierEarlyBirdPricing,
   getEventScheduleAndDiscount,
 } from "@/lib/events/event-schedule-and-discount";
 import {
@@ -97,9 +97,10 @@ export default async function PublicEventDetailPage({
             isVerified: event.organizer.isVerified,
           },
           ticketTypes: event.ticketTypes.map((tt) => {
-            const eb = computeTicketEarlyBirdPricing(
+            const eb = computeTicketTierEarlyBirdPricing(
               Number(tt.price),
-              scheduleAndDiscount.earlyBirdDiscount,
+              scheduleAndDiscount,
+              tt.id,
               now
             );
             return {

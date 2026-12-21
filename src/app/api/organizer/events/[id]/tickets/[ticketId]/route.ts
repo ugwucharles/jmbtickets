@@ -7,6 +7,7 @@ import { withErrorHandler } from "@/lib/api/error-handler";
 import { BadRequestError } from "@/lib/api/api-error";
 import { UserRole } from "@prisma/client";
 import { revalidateStorefrontPaths } from "@/lib/cache/revalidate-storefront";
+import { removeTicketTypeEarlyBirdDiscount } from "@/lib/events/event-schedule-and-discount";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,8 @@ export const DELETE = withErrorHandler(
       ticketId,
       canManageAny
     );
+
+    await removeTicketTypeEarlyBirdDiscount(eventId, ticketId, user.id);
 
     revalidateStorefrontPaths();
 

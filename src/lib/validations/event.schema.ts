@@ -32,6 +32,22 @@ export const priceAmountSchema = z
   )
   .transform((val) => Math.round(val * 100) / 100);
 
+export const earlyBirdDiscountInputSchema = z
+  .object({
+    enabled: z.boolean(),
+    discountType: z.enum(["fixed", "percentage"]).default("fixed"),
+    amount: z.number().min(0).max(99999999.99).default(0),
+    endsAt: z.string().optional().nullable().default(""),
+  })
+  .optional()
+  .nullable();
+
+export const earlyBirdScopeSchema = z.enum(["all", "per_ticket"]);
+
+export const ticketTypeDiscountsMapSchema = z
+  .record(z.string().trim().min(1), earlyBirdDiscountInputSchema)
+  .optional();
+
 export const ticketTypeInputSchema = z
   .object({
     id: z.string().optional(),
@@ -54,6 +70,7 @@ export const ticketTypeInputSchema = z
     salesStartAt: z.string().datetime().optional().nullable(),
     salesEndAt: z.string().datetime().optional().nullable(),
     isActive: z.boolean().default(true),
+    earlyBirdDiscount: earlyBirdDiscountInputSchema,
   })
   .strict()
   .refine((data) => data.minPerBooking <= data.maxPerBooking, {
@@ -130,16 +147,6 @@ export const eventDateSlotSchema = z
     path: ["endsAt"],
   });
 
-export const earlyBirdDiscountInputSchema = z
-  .object({
-    enabled: z.boolean(),
-    discountType: z.enum(["fixed", "percentage"]).default("fixed"),
-    amount: z.number().min(0).max(99999999.99).default(0),
-    endsAt: z.string().optional().nullable().default(""),
-  })
-  .optional()
-  .nullable();
-
 export const eventBaseSchema = z.object({
   title: z.string().trim().min(3, "Title must be at least 3 characters").max(200),
   slug: slugFieldSchema.optional(),
@@ -161,6 +168,8 @@ export const eventBaseSchema = z.object({
   dateType: z.enum(["single", "multiple"]).optional(),
   eventDates: z.array(eventDateSlotSchema).max(60).optional(),
   earlyBirdDiscount: earlyBirdDiscountInputSchema,
+  earlyBirdScope: earlyBirdScopeSchema.optional(),
+  ticketTypeDiscounts: ticketTypeDiscountsMapSchema,
   ticketInstructions: z.string().trim().max(2500).optional().nullable(),
   ticketTypes: z.array(ticketTypeInputSchema).optional(),
 }).strict();
@@ -233,6 +242,8 @@ export const updateEventSchema = z
     dateType: z.enum(["single", "multiple"]).optional(),
     eventDates: z.array(eventDateSlotSchema).max(60).optional(),
     earlyBirdDiscount: earlyBirdDiscountInputSchema,
+    earlyBirdScope: earlyBirdScopeSchema.optional(),
+    ticketTypeDiscounts: ticketTypeDiscountsMapSchema,
     ticketInstructions: z.string().trim().max(2500).optional().nullable(),
     ticketTypes: z.array(ticketTypeInputSchema).optional(),
   })
